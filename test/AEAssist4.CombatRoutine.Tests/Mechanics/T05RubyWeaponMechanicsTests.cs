@@ -426,4 +426,42 @@ public sealed class T05RubyWeaponMechanicsTests
             TryDeleteTempDir(tempDir);
         }
     }
+
+    [Fact]
+    public void Liquefaction19094_AndUndermine19095_ModelCurvedRidges_NoExtremeIds()
+    {
+        using var loaded = LoadT05Script(out var tempDir);
+        try
+        {
+            var module = Assert.IsAssignableFrom<EncounterModule>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            var frameIdx = 1UL;
+            var center = new Vector3(100f, 0f, 100f);
+            var playerPos = new Vector2(98.694f, 108.898f);
+            var boss = MakeNpc(BossEntityId, OidBoss, center, CombatEntityCategory.Hostile, isTargetable: true, isHostile: true, hitboxRadius: 5f);
+
+            Step(module, tracker, sink, 10_000L, ref frameIdx, playerPos, [boss],
+                [new CombatEvent(CombatEventKind.CastStarted, BossEntityId, AidBurstLarge, 10_000L, 1, 1UL) { EffectPositionYalms = new Vector3(100f, 0f, 119f) }]);
+            Step(module, tracker, sink, 12_000L, ref frameIdx, playerPos, [boss],
+                [new CombatEvent(CombatEventKind.CastStarted, BossEntityId, AidLiquefaction, 12_000L, 2, 2UL)]);
+
+            var safe = Assert.Single(sink.Hazards.ToArray(), h => h.ActionId == AidLiquefaction && h.IsInvertedSafeZone);
+            Assert.True(Vector2.Distance(safe.Origin, new Vector2(99.19f, 109.96f)) < 1.5f);
+
+            Step(module, tracker, sink, 18_000L, ref frameIdx, playerPos, [boss],
+                [new CombatEvent(CombatEventKind.CastStarted, BossEntityId, 19096u, 18_000L, 3, 3UL)]);
+            Assert.DoesNotContain(sink.Hazards.ToArray(), h => h.ActionId == AidLiquefaction);
+
+            var nowSec = Step(module, tracker, sink, 20_000L, ref frameIdx, new Vector2(99.19f, 109.96f), [boss],
+                [new CombatEvent(CombatEventKind.CastStarted, BossEntityId, AidUndermine, 20_000L, 4, 4UL)]);
+            Assert.Equal(3, sink.Hazards.Length);
+            Assert.All(sink.Hazards.ToArray(), h => Assert.Equal(AidUndermine, h.ActionId));
+            Assert.True(sink.Hazards[0].EndSec >= nowSec);
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
 }

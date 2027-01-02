@@ -1209,14 +1209,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex4rubyweapon/scripts",
-      "sha256": "312529fdb84281af4e6d6cc2178ab4a458d608ae799c199ab2607566bfaabad3",
+      "sha256": "4a56ab4d4bb79f082254700443995eb785de0d504306d9f8e6d1919040d196e6",
       "sourceId": "_official",
       "territoryId": 912,
       "scriptDirectory": "duties/ex4rubyweapon/scripts",
       "files": [
         {
           "path": "duties/ex4rubyweapon/scripts/Ex4rubyweaponEncounterScript.cs",
-          "sha256": "26441a30f0f4abe2cfee72c689f362f7970dc8dc770c833a7198815881547b1d"
+          "sha256": "40bae1d610bba74fd241e8fce64894d3c7e7b807b12f970f1c76dc98944c8a6e"
         }
       ]
     },
@@ -1226,11 +1226,11 @@
       "variant": "ecs-ex4rubyweapon",
       "root": "bundle",
       "path": "duties/ex4rubyweapon/timeline/forecast.json",
-      "sha256": "ca41d9c292649ab8db924fcc35807d5e8bf8c1fc1ddc24de266ebdcf2a5540c0",
+      "sha256": "724513c4968f0ab8c3a2b5f5f8181f66afc9a51f378f4865e22a9fdde78cfbd9",
       "sourceId": "_official",
       "territoryId": 912,
       "encounterId": "ecs-ex4rubyweapon",
-      "encounterHash": "2b3e297c30e91fc1"
+      "encounterHash": "84b7558170de335d"
     },
     {
       "dutyKey": "ex5varis",
@@ -1470,14 +1470,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t05rubyweapon/scripts",
-      "sha256": "00d07e8fde3153b7cf0e15a3ff8fa458efd01953f74719aff75bd404b12d0aa0",
+      "sha256": "4348d13ac9b57f374a77b0b59f1dac13de81ce29a6e9c3b8f83fa614c47119af",
       "sourceId": "_official",
       "territoryId": 897,
       "scriptDirectory": "duties/t05rubyweapon/scripts",
       "files": [
         {
           "path": "duties/t05rubyweapon/scripts/T05rubyweaponEncounterScript.cs",
-          "sha256": "36cf4d68367ef01ccb4f825821941a4b1fa27cc608268e39b710f8279472cf00"
+          "sha256": "2fd7dceded9d66374c12ad9906b4b9d6fb9786f2c58c09e901321287a5b1291b"
         }
       ]
     },
