@@ -260,6 +260,7 @@ public sealed partial class EncounterPerceptionPipeline
         var playerXZ = new Vector2(playerPos3D.X, playerPos3D.Z);
         var anchors = AEAssist4.Jobs.JobStationCatalog.Anchors;
         var statuses = frame.Statuses.Span;
+        const float maxVerticalDeltaYalms = 6.0f;
 
         for (var a = 0; a < anchors.Length; a++)
         {
@@ -277,6 +278,8 @@ public sealed partial class EncounterPerceptionPipeline
             {
                 ref readonly var e = ref entities[i];
                 if (e.DataId != spec.EntityDataId || e.PositionYalms is not { } pos)
+                    continue;
+                if (MathF.Abs(pos.Y - playerPos3D.Y) > maxVerticalDeltaYalms)
                     continue;
                 if (spec.OwnerFilter == AEAssist4.Jobs.StationAnchorOwnerFilter.SelfOnly && e.OwnerObjectId != playerId)
                     continue;

@@ -214,7 +214,7 @@ public sealed class A30ShantotoEncounterScriptTests
             Assert.Single(sinkCone0.Hazards.ToArray());
             Assert.Equal(HazardKind.Cone, sinkCone0.Hazards[0].Kind);
             Assert.Equal(0f, sinkCone0.Hazards[0].FacingRadians, 2);
-            Assert.Equal(2, sinkCone0.FutureHazards.Length);
+            Assert.Equal(5, sinkCone0.FutureHazards.Length);
 
             var sinkCone1 = Step(script, tracker, 30_800L, playerPos, [MakePlayerEntity(PlayerId, playerPos), boss],
                 events: [new CombatEvent(CombatEventKind.ActionEffect, bossId, 50478u, 30_800L, 2, 2UL)]);

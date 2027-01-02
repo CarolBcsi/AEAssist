@@ -53,6 +53,18 @@ internal sealed class BuiltInDutyTargetRuleCatalog
                 ExcludeIfTargetHasStatusId = 5376u,
                 ReplacementAddDataIds = [19805u],
             },
+            new DataIdTargetRule
+            {
+                DataId = 19858u, // 尾王一阶段上层神龙
+                Priority = 0,
+                MaxVerticalDeltaYalms = 10f,
+            },
+            new DataIdTargetRule
+            {
+                DataId = 19859u, // 尾王一阶段下层神龙
+                Priority = 0,
+                MaxVerticalDeltaYalms = 10f,
+            },
         ],
     });
 

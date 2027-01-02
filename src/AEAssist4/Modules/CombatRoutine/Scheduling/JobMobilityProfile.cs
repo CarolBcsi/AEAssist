@@ -1119,8 +1119,9 @@ public static class JobMobilityProfile
 
         var hasValidEnemyTarget = HasValidHostileTarget(in frame, entities);
         var hasSafeAlly = hasSafeAllyTargetOverride ?? HasAliveOtherPartyMember(party, playerId);
-        var hasLeyLinesAnchor = HasOwnedEntity(entities, playerId, LeyLinesAnchorDataId);
-        var hasHellsGateAnchor = HasOwnedEntity(entities, playerId, HellsGateAnchorDataId);
+        var playerY = frame.Player.PositionYalms?.Y;
+        var hasLeyLinesAnchor = HasOwnedEntity(entities, playerId, LeyLinesAnchorDataId, playerY);
+        var hasHellsGateAnchor = HasOwnedEntity(entities, playerId, HellsGateAnchorDataId, playerY);
         var hasLifeOfTheDragon = frame.JobGauge is { Kind: JobGaugeKind.Dragoon, Dragoon: { } dragoonGauge }
             && (dragoonGauge.IsLifeOfTheDragonActive || dragoonGauge.LifeOfTheDragonRemainingMs > 0);
         var samuraiKenki = frame.JobGauge is { Kind: JobGaugeKind.Samurai, Samurai: { } samuraiGauge }
@@ -1430,13 +1431,18 @@ public static class JobMobilityProfile
         return false;
     }
 
-    private static bool HasOwnedEntity(ReadOnlySpan<EntitySnapshot> entities, ulong ownerObjectId, uint dataId)
+    private static bool HasOwnedEntity(ReadOnlySpan<EntitySnapshot> entities, ulong ownerObjectId, uint dataId, float? playerY = null)
     {
+        const float maxVerticalDeltaYalms = 6.0f;
         for (var i = 0; i < entities.Length; i++)
         {
             ref readonly var entity = ref entities[i];
             if (entity.DataId == dataId && (entity.OwnerObjectId == ownerObjectId || entity.OwnerObjectId is null))
+            {
+                if (playerY is { } py && entity.PositionYalms is { } pos && MathF.Abs(pos.Y - py) > maxVerticalDeltaYalms)
+                    continue;
                 return true;
+            }
         }
 
         return false;

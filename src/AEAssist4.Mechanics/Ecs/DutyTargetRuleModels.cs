@@ -68,6 +68,8 @@ public sealed class DataIdTargetRule
     public bool ExcludeAtOneHp { get; init; }
     /// <summary>满足条件时是否逐实体放行通用 StatusDamageGate。</summary>
     public bool BypassStatusDamageGate { get; init; }
+    /// <summary>与玩家允许的最大垂直高度差（大于该值则排除；null 表示不限制）。</summary>
+    public float? MaxVerticalDeltaYalms { get; init; }
 }
 
 /// <summary>

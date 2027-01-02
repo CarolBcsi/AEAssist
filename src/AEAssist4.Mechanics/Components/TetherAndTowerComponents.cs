@@ -30,6 +30,8 @@ public readonly struct TowerSpec
     public float FacingRad { get; init; }
     /// <summary>当前已站在塔内的队友人数（用于 <c>prioritizeInsufficient</c> 排序）。</summary>
     public int CurrentSoakers { get; init; }
+    /// <summary>当前已站在塔内的同层外队联盟玩家人数（24 人团本感知）。</summary>
+    public int ExternalSoakers { get; init; }
     /// <summary>允许踩该塔的职能位掩码（默认 None 继承组件设置或全体允许）。</summary>
     public PartyPositionMask AllowedPositions { get; init; }
 }
@@ -203,34 +205,63 @@ public sealed class Towers : EncounterComponent
                 RemoveAt(i);
         }
 
-        if (!PrioritizeInsufficient || _count == 0 || world.Party.Length == 0)
+        if (_count == 0)
             return;
 
-        var statusForbidden = ResolveStatusForbiddenMask(in world);
+        const float maxVerticalDeltaYalms = 6.0f;
+        var hasPartyCheck = PrioritizeInsufficient && world.Party.Length > 0;
+        var hasActorCheck = world.Actors.Length > 0;
+        if (!hasPartyCheck && !hasActorCheck)
+            return;
+
+        var statusForbidden = hasPartyCheck ? ResolveStatusForbiddenMask(in world) : PartyBitMask.Empty;
+        var playerY = world.Player.PositionYalms.Y;
         for (var i = 0; i < _count; i++)
         {
             ref readonly var tower = ref _towers[i];
-            var effectiveAllowedPos = tower.AllowedPositions != PartyPositionMask.None ? tower.AllowedPositions : AllowedPositions;
-            var effectiveForbidden = tower.ForbiddenSoakers | statusForbidden;
-            var liveSoakers = 0;
-            for (var p = 0; p < world.Party.Length; p++)
+            var liveSoakers = tower.CurrentSoakers;
+            if (hasPartyCheck)
             {
-                ref readonly var member = ref world.Party[p];
-                if (member.IsDead || member.EntityId == 0UL || member.EntityId == world.Player.EntityId)
-                    continue;
-                var slot = member.PartySlot >= 0 ? member.PartySlot : p;
-                if ((uint)slot < 8u && effectiveForbidden.Has(slot))
-                    continue;
-                if (effectiveAllowedPos != PartyPositionMask.All
-                    && member.PartyPosition != PartyPosition.None
-                    && (effectiveAllowedPos & member.PartyPosition.ToMask()) == PartyPositionMask.None)
+                var effectiveAllowedPos = tower.AllowedPositions != PartyPositionMask.None ? tower.AllowedPositions : AllowedPositions;
+                var effectiveForbidden = tower.ForbiddenSoakers | statusForbidden;
+                liveSoakers = 0;
+                for (var p = 0; p < world.Party.Length; p++)
                 {
-                    continue;
+                    ref readonly var member = ref world.Party[p];
+                    if (member.IsDead || member.EntityId == 0UL || member.EntityId == world.Player.EntityId)
+                        continue;
+                    var slot = member.PartySlot >= 0 ? member.PartySlot : p;
+                    if ((uint)slot < 8u && effectiveForbidden.Has(slot))
+                        continue;
+                    if (effectiveAllowedPos != PartyPositionMask.All
+                        && member.PartyPosition != PartyPosition.None
+                        && (effectiveAllowedPos & member.PartyPosition.ToMask()) == PartyPositionMask.None)
+                    {
+                        continue;
+                    }
+                    if (IsPointInsideTower(in tower, member.PosXZ))
+                        liveSoakers++;
                 }
-                if (IsPointInsideTower(in tower, member.PosXZ))
-                    liveSoakers++;
             }
-            _towers[i] = tower with { CurrentSoakers = liveSoakers };
+
+            var extSoakers = 0;
+            if (hasActorCheck)
+            {
+                for (var a = 0; a < world.Actors.Length; a++)
+                {
+                    ref readonly var actor = ref world.Actors[a];
+                    if (!actor.IsPlayer || actor.IsLocalPlayer || actor.IsDead || actor.EntityId == 0UL || actor.PartySlot >= 0)
+                        continue;
+                    if (MathF.Abs(actor.PositionYalms.Y - playerY) > maxVerticalDeltaYalms)
+                        continue;
+                    if (ForbiddenStatusId != 0u && world.HasStatus(actor.EntityId, ForbiddenStatusId))
+                        continue;
+                    if (IsPointInsideTower(in tower, actor.PosXZ))
+                        extSoakers++;
+                }
+            }
+
+            _towers[i] = tower with { CurrentSoakers = liveSoakers, ExternalSoakers = extSoakers };
         }
     }
 
@@ -339,12 +370,16 @@ public sealed class Towers : EncounterComponent
             }
             else
             {
+                // 24 人团本中已被同层外队联盟玩家占满的塔不再拉本队成员去抢（除非本人已在塔内）。
+                if (tower.ExternalSoakers > 0 && tower.ExternalSoakers >= Math.Max(1, tower.MaxSoakers) && !IsPointInsideTower(in tower, world.Player.PosXZ))
+                    continue;
+
                 if (singleEligibleIdx < 0)
                     singleEligibleIdx = i;
                 else if (PrioritizeInsufficient)
                 {
-                    var curShort = Math.Max(0, _towers[singleEligibleIdx].MinSoakers - _towers[singleEligibleIdx].CurrentSoakers);
-                    var candShort = Math.Max(0, tower.MinSoakers - tower.CurrentSoakers);
+                    var curShort = Math.Max(0, _towers[singleEligibleIdx].MinSoakers - (_towers[singleEligibleIdx].CurrentSoakers + _towers[singleEligibleIdx].ExternalSoakers));
+                    var candShort = Math.Max(0, tower.MinSoakers - (tower.CurrentSoakers + tower.ExternalSoakers));
                     if (candShort > curShort)
                         singleEligibleIdx = i;
                 }
@@ -354,12 +389,16 @@ public sealed class Towers : EncounterComponent
             if (tower.ResolveAtSec < earliestSec) earliestSec = tower.ResolveAtSec;
 
             // MECH-011：每个塔独立携带 ForbiddenPartyMask 与 AllowedPositions，支持最多 16 槽。
+            // 已被同层外队联盟玩家占满的塔不再加入 SlotAssignmentSpec（避免把任何队员拉去抢塔）。
+            if (tower.ExternalSoakers > 0 && tower.ExternalSoakers >= Math.Max(1, tower.MaxSoakers) && !IsPointInsideTower(in tower, world.Player.PosXZ))
+                continue;
+
             if (slotCount < MaxTowers)
             {
                 var coreR = tower.Shape == HazardShape.Rect && tower.Param2 > 0.5f
                     ? MathF.Min(tower.RadiusYalms, tower.Param2)
                     : tower.RadiusYalms;
-                var shortfall = Math.Max(0, tower.MinSoakers - tower.CurrentSoakers);
+                var shortfall = Math.Max(0, tower.MinSoakers - (tower.CurrentSoakers + tower.ExternalSoakers));
                 slots[slotCount] = new SlotCandidateSpec
                 {
                     SlotIndex = slotCount,
@@ -399,7 +438,7 @@ public sealed class Towers : EncounterComponent
 
         if (PrioritizeInsufficient && selfEligibleCount > 0 && singleEligibleIdx >= 0)
         {
-            var curShort = Math.Max(0, _towers[singleEligibleIdx].MinSoakers - _towers[singleEligibleIdx].CurrentSoakers);
+            var curShort = Math.Max(0, _towers[singleEligibleIdx].MinSoakers - (_towers[singleEligibleIdx].CurrentSoakers + _towers[singleEligibleIdx].ExternalSoakers));
             if (curShort > 0)
             {
                 // 若存在明确人数不足塔，将其移至槽位 0 以确保优先级队列首选。

@@ -1882,4 +1882,29 @@ public sealed class TargetSelectorIntegrationTests
     private static void Publish(ServiceProvider provider, CombatRoutineService routine) =>
         routine.ProcessFrame(provider.GetRequiredService<CombatRoutineHotkeys>(),
             provider.GetRequiredService<TimelineInterpreter>(), provider.GetRequiredService<IBindingDispatcher>());
+
+    [Theory]
+    [InlineData(-879.0f, 11UL, 12UL)]
+    [InlineData(-899.975f, 12UL, 11UL)]
+    public void WindurstShinryuParadox_ExcludesOtherFloorMirrorBossForSingleTargetCounting(float playerY, ulong expectedSameFloorId, ulong expectedExcludedId)
+    {
+        var world = World();
+        world.SetHeader(1368, 1);
+        world.SetEncounter(world.Encounter with { TerritoryId = 1368, ContentId = 1117, DutyState = DutyState.InProgress, IsDutyStarted = true, InCombat = true });
+        world.SetPlayer(world.Player with { PositionYalms = new Vector3(820.5f, playerY, -804.9f) });
+        var topBoss = EnemyTargetRankerTests.Enemy(11, 10) with { DataId = 19858u, IsBoss = true, PositionYalms = new Vector3(820f, -879.0f, -845f), HitboxRadiusYalms = 25f };
+        var botBoss = EnemyTargetRankerTests.Enemy(12, 10) with { DataId = 19859u, IsBoss = true, PositionYalms = new Vector3(820f, -899.975f, -845f), HitboxRadiusYalms = 25f };
+        world.SetEntities([new(topBoss, "Top"), new(botBoss, "Bot")]);
+        world.SetEnemyList([11, 12]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        var frame = routine.Snapshot.LastFrame;
+
+        Assert.True(TargetSelection.TryFindEntity(frame, expectedSameFloorId, out var sameFloor) && !sameFloor.IsInvincible);
+        Assert.True(TargetSelection.TryFindEntity(frame, expectedExcludedId, out var otherFloor) && otherFloor.IsInvincible);
+        Assert.Equal(1, FrameQuery.CountHostileHits(in frame, new AoeCircle(new Vector3(820f, playerY, -845f), 30f)));
+    }
 }
