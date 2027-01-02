@@ -11,6 +11,13 @@ internal static class RogueRotation
 {
     public const string RotationId = "ai.rog";
 
+    private static readonly uint[] ComboLinks =
+    [
+        SpinningEdge.CanonicalId,
+        GustSlash.CanonicalId,
+        AeolianEdge.CanonicalId,
+    ];
+
     private static readonly ActionCatalog Catalog = new([
         SpinningEdge, ShadeShift, GustSlash, SecondWind, Hide, Bloodbath,
         ThrowingDagger, Mug, TrickAttack, Feint, AeolianEdge, Potion,
@@ -59,7 +66,7 @@ internal static class RogueRotation
 
         if (TargetQuery.CanReach(frame, SpinningEdge.Key, target, MeleeRange))
         {
-            var comboActionId = BaseClassSupport.ActiveCombo(frame);
+            var comboActionId = BaseClassSupport.ActiveCombo(frame, ComboLinks);
             if (comboActionId == GustSlash.CanonicalId
                 && level >= AeolianEdgeLevel
                 && BaseClassSupport.ReadyHostile(frame, AeolianEdge, target, MeleeRange, native))

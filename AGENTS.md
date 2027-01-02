@@ -32,7 +32,7 @@
 | 新增职业 / 职业事实 | `docs/simulation-add-a-job.md`、`docs/contracts/jobs.md`、`src/AEAssist4.Jobs/<Job>/` |
 | 某职业循环 | `acr/src/AEAssist.ACR.<Job>AI/`、`acr/docs/ai-acr/<job>-baseline.md` |
 | 职业 AI 决策、调参、评估 | `acr/docs/ai-acr/README.md`；skill `acr-strategy-eval` |
-| 时间轴（副本机制轴 / 职业对策轴 schema v4、C# 脚本、L1–L5 校验） | skills `aeassist4-encounter-timeline` / `aeassist4-job-timeline` / `aeassist4-timeline-iterate` / `aeassist4-timeline-verify`；`acr/tools/AEAssist4.Timeline.Validator/`、`src/AEAssist4.Scripting/` |
+| 时间轴（副本机制轴 schema v4 / 职业对策轴 schema v5、C# 脚本、L1–L5 校验） | skills `aeassist4-encounter-timeline` / `aeassist4-job-timeline` / `aeassist4-timeline-iterate` / `aeassist4-timeline-verify`；`acr/tools/AEAssist4.Timeline.Validator/`、`src/AEAssist4.Scripting/` |
 | FFLogs 数据下载与分析 | skill `fflogs-cn-data` |
 | 模拟世界、离线模拟器、UI 自动化 | `test/AEAssist4.Simulation/`、`test/AEAssist4.Simulator/`、`docs/combat-routine-simulator-fixtures.md`、`docs/imgui-ui-automation.md` |
 | 界面风格、控件、动效（浮岛风格） | skill `aeassist-ui-islands`；`docs/ui-islands.md`、`src/AEAssist4.ImGuiEx/AGENTS.md` |

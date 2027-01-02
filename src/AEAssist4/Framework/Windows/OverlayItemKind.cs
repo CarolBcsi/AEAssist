@@ -32,7 +32,6 @@ internal static class OverlayItemKind
             case UiControlKind.Text:
             case UiControlKind.Integer:
             case UiControlKind.OrderedUniqueList:
-            case UiControlKind.StructuredList:
                 return OverlayItemRenderKind.Omitted;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind), kind,

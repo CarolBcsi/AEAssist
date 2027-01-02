@@ -12,7 +12,7 @@
       "variant": "ai.sam",
       "root": "bundle",
       "path": "duties/ucob/timeline/jobs/ai.sam/ucob.job.json",
-      "sha256": "a4299c483f37dcab0a9ad15784481a55a1f467be887e98743d85dbd12fb5c5ef",
+      "sha256": "4ea57ee47dad613f689fdfd07c93ccc98dbd4951ef5255ea3e0d5ef136534b00",
       "sourceId": "_official",
       "territoryId": 733,
       "encounterId": "ucob",

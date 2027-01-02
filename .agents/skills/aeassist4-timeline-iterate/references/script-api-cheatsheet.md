@@ -1,13 +1,13 @@
 # AEAssist4 `ITimelineJobScript` C# API Cheatsheet
 
-In schema v4, `.job.json` attaches C# scripts via `"scripts": [ "scripts/P01_P1.cs", ... ]` (relative `.cs` paths inside the job timeline directory; `..` traversal is rejected). Each script implements `AEAssist4.CombatRoutine.Contracts.ITimelineJobScript`.
+In schema v5, `.job.json` (`"schemaVersion": 5`) can declare a top-level `"opener"` block and/or attach C# scripts via `"scripts": [ "scripts/P01_P1.cs", ... ]` (relative `.cs` paths inside the job timeline directory; `..` traversal is rejected; `scripts` may be `[]` or omitted when `"opener"` is present). Each script implements `AEAssist4.CombatRoutine.Contracts.ITimelineJobScript`.
 
 ## 1. Contract & Shape Rules
 
 - **Entry class (`TLSC007` / `TLSC008`)**: at least one `public`, non-abstract, non-generic class implementing `ITimelineJobScript` with a `public` parameterless constructor.
-- **Static analyzability (`TLSC*` shape gate)**:
-  - `Configure(ITimelineJobPlan plan)` must be flat registration statements (`plan.Phases(...)`, `plan.DeclareFlag(...)`, `plan.DeclareInt(...)`, `plan.AllowBurstWindow(...)`, `plan.HoldBurstWindow(...)`, `plan.OnMechanic(...)...`, `plan.OnPhaseEnter(...)...`, etc.).
-  - **Zero lambdas / anonymous methods / local closures**: pass named `private static` method groups to `.Run(Handler)` and `.Poll(Handler)` so the extractor and L3 validator can resolve `HandlerMethodSpan` and statically extract `HandlerEffects`.
+- **Static analyzability (`shape-v7` / `TLSC*` shape gate)**:
+  - `Configure(ITimelineJobPlan plan)` must be flat registration statements (`plan.Phases(...)`, `plan.DeclareFlag(...)`, `plan.DeclareInt(...)`, `plan.DeclareOption(...)`, `plan.AllowBurstWindow(...)`, `plan.HoldBurstWindow(...)`, `plan.Opener(...)`, `plan.OnMechanic(...)...`, `plan.OnPhaseEnter(...)...`, etc.).
+  - **Zero lambdas / anonymous methods / local closures**: pass named `private static` method groups to `.Run(Handler)`, `.Poll(Handler)`, and `plan.Opener(ConfigureOpener)` / opener hooks (`TLSC003`) so the extractor and L3 validator can resolve `HandlerMethodSpan` and statically extract `HandlerEffects`.
 - **Available references & capabilities (unrestricted)**: full .NET BCL (`TRUSTED_PLATFORM_ASSEMBLIES`), `AEAssist4.CombatRoutine.Contracts`, `AEAssist4.Jobs`, and all loaded host/plugin/game assemblies; `unsafe`, pointers, `async`, reflection, IO, networking, threads, and interop are all allowed without compile-time API or language feature restrictions.
 - **Runtime circuit breaker & L4 gate**: zero exceptions, `< 0.2ms` average frame time across 200 synthetic frames (`5` consecutive frames `> 1.0ms` or `3` consecutive callback exceptions trip the script), and clean collectible `AssemblyLoadContext` unloadability.
 
@@ -25,6 +25,10 @@ public interface ITimelineJobPlan
     ITimelineJobPlan DeclareOption(string key, string label, string description, string defaultValue, string[] allowedValues);
     ITimelineJobPlan AllowBurstWindow(string phaseId, long startMs, long endMs);
     ITimelineJobPlan HoldBurstWindow(string phaseId, long startMs, long endMs);
+
+    // Opener customization (preset selection, disable, override_parts, custom, option variants)
+    ITimelineOpenerBuilder Opener();
+    ITimelineJobPlan Opener(Action<ITimelineOpenerBuilder> configure);
 
     // Mechanic watches (resolved against encounter schedule)
     ITimelineWatchBuilder OnMechanic(string eventId, TimelineAnchor anchor = TimelineAnchor.Start, long leadMs = 0, long windowMs = 2000);

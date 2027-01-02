@@ -102,7 +102,6 @@ public sealed class RotationUiTests
 
     [Theory]
     [InlineData(SettingValueKind.OrderedUniqueList)]
-    [InlineData(SettingValueKind.CustomOpenerSteps)]
     public void StoredListRejectsUnrelatedFieldsWhenItsArrayIsMissing(SettingValueKind kind)
     {
         var stored = new RotationUiService.StoredValue(kind, Text: "wrong-field");

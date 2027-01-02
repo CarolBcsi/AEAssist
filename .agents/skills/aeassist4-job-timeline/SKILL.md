@@ -1,6 +1,6 @@
 ---
 name: aeassist4-job-timeline
-description: Export ACR capability manifests and generate or customize AEAssist4 schema v4 job timelines (.job.json) and phase-scoped C# scripts (ITimelineJobScript) paired with encounter timelines.
+description: Export ACR capability manifests and generate or customize AEAssist4 schema v5 job timelines (.job.json) with declarative opener overrides and phase-scoped C# scripts (ITimelineJobScript) paired with schema v4 encounter timelines.
 ---
 
 # AEAssist4 Job Timeline
@@ -9,8 +9,8 @@ Use this skill to generate, parse, inspect, or customize a job-specific timeline
 
 ## Architecture Overview
 
-In schema v4, `.job.json` is a **minimal manifest** (`schemaVersion: 4`, `kind: "job"`, `acrId`, `id`, `title`, `territoryId?`, `encounterId`, `encounterHash`, `scripts[]`, `evidence?`, `unresolved?`).
-All strategy logic (declared phases, flags/ints, phase-local burst windows, mechanic watches, and reactive watches) lives in phase-scoped C# scripts (`scripts/P*.cs`) implementing `AEAssist4.CombatRoutine.Contracts.ITimelineJobScript`.
+In schema v5, `.job.json` is a **minimal manifest** (`schemaVersion: 5`, `kind: "job"`, `acrId`, `id`, `title`, `titleI18n?`, `territoryId?`, `encounterId`, `encounterHash`, `opener?`, `scripts[]?`, `evidence?`, `unresolved?`). At least one of non-empty `scripts[]` or a top-level `"opener"` block is required (pure-JSON opener-only job timelines may omit `scripts` or set `"scripts": []`).
+All phase strategy logic (declared phases, flags/ints, options, phase-local burst windows, `plan.Opener(...)` customization, mechanic watches, and reactive watches) lives in phase-scoped C# scripts (`scripts/P*.cs`) implementing `AEAssist4.CombatRoutine.Contracts.ITimelineJobScript` under the `shape-v7` static gate.
 
 ## CLI Resolution
 
@@ -77,8 +77,9 @@ dotnet $CliDll generate-job `
 ### 3. Customize C# Scripts (`ITimelineJobScript`)
 
 Edit or author `scripts/*.cs` using `ITimelineJobPlan`:
-- Keep `Configure(ITimelineJobPlan plan)` flat and statically analyzable (top-level method calls only; **no lambdas, anonymous methods, or closures** — use named `private static` method groups for `.Run(Handler)` / `.Poll(Handler)`). All identifiers, option keys/values, and command/mutation names must be compile-time constants (`TLSC004`).
-- **User-configurable strategy options**: call `plan.DeclareOption(key, label, defaultValue, params allowedValues)` (or the 5-param `description` overload; max 32 options/plan, max 16 values/option) to expose persistent UI selectors (e.g. route / mitigation presets) and read them in callbacks via `ctx.GetOption(key)` / `ctx.GetOptionEquals(key, value)` (undeclared reads fail `TLPL016`).
+- Keep `Configure(ITimelineJobPlan plan)` flat and statically analyzable (`shape-v7`: top-level method calls only; **no lambdas, anonymous methods, or closures** — use named `private static` method groups for `.Run(Handler)`, `.Poll(Handler)`, and `plan.Opener(ConfigureOpener)`). All identifiers, option keys/values, and command/mutation names must be compile-time constants (`TLSC004`).
+- **Declarative & script openers**: declare pre-pull countdown and combat opening overrides either in `.job.json`'s top-level `"opener"` block (`mode`: `inherit` / `none` / `preset` / `override_parts` / `custom`, optional `optionKey` + `variants`) or via `plan.Opener()` / `plan.Opener(ConfigureOpener)`.
+- **User-configurable strategy options**: call `plan.DeclareOption(key, label, defaultValue, params allowedValues)` (or the 5-param `description` overload; max 32 options/plan, max 16 values/option) to expose persistent UI selectors (e.g. route / mitigation presets / opener variants) and read them in callbacks via `ctx.GetOption(key)` / `ctx.GetOptionEquals(key, value)` (undeclared reads fail `TLPL016`).
 - **Pre-pull & reactive watches**:
   - Use `OnMechanic(...)` with `TimelineAnchor.Impact` or `TimelineAnchor.Start` for encounter-bound mitigations. Chain `.RetryUntilWindowEnd()` after `.UseCommand(...)` when a cooldown may come ready slightly inside the trigger window (throttled retry until accepted or window expires, at most once).
   - Use `OnCountdown(remainingMs, windowMs = 500)` for pre-pull actions (e.g. `-1000ms` potion) and `OnPullInit()` for once-per-pull initialization (fires at countdown start or first combat frame without advancing the combat phase clock).
@@ -90,7 +91,7 @@ Edit or author `scripts/*.cs` using `ITimelineJobPlan`:
   - `ctx.RequestTarget(ulong entityObjectId, long ttlMs = 1500)` to submit an exclusive target arbitration request (respects alive/targetable/invulnerable checks, auto-clears on phase change).
   - `ctx.Notify(string message, TimelineNotifyKind kind = TimelineNotifyKind.Toast)` (`Toast` / `Warning`) for rate-limited native UI alerts (never slash commands).
 - **Zero-allocation `TimelineFrameQuery` helpers**: `IsPartyPosition`, `IsPartyPositionIn`, `HasPlayerStatus`, `GetPlayerStatusRemainingMs`, `GetEntityStatusRemainingMs`, `HasPartyStatus`, `HasBossStatus`, `HasTargetableEnemy`, `TryFindEnemyByDataId`, `GetEnemyHpPercent`, and `CountInjuredParty`.
-- Use `parse-job` to verify extraction and inspect the `JobPlanProjection` JSON (`options`, `burstWindows`, `mechanicWatches`, `reactiveWatches`, `uncoveredEvents`, and `diagnostics`):
+- Use `parse-job` to verify extraction and inspect the `JobPlanProjection` JSON (`opener`, `options`, `burstWindows`, `mechanicWatches`, `reactiveWatches`, `uncoveredEvents`, and `diagnostics`):
 
 ```powershell
 dotnet $CliDll parse-job `
@@ -131,7 +132,7 @@ dotnet $CliDll deploy --encounter <fight.encounter.json> --job <fight.job.json> 
 
 ### 6. Content Pack Layout & Index Validation
 
-Schema v4 axes/scripts (plus optional sibling `forecast.json`, or `<slug>.forecast.json` for external `.encounter.json`) live in the Pack v2 content pack bundle: official `data/packs/_official/duties/<dutyKey>/timeline/{encounter.json,jobs/<acrId>/<dutyKey>.job.json}` (shipped as `Packs/_official/duties/<dutyKey>/timeline/...`, with flat `P*.cs` scripts folded into `jobAxis.files[]`), user/deployed `<packsDir>/<packId>/duties/<dutyKey>/timeline/...`. At runtime the host reads official content from `Packs/_official`; `deploy --packs-dir <packsDir> --pack-id <id>` is the user-pack write path.
+Schema v4 encounter axes and schema v5 job axes/scripts (plus optional sibling `forecast.json`, or `<slug>.forecast.json` for external `.encounter.json`) live in the Pack v2 content pack bundle: official `data/packs/_official/duties/<dutyKey>/timeline/{encounter.json,jobs/<acrId>/<dutyKey>.job.json}` (shipped as `Packs/_official/duties/<dutyKey>/timeline/...`, with flat `P*.cs` scripts folded into `jobAxis.files[]`), user/deployed `<packsDir>/<packId>/duties/<dutyKey>/timeline/...`. At runtime the host reads official content from `Packs/_official`; `deploy --packs-dir <packsDir> --pack-id <id>` is the user-pack write path.
 
 In an AEAssist4 repository checkout, `data/packs/_official/pack.json` + `index/` is the read-only Pack v2 3-tier Merkle bundle index; validate it (index + job/encounter hashes + folded script hashes + forecast bindings, L1–L3) from the repo root — this is read-only and does not deploy or rewrite anything:
 
@@ -141,4 +142,4 @@ dotnet $CliDll validate --level=all --pack data/packs/_official
 
 `--pack` cannot be combined with `--encounter`/`--job`/`--file`. After editing pack timeline job axes/scripts or encounter/forecast files, regenerate the index with the repo-only `dotnet Output/Tools/DutyDataGen/AEAssist4.DutyDataGen.dll index --pack data/packs/_official` and re-run the `--pack` check. Per-axis `validate --level=all --encounter ... --job ...` remains the L4/L5 path.
 
-See [references/job-schema-v4.md](references/job-schema-v4.md) for the `.job.json` schema v4 and `JobPlanProjection` reference.
+See [references/job-schema-v4.md](references/job-schema-v4.md) for the `.job.json` schema v5 and `JobPlanProjection` reference.

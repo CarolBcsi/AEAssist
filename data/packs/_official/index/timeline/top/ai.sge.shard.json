@@ -12,7 +12,7 @@
       "variant": "ai.sge",
       "root": "bundle",
       "path": "duties/top/timeline/jobs/ai.sge/top.job.json",
-      "sha256": "715c3cbc3808463a69699edd91cf0fa1b52e036b5520f299e82bfce8a695ccb2",
+      "sha256": "60e9171fd42260aa9f41ab1322088e3e3bbef7a28f3413eda7cedc40372387db",
       "sourceId": "_official",
       "territoryId": 1122,
       "encounterId": "top",

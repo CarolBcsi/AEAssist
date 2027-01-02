@@ -72,6 +72,7 @@ public sealed class BardAiRotationEntry
 
         return Rotation.Create()
             .ActionCatalog(BardActions.Catalog)
+            .Openers(BardOpener.Build())
             .Mitigation(BardAiCommands.SelectMitigation)
             .AoeTargeting(targeting.Select)
             .OnUpdate((frame, context) => PrepareFrame(frame, context, control))

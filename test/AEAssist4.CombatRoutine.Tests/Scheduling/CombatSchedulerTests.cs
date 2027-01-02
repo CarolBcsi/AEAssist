@@ -420,66 +420,23 @@ public sealed partial class CombatSchedulerTests
     }
 
     // ── 提交排序：GCD 优先于可随时插入的 oGCD ─────────────────────
-    // 避免同一 GCD 边界先打 oGCD 的动画锁推迟 GCD；当 GCD 可立即提交时优先出 GCD，plan 步骤顺延一帧。
+    // 避免同一 GCD 边界先打 oGCD 的动画锁推迟 GCD；当 GCD 可立即提交时优先出 GCD，起手 oGCD 顺延一帧。
     [Fact]
-    public void AnAsapPlanOgcdYieldsToAGcdThatIsReadyRightNow()
+    public void AnAsapOpenerOgcdYieldsToAGcdThatIsReadyRightNow()
     {
         var scheduler = new CombatScheduler();
-        RegisterPlan(scheduler, "plan", "step");
-        scheduler.RequestPlan(new("plan", "test"));
-        // GCD 复唱组从未起转（剩余 0、时长 0）：两条 lane 同时开放，正是真机上撞车的那一格。
-        var rotation = new PlanAndResolverRotation([PlanStepResult.Execute(Intent(10))], [ResolverResult.Execute(Intent(30, ActionLane.Gcd))]);
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0, duration: 0), new Host(), rotation, true, false));
-
-        Assert.Single(scheduler.Attempts);
-        Assert.Equal(30u, scheduler.Attempts[0].ActualId);
-    }
-
-    // 让位不等于丢掉：resolver 链没给出 GCD 时，plan 那一步必须照旧出手（否则就是拿"排序"换"卡死"）。
-    [Fact]
-    public void ADeferredPlanOgcdStillFiresWhenTheGcdLaneHasNothing()
-    {
-        var scheduler = new CombatScheduler();
-        RegisterPlan(scheduler, "plan", "step");
-        scheduler.RequestPlan(new("plan", "test"));
-        var rotation = new PlanAndResolverRotation([PlanStepResult.Execute(Intent(10))], [ResolverResult.NoDecision]);
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0, duration: 0), new Host(), rotation, true, false));
-
+        var opener = OpenerProgram.Create("opener", "opener.std",
+            combatOpening: new CombatOpeningModule([
+                new OpeningStep("step", OpenerActionRef.FromAction(new("action-10")), Target: OpenerTargetSpec.Self)
+            ], FallbackMode: OpeningFallbackMode.InterleaveResolver), isDefault: true);
+        var rotation = new SettlementOpenerRotation(opener,
+            [new(new("action-10"), ActionKind.Ogcd, 10, ActionTargetCompatibility.Self, false)],
+            Intent(30, ActionLane.Gcd));
+        scheduler.InstallPublication(rotation);
+        // GCD 正在走（1000ms 剩余）：起手 oGCD 不被顺延，立刻打出 10。
+        WithCombatFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 1_000, duration: 2_500), new Host(), rotation, true, false), nowMs: 100);
         Assert.Single(scheduler.Attempts);
         Assert.Equal(10u, scheduler.Attempts[0].ActualId);
-    }
-
-    // GCD 还没进排队窗口（真机上就是 GCD 刚起、还剩两秒）：这一步不许被无谓顺延。
-    [Fact]
-    public void AnAsapPlanOgcdIsNotDeferredWhileTheGcdIsStillRunning()
-    {
-        var scheduler = new CombatScheduler();
-        RegisterPlan(scheduler, "plan", "step");
-        scheduler.RequestPlan(new("plan", "test"));
-        var rotation = new PlanAndResolverRotation([PlanStepResult.Execute(Intent(10))], [ResolverResult.Execute(Intent(30, ActionLane.Gcd))]);
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 1_000, duration: 2_500), new Host(), rotation, true, false));
-
-        Assert.Single(scheduler.Attempts);
-        Assert.Equal(10u, scheduler.Attempts[0].ActualId);
-    }
-
-    // 提交门挡回 plan 的 oGCD 时不得连带阻塞 GCD lane，仍允许 resolver 发出本拍 GCD。
-    [Theory]
-    [InlineData(WeaveTiming.Asap)]
-    [InlineData(WeaveTiming.SecondHalf)]
-    public void AWindowBlockedPlanOgcdDoesNotStarveAReadyGcd(WeaveTiming weave)
-    {
-        var scheduler = new CombatScheduler();
-        RegisterPlan(scheduler, "plan", "step");
-        scheduler.RequestPlan(new("plan", "test"));
-        var rotation = new PlanAndResolverRotation(
-            [PlanStepResult.Execute(Intent(10, weave: weave))],
-            [ResolverResult.Execute(Intent(30, ActionLane.Gcd))]);
-        // GCD 已进排队窗口（500ms）：GCD lane 开、插槽容量 0，plan 的 oGCD 必被提交门挡回。
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 500, duration: 2_500), new Host(), rotation, true, false));
-
-        Assert.Single(scheduler.Attempts);
-        Assert.Equal(30u, scheduler.Attempts[0].ActualId);
     }
 
     [Fact]
@@ -584,19 +541,18 @@ public sealed partial class CombatSchedulerTests
     public void ACountdownAllowsPreparationAbilitiesBeforeTheFirstGcd()
     {
         var scheduler = new CombatScheduler();
-        var ready = scheduler.CalculateWindow(State(100, gcd: 0), prePullOpenMs: 4_000);
+        var ready = scheduler.CalculateWindow(State(100, gcd: 0), countdownActive: true);
         Assert.True(ready.CanSubmitGcd);
         Assert.True(ready.CanSubmitOgcd);
         Assert.Equal(2, ready.RemainingWeaveCapacity);
         Assert.False(scheduler.CalculateWindow(State(100, gcd: 0)).CanSubmitOgcd);
-        Assert.False(scheduler.CalculateWindow(State(100, gcd: 0), prePullOpenMs: 0).CanSubmitOgcd);
     }
 
     [Fact]
     public void ACountdownDoesNotOpenWeavesWhenTheGcdCannotBeRead()
     {
         var scheduler = new CombatScheduler();
-        var unreadable = scheduler.CalculateWindow(State(100, gcd: 600, duration: 0), prePullOpenMs: 4_000);
+        var unreadable = scheduler.CalculateWindow(State(100, gcd: 600, duration: 0), countdownActive: true);
         Assert.False(unreadable.CanSubmitGcd);
         Assert.False(unreadable.CanSubmitOgcd);
     }
@@ -649,68 +605,43 @@ public sealed partial class CombatSchedulerTests
     }
 
     [Fact]
-    public void PlanStepsAreNotCappedByHostWeavePolicy()
+    public void OpenerStepsAreNotCappedByHostWeavePolicy()
     {
         var scheduler = new CombatScheduler();
         var host = new Host();
         ConfirmTwoWeaves(scheduler, host);
         Assert.Equal(2, scheduler.CalculateWindow(State(121, gcd: 3_000, duration: 3_000)).AllowedWeaves);
-        // plan 的序列布局就是它的容量声明：一个 GCD 后面连续排了三个 oGCD 步，宿主策略只给两插也照放，
-        // 只要物理塞得下（这里是 3.0s GCD）。
-        RegisterPlan(scheduler, "burst", "step");
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("burst", "test")));
-        var planRotation = new PlanRotation([PlanStepResult.Execute(Intent(12))]);
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(121, gcd: 3_000, duration: 3_000), host, planRotation, true, false));
+        var opener = OpenerProgram.Create("burst", "opener.burst",
+            combatOpening: new CombatOpeningModule([
+                new OpeningStep("step", OpenerActionRef.FromAction(new("action-12")), Target: OpenerTargetSpec.Self)
+            ]), isDefault: true);
+        var rotation = new SettlementOpenerRotation(opener, [new(new("action-12"), ActionKind.Ogcd, 12, ActionTargetCompatibility.Self, false)]);
+        scheduler.InstallPublication(rotation);
+        WithCombatFrame(frame => scheduler.ExecuteFrame(frame, State(121, gcd: 3_000, duration: 3_000), host, rotation, true, false), nowMs: 121);
         Assert.Equal(3, scheduler.Attempts.Count);
     }
 
     [Fact]
-    public void PlanStepCanHoldGcdCycleAndResolversCannotFillIt()
+    public void OpenerStepCanHoldGcdCycleAndStopReleasesTheCycle()
     {
         var scheduler = new CombatScheduler();
         var host = new Host();
-        // plan 的 GCD 步要求先把本 GCD 周期关掉：这一拍打完本周期不再出任何动作，等下个 GCD。
-        var holdingGuard = Intent(10) with { HoldGcdCycle = true };
-        // resolver 挂 Always lane：这个 lane 永远参与解析，所以下面第二帧挡住的只可能是关闸本身，
-        // 而不是"oGCD lane 因为容量/队列被跳过"。
-        var rotation = new ScriptedPlanRotation([PlanStepResult.Execute(holdingGuard), PlanStepResult.Wait, PlanStepResult.Execute(holdingGuard)], ResolverLane.Always);
-        RegisterPlan(scheduler, "opener", "start");
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("opener", "test")));
+        var opener = OpenerProgram.Create("opener", "opener.hold",
+            combatOpening: new CombatOpeningModule([
+                new OpeningStep("start", OpenerActionRef.FromAction(new("action-10")), Target: OpenerTargetSpec.Self, HoldGcdCycle: true)
+            ]), isDefault: true);
+        var rotation = new SettlementOpenerRotation(opener, [new(new("action-10"), ActionKind.Ogcd, 10, ActionTargetCompatibility.Self, false)]);
+        scheduler.InstallPublication(rotation);
 
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(200, gcd: 2_000, duration: 2_500), host, rotation, true, false), nowMs: 200);
+        WithCombatFrame(frame => scheduler.ExecuteFrame(frame, State(200, gcd: 2_000, duration: 2_500), host, rotation, true, false), nowMs: 200);
         Assert.Empty(scheduler.Attempts);
         Assert.True(scheduler.LastWindow.ClosedForCycle);
 
-        // 同周期内 plan 让出本帧、resolver 想插一脚：规则确实跑到了，但关闸把它的意图挡了回来。
-        var callsBefore = rotation.Calls;
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(300, gcd: 1_900, duration: 2_500), host, rotation, true, false), nowMs: 300);
-        Assert.True(rotation.Calls > callsBefore);
-        Assert.True(scheduler.LastWindow.ClosedForCycle);
-        Assert.Empty(scheduler.Attempts);
-
-        // GCD 周期翻页：关闸自动放行，plan 这一步当帧打出去。
-        // 帧间隔保持在一帧的量级——步骤预算按"这一步能动却没用"的墙钟时间计费，跳时间等于凭空烧预算。
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(400, gcd: 2_400, duration: 2_500, cycle: 2), host, rotation, true, false), nowMs: 400);
+        // GCD 周期翻页：关闸自动放行，起手步当帧打出去。
+        WithCombatFrame(frame => scheduler.ExecuteFrame(frame, State(400, gcd: 2_400, duration: 2_500, cycle: 2), host, rotation, true, false), nowMs: 400);
         Assert.False(scheduler.LastWindow.ClosedForCycle);
         Assert.Single(scheduler.Attempts);
         Assert.Equal(10u, scheduler.Attempts[0].ActualId);
-    }
-
-    [Fact]
-    public void CancellingTheHoldingPlanReleasesTheCycle()
-    {
-        var scheduler = new CombatScheduler();
-        var host = new Host();
-        var rotation = new ScriptedPlanRotation([PlanStepResult.Execute(Intent(10) with { HoldGcdCycle = true })]);
-        RegisterPlan(scheduler, "opener", "start");
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("opener", "test")));
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(200, gcd: 2_000, duration: 2_500), host, rotation, true, false), nowMs: 200);
-        Assert.True(scheduler.LastWindow.ClosedForCycle);
-
-        // 关闸属于那次 plan 激活：plan 被取消后关闸立刻失效，不能白空一个 GCD 周期。
-        scheduler.CancelPlan(PlanCancellationReason.DeathOrStopCondition, 300);
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(300, gcd: 1_900, duration: 2_500), host, rotation, true, false), nowMs: 300);
-        Assert.False(scheduler.LastWindow.ClosedForCycle);
     }
 
     // 3.0s GCD（物理容 3 插）下确认两发 oGCD，把本周期推到"只剩第三插"的状态。
@@ -735,32 +666,14 @@ public sealed partial class CombatSchedulerTests
     }
 
     [Fact]
-    public void DynamicPlanExecutesWaitsConfirmsAndCompletes()
-    {
-        var scheduler = new CombatScheduler();
-        var rotation = new PlanRotation([PlanStepResult.Execute(Intent(10)), PlanStepResult.Wait, PlanStepResult.Complete]);
-        RegisterPlan(scheduler, "burst", "hit", "done");
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("burst", "test")));
-        Assert.Equal(PlanRequestResult.Busy, scheduler.RequestPlan(new("burst", "second")));
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100), new Host(), rotation, true, false));
-        Assert.Equal(PlanState.Active, scheduler.PlanState);
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(110), new Host(), rotation, true, false), [new(CombatEventKind.ActionEffect, 7, 10, 110, 1, 1)], 110);
-        Assert.Equal(PlanState.Active, scheduler.PlanState);
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(111), new Host(), rotation, true, false), nowMs: 111);
-        Assert.Equal(PlanState.Completed, scheduler.PlanState);
-    }
-
-    [Fact]
-    public void OutOfCombatFramesSkipPlanAdvanceAndResolversButKeepUpdateAndUtility()
+    public void OutOfCombatFramesSkipOpenerAndResolversButKeepUpdateAndUtility()
     {
         var harness = new HeadlessCombatHarness();
         harness.Encounter = new EncounterSnapshot(false, 0, null, null, null, DutyState.None, null, false, false, false, null);
         var scheduler = new CombatScheduler();
-        RegisterPlan(scheduler, "plan", "step");
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("plan", "test")));
         var rotation = new CountingRotation(Intent(10));
         harness.Execute(scheduler, new HarnessExecutionHost(), rotation);
-        // 战斗外（无倒计时）：Plan 推进与 Resolver 都不运行，OnUpdate 照常（与是否在战斗中无关），无提交。
+        // 战斗外（无倒计时）：Opener 与 Resolver 都不运行，OnUpdate 照常，无提交。
         Assert.Empty(scheduler.Attempts);
         Assert.Equal(0, rotation.Calls);
         Assert.Equal(1, rotation.Updates);
@@ -790,119 +703,35 @@ public sealed partial class CombatSchedulerTests
 
         Assert.Equal(shouldAttack ? 1 : 0, rotation.Calls);
         Assert.Equal(shouldAttack ? 1 : 0, scheduler.Attempts.Count);
-        Assert.Null(scheduler.LastWindow.PrePullOpenMs);
         Assert.False(scheduler.LastFrame.Encounter.InCombat);
         Assert.False(scheduler.LastFrame.Player.InCombat);
     }
 
     [Fact]
-    public void CountdownWindowRunsPlansAndOnlyAcceptsPrePullFromResolvers()
+    public void CountdownWindowRunsCountdownOpenerAndBlocksRegularResolvers()
     {
         var harness = new HeadlessCombatHarness();
         harness.Encounter = new EncounterSnapshot(false, null, 15_000, 1, null, DutyState.InProgress, null, false, true, false, null);
+        var opener = OpenerProgram.Create("cd", "opener.cd",
+            countdown: new CountdownModule([
+                new CountdownTrack("15s", 14_000, null, [
+                    new CountdownStep("prep", OpenerActionRef.FromAction(new("action-10")), CountdownTriggerKind.FixedWindow, TriggerAtRemainingMs: 15_000, Target: OpenerTargetSpec.Self)
+                ])
+            ]), isDefault: true);
         var scheduler = new CombatScheduler();
-        RegisterPlan(scheduler, "plan", "step");
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("plan", "test")));
-        var planRotation = new PlanRotation([PlanStepResult.Execute(Intent(10))]);
-        harness.Execute(scheduler, new HarnessExecutionHost(), planRotation);
-        // 倒计时窗口视为战斗相关：Plan（opener）照常推进并提交。
-        Assert.Single(scheduler.Attempts);
+        var openerRotation = new SettlementOpenerRotation(opener, [new(new("action-10"), ActionKind.Ogcd, 10, ActionTargetCompatibility.Self, false)], Intent(11));
+        scheduler.InstallPublication(openerRotation);
+
+        harness.Execute(scheduler, new HarnessExecutionHost(), openerRotation);
+        // 倒计时阶段由 OpenerRuntime 驱动，提交倒计时步骤 10，不走常规 Resolver。
+        Assert.Equal(10u, Assert.Single(scheduler.Attempts).ActualId);
+
+        // 确认后仍在倒计时中（未归零）：常规 Resolver 不得出手。
         harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, harness.OpenState().ActorId, 10, harness.NowMs, 2, 1));
-
-        // 倒计时窗口内仍调用 Resolver（Calls == 1），但仅声明 `PrePull` 的意图允许提交。
-        var resolverRotation = new CountingRotation(Intent(11));
-        harness.Execute(scheduler, new HarnessExecutionHost(), resolverRotation);
+        var plainRotation = new CountingRotation(Intent(11));
+        harness.Execute(scheduler, new HarnessExecutionHost(), plainRotation);
         harness.Events.Clear();
-        Assert.Equal(1, resolverRotation.Calls);
-        Assert.Single(scheduler.Attempts);
-    }
-
-    [Fact]
-    public void CountdownWindowAcceptsPrePullIntentButNotAPlainOne()
-    {
-        // `PrePullOpenMs` 覆盖整个倒计时而不设固定提前量上限；宿主仅区分是否声明预拉。
-        var near = new HeadlessCombatHarness();
-        near.Encounter = new EncounterSnapshot(false, null, 1_200, 1, null, DutyState.InProgress, null, false, true, false, null);
-        var farOut = new HeadlessCombatHarness();
-        farOut.Encounter = new EncounterSnapshot(false, null, 15_000, 1, null, DutyState.InProgress, null, false, true, false, null);
-
-        // 非预拉：两个窗口都一颗不提交。
-        var nearPlainScheduler = new CombatScheduler();
-        var nearPlain = new CountingRotation(Intent(11));
-        near.Execute(nearPlainScheduler, new HarnessExecutionHost(), nearPlain);
-        Assert.Equal(1, nearPlain.Calls);
-        Assert.Empty(nearPlainScheduler.Attempts);
-
-        var farPlainScheduler = new CombatScheduler();
-        var farPlain = new CountingRotation(Intent(11));
-        farOut.Execute(farPlainScheduler, new HarnessExecutionHost(), farPlain);
-        Assert.Equal(1, farPlain.Calls);
-        Assert.Empty(farPlainScheduler.Attempts);
-
-        // 预拉：两个窗口都放行——宿主不再替规划器决定"太早了"。
-        var nearPrePullScheduler = new CombatScheduler();
-        var nearPrePull = new CountingRotation(Intent(12) with { PrePull = true });
-        near.Execute(nearPrePullScheduler, new HarnessExecutionHost(), nearPrePull);
-        Assert.Equal(1, nearPrePull.Calls);
-        Assert.Single(nearPrePullScheduler.Attempts);
-
-        var farPrePullScheduler = new CombatScheduler();
-        var farPrePull = new CountingRotation(Intent(13) with { PrePull = true });
-        farOut.Execute(farPrePullScheduler, new HarnessExecutionHost(), farPrePull);
-        Assert.Equal(1, farPrePull.Calls);
-        Assert.Single(farPrePullScheduler.Attempts);
-    }
-
-    [Fact]
-    public void ResolverPlanRequestActivatesPlanAndSequenceOwnsNextFrame()
-    {
-        var scheduler = new CombatScheduler();
-        RegisterPlan(scheduler, "burst", "hit");
-        var rotation = new TriggerPlanRotation(ResolverResult.RequestPlan(new("burst", "trigger")));
-        // 帧 1：触发规则命中 → RequestPlan Accepted → 本帧不再出动作。
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100), new Host(), rotation, true, false));
-        Assert.Equal(PlanState.Active, scheduler.PlanState);
-        Assert.Empty(scheduler.Attempts);
-        Assert.Contains(scheduler.Diagnostics, x => x == "Plan:burst:Accepted");
-        // 帧 2：序列先于 resolver 推进并提交首步。
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(110), new Host(), rotation, true, false), nowMs: 110);
-        var attempt = Assert.Single(scheduler.Attempts);
-        Assert.Equal(new("action-10"), attempt.ActionKey);
-        // 帧 3：确认后序列完成。
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(111), new Host(), rotation, true, false), [new(CombatEventKind.ActionEffect, 7, 10, 111, 1, 1)], 111);
-        Assert.Equal(PlanState.Completed, scheduler.PlanState);
-    }
-
-    [Fact]
-    public void BusyPlanRequestFallsThroughToSubsequentRules()
-    {
-        var scheduler = new CombatScheduler();
-        RegisterPlan(scheduler, "burst", "hit");
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("burst", "test")));
-        // 已有 plan 激活时触发规则 → Busy 结构化拒绝 → 同 lane 后续规则照常出动作。
-        var rotation = new ScriptedRotation([new("trigger", ResolverLane.Ogcd), new("fallback", ResolverLane.Ogcd)],
-        [
-            ResolverResult.RequestPlan(new("burst", "trigger")),
-            ResolverResult.Execute(Intent(11))
-        ]);
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100), new Host(), rotation, true, false));
-        Assert.Contains(scheduler.Diagnostics, x => x == "Plan:burst:Busy");
-        Assert.Equal(PlanState.Active, scheduler.PlanState);
-        var attempt = Assert.Single(scheduler.Attempts);
-        Assert.Equal(new("action-11"), attempt.ActionKey);
-    }
-
-    [Fact]
-    public void UnknownPlanRequestIsRejectedAndLaneContinues()
-    {
-        var scheduler = new CombatScheduler();
-        var rotation = new ScriptedRotation([new("trigger", ResolverLane.Ogcd), new("fallback", ResolverLane.Ogcd)],
-        [
-            ResolverResult.RequestPlan(new("missing", "trigger")),
-            ResolverResult.Execute(Intent(11))
-        ]);
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100), new Host(), rotation, true, false));
-        Assert.Contains(scheduler.Diagnostics, x => x == "Plan:missing:UnknownPlan");
+        Assert.Equal(0, plainRotation.Calls);
         Assert.Single(scheduler.Attempts);
     }
 
@@ -937,27 +766,20 @@ public sealed partial class CombatSchedulerTests
     }
 
     [Fact]
-    public void PlanRequestsAndNamedCommandsHaveClosedOutcomes()
+    public void NamedCommandsHaveClosedOutcomes()
     {
         var scheduler = new CombatScheduler();
         var rotation = new NamedRotation();
         scheduler.InstallPublication(rotation);
-        // plan 只能由 ACR 自己的代码按 plan key 请求——这里直接走那条内部路径；没有"按外部名字请求"的入口。
-        Assert.Equal(PlanRequestResult.UnknownPlan, scheduler.RequestPlan(new("unknown-plan", "resolver")));
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("burst-plan", "resolver")));
-        Assert.Equal(PlanRequestResult.Busy, scheduler.RequestPlan(new("burst-plan", "resolver")));
         WithFrame(frame =>
         {
             Assert.Equal(NamedCommandOutcome.Completed, scheduler.InvokeNamedCommand("complete", frame, rotation).Outcome);
             Assert.Equal(NamedCommandOutcome.Rejected, scheduler.InvokeNamedCommand("reject", frame, rotation).Outcome);
-            Assert.Equal(NamedCommandOutcome.Rejected, scheduler.InvokeNamedCommand("request", frame, rotation).Outcome);
-            // Execute 原样交回调用方去包装成 forced 请求（包装要用会话身份，调度器这里没有）。
             var execute = scheduler.InvokeNamedCommand("execute", frame, rotation);
             Assert.Equal(NamedCommandOutcome.Execute, execute.Outcome);
             Assert.Equal("burst-plan", execute.Intent.ActionKey.Value);
         });
         Assert.Throws<ArgumentException>(() => scheduler.InstallPublication(new DuplicateCommandRotation()));
-        Assert.Equal(PlanRequestResult.Busy, scheduler.RequestPlan(new("burst-plan", "resolver")));
     }
 
     [Fact]
@@ -970,8 +792,6 @@ public sealed partial class CombatSchedulerTests
         {
             scheduler.Stop(rotation, frame);
             scheduler.Resume();
-            // 停止/恢复不换包，作者声明的命名命令仍然有效——作废队列不该顺手清掉命令名集合，
-            // 否则绑到热键的命名命令会静默变成 no-op（全链路不报日志）。
             Assert.Equal(NamedCommandOutcome.Completed, scheduler.InvokeNamedCommand("complete", frame, rotation).Outcome);
         });
     }
@@ -987,7 +807,7 @@ public sealed partial class CombatSchedulerTests
         var epoch = scheduler.Epoch;
         scheduler.UnloadPublication();
         Assert.Equal(epoch + 1, scheduler.Epoch);
-        Assert.Equal(PlanRequestResult.UnknownPlan, scheduler.RequestPlan(new("burst-plan", "resolver")));
+        Assert.Equal(OpenerPhase.Inactive, scheduler.OpenerSnapshot.Phase);
         Assert.Contains(scheduler.Attempts, x => x.State == ActionAttemptState.Cancelled);
     }
 

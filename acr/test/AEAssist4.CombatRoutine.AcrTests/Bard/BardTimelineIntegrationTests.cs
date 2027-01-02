@@ -253,7 +253,7 @@ public sealed class BardTimelineIntegrationTests
 
             var jobDoc = new JobTimelineDocument
             {
-                SchemaVersion = 4,
+                SchemaVersion = 5,
                 Kind = "job",
                 AcrId = "ai.bard",
                 Id = "bard-script-e2e-bard",
@@ -433,7 +433,7 @@ public sealed class BardTimelineIntegrationTests
 
             var jobDoc = new JobTimelineDocument
             {
-                SchemaVersion = 4,
+                SchemaVersion = 5,
                 Kind = "job",
                 AcrId = "ai.bard",
                 Id = "bard-param-e2e-bard",

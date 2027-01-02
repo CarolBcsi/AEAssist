@@ -34,6 +34,13 @@ public static class TimelineInspector
 
         try
         {
+            TimelineOpenerOverrideSpec? jsonOpener = null;
+            if (job?.Opener is { ValueKind: System.Text.Json.JsonValueKind.Object } openerEl)
+            {
+                try { jsonOpener = TimelineOpenerSpecReader.Read(openerEl, jobFilePath ?? "<job>"); }
+                catch (FormatException ex) { compileErrors.Add(ex.Message); }
+            }
+
             var effectivePlan = compiledPlan;
             if (effectivePlan is null && job is not null && job.Scripts.Count > 0 && !string.IsNullOrWhiteSpace(jobFilePath))
             {
@@ -41,11 +48,12 @@ public static class TimelineInspector
                     schedule,
                     job,
                     jobFilePath!,
+                    jsonOpener,
                     compileErrors,
                     planDiagnostics);
             }
 
-            JobPlanProjection? projection = effectivePlan is not null
+            JobPlanProjection? projection = (effectivePlan is not null || jsonOpener is not null)
                 ? JobPlanProjector.Project(
                     schedule,
                     effectivePlan,
@@ -54,7 +62,8 @@ public static class TimelineInspector
                     ownedCompiled,
                     encounterId ?? job?.EncounterId,
                     TimelineScheduleHash.Of(schedule),
-                    job?.AcrId ?? manifest?.AcrId ?? profile?.AcrId)
+                    job?.AcrId ?? manifest?.AcrId ?? profile?.AcrId,
+                    openerOverride: jsonOpener)
                 : null;
 
             return RenderMarkdown(schedule, job, profile, encounterId, projection, compileErrors, planDiagnostics, resolvedLang);
@@ -74,6 +83,7 @@ public static class TimelineInspector
         TimelineSchedule schedule,
         JobTimelineDocument job,
         string jobFilePath,
+        TimelineOpenerOverrideSpec? jsonOpener,
         List<string> compileErrors,
         List<TimelinePlanDiagnostic> planDiagnostics)
     {
@@ -121,7 +131,7 @@ public static class TimelineInspector
         if (!compileResult.Success || compileResult.Compiled is null)
             return (null, null, tempCacheDir);
 
-        var extraction = TimelineScriptPlanExtractor.Extract(compileResult.Compiled, schedule);
+        var extraction = TimelineScriptPlanExtractor.Extract(compileResult.Compiled, schedule, jsonOpener, jobFilePath);
         planDiagnostics.AddRange(extraction.Diagnostics);
         return (compileResult.Compiled, extraction.Plan, tempCacheDir);
     }

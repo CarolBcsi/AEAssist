@@ -12,7 +12,7 @@
       "variant": "ai.sge",
       "root": "bundle",
       "path": "duties/dsw2/timeline/jobs/ai.sge/dsw2.job.json",
-      "sha256": "aed942bcf478a2b14ef857fcef311dcd03d1ff208f8d5b85e62958a490e6c5d0",
+      "sha256": "10a519fa3b5fdb7ad5c029206eafb38e8386f5bb95d92f28325497bebf150b92",
       "sourceId": "_official",
       "territoryId": 968,
       "encounterId": "dsw2",

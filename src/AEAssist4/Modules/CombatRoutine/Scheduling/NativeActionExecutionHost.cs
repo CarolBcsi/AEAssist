@@ -17,8 +17,6 @@ namespace AEAssist4.CombatRoutine;
 /// </summary>
 internal sealed class NativeActionExecutionHost
 {
-    internal const string CustomHotkeyKeyPrefix = "host.custom-hotkey.";
-
     private readonly CombatActionServices _api;
     private readonly CombatFrameInputs _inputs;
     private readonly Configuration _configuration;
@@ -63,9 +61,9 @@ internal sealed class NativeActionExecutionHost
         uint TerritoryId,
         JobId? JobId);
 
-    /// <summary>判断动作键是否来自宿主自定义热键。</summary>
-    public static bool IsCustomHotkeyKey(ActionCatalogKey key) =>
-        key.Value is not null && key.Value.StartsWith(CustomHotkeyKeyPrefix, StringComparison.Ordinal);
+    /// <summary>判断意图是否来自宿主自定义热键（不再依赖假键前缀）。</summary>
+    public static bool IsCustomHotkeyIntent(in ActionIntent intent) =>
+        intent.Origin == ExecutionOrigin.HostCustomHotkey;
 
     /// <summary>解析自定义热键动作并提交至调度器（以游戏真实硬目标为准）。</summary>
     public PriorityRequestResult SubmitCustomHotkeyAction(
@@ -106,7 +104,7 @@ internal sealed class NativeActionExecutionHost
 
         var isGcd = actionInfo?.IsGcd
             ?? (_api.Actions.RecastGroup(actualId) == MemApiAction.GcdCooldownGroup - 1 || FrameworkRaiseDecision.RaiseActionIds.Contains(actualId));
-        var actionKey = new ActionCatalogKey($"{CustomHotkeyKeyPrefix}{actualId}");
+        var actionKey = _execution.ResolveCanonicalActionKey(in hotkeyFrame, actualId, hotkey.ActionId);
         var actionKind = isGcd ? Contracts.ActionKind.Gcd : Contracts.ActionKind.Ogcd;
         var lane = isGcd ? ActionLane.Gcd : ActionLane.Ogcd;
         var intentTarget = frozenTarget.Kind == ResolvedActionTargetKind.Location
@@ -168,7 +166,10 @@ internal sealed class NativeActionExecutionHost
             || (result.NativeSubmittedActionId is { } nativeId && nativeId != actualId && !expectedBaseDispatch))))
             LogNativeActionResult(ref diagnosticGate, intent.ActionKey, actualId, isAction && (!exact || result.Succeeded) ? adjusted : null,
                 in target, result, state.NowMs);
-        if (result.Succeeded && intent.PrePull && actualId == AEAssist4.Jobs.RedMage.RedMageActions.Acceleration.CanonicalId)
+        if (result.Succeeded
+            && _execution.LastFrame.Encounter.CountdownRemainingMs is > 0
+            && _execution.LastFrame.Encounter.InCombat != true
+            && actualId == AEAssist4.Jobs.RedMage.RedMageActions.Acceleration.CanonicalId)
             _api.Actions.ScheduleOwnedStatusRemoval(
                 AEAssist4.Jobs.RedMage.RedMageJobFacts.AccelerationStatus,
                 Math.Max(0L, (_execution.LastFrame.Encounter.CountdownRemainingMs ?? 15_000) - 10_000));

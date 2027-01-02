@@ -69,7 +69,7 @@ public sealed class UpdateRequestBudgetTests : IDisposable
             nameof(IMemApiAction.TryUseAction) => RecordUse((uint)args![0]!, used),
             nameof(IMemApiAction.IsActionOffCooldown) => true,
             nameof(IMemApiAction.GetCooldownMs) => 0f,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
         using var fixture = new CombatRoutineServiceFixture(dataId: 100, action: actions);
         var service = fixture.Service;
@@ -117,7 +117,7 @@ public sealed class UpdateRequestBudgetTests : IDisposable
             nameof(IMemApiAction.TryUseAction) => RecordUseOrThrow((uint)args![0]!, used, throws),
             nameof(IMemApiAction.IsActionOffCooldown) => true,
             nameof(IMemApiAction.GetCooldownMs) => 0f,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
         using var fixture = new CombatRoutineServiceFixture(dataId: 100, action: actions);
         var service = fixture.Service;
@@ -161,7 +161,7 @@ public sealed class UpdateRequestBudgetTests : IDisposable
             nameof(IMemApiAction.TryUseAction) => RecordUse((uint)args![0]!, used),
             nameof(IMemApiAction.IsActionOffCooldown) => true,
             nameof(IMemApiAction.GetCooldownMs) => 0f,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
         using var fixture = new CombatRoutineServiceFixture(dataId: 100, action: actions);
         var service = fixture.Service;
@@ -195,7 +195,7 @@ public sealed class UpdateRequestBudgetTests : IDisposable
             nameof(IMemApiAction.TryUseAction) => reject ? RecordUseOrThrow((uint)args![0]!, used, throws) : RecordUse((uint)args![0]!, used),
             nameof(IMemApiAction.IsActionOffCooldown) => true,
             nameof(IMemApiAction.GetCooldownMs) => 0f,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
         using var fixture = new CombatRoutineServiceFixture(dataId: 100, action: actions);
         var service = fixture.Service;
@@ -262,7 +262,7 @@ public sealed class UpdateRequestBudgetTests : IDisposable
             {
                 nameof(IMemApiAction.IsActionOffCooldown) => true,
                 nameof(IMemApiAction.GetCooldownMs) => 0f,
-                _ => DispatchProxyStub.Default(method.ReturnType),
+                _ => DispatchProxyStub.Default(method.ReturnType)
             };
         });
         using var fixture = new CombatRoutineServiceFixture(dataId: 100, action: actions);
@@ -688,8 +688,7 @@ public sealed class UpdateRequestBudgetTests : IDisposable
             {
                 [$"{lane}:primary"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve)
             },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => DispatchProxyStub.Default(method.ReturnType));

@@ -34,8 +34,7 @@ internal readonly ref struct DragoonGcdContext(
     public int Hits => DragoonPolicy.LineHits(Frame, in Target, LineHitsInput);
     public bool Aoe => !Frame.AoeDisabled && Level >= DoomSpikeLevel && Hits >= 3;
 
-    public uint ComboAction =>
-        Frame.Player.Combo is { RemainingMs: > 0 } activeCombo ? activeCombo.LastActionId : 0u;
+    public uint ComboAction => DragoonPolicy.CurrentCombo(Frame);
 
     public bool DraconianFire => DragoonPolicy.Remaining(Frame, DraconianFireStatus) > 0;
     public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
@@ -96,8 +95,7 @@ internal readonly ref struct DragoonOgcdContext(
     public int Hits => DragoonPolicy.LineHits(Frame, in Target, LineHitsInput);
     public bool Aoe => !Frame.AoeDisabled && Level >= DoomSpikeLevel && Hits >= 3;
 
-    public uint ComboAction =>
-        Frame.Player.Combo is { RemainingMs: > 0 } activeCombo ? activeCombo.LastActionId : 0u;
+    public uint ComboAction => DragoonPolicy.CurrentCombo(Frame);
 
     public long NowMs => Policy.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline.FightRemainingMs(Frame, NowMs);

@@ -432,7 +432,7 @@ internal static class ReaperResidualOverride
             case 2:
                 if (!ctx.IsPostComboLocked
                     && ctx.Level >= WaxingSliceLevel
-                    && ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: SliceId }
+                    && ReaperPolicy.CurrentCombo(ctx.Frame) == SliceId
                     && ReaperPolicy.ReadyOnTarget(ctx.Frame, WaxingSlice, ctx.Target, ctx.WithinMelee, ctx.Native, ctx.Forecast))
                 {
                     result = ReaperPolicy.GcdIntent(WaxingSlice, ctx.Hostile);
@@ -442,7 +442,7 @@ internal static class ReaperResidualOverride
             case 3:
                 if (!ctx.IsPostComboLocked
                     && ctx.Level >= InfernalSliceLevel
-                    && ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: WaxingSliceId }
+                    && ReaperPolicy.CurrentCombo(ctx.Frame) == WaxingSliceId
                     && ReaperPolicy.ReadyOnTarget(ctx.Frame, InfernalSlice, ctx.Target, ctx.WithinMelee, ctx.Native, ctx.Forecast))
                 {
                     result = ReaperPolicy.GcdIntent(InfernalSlice, ctx.Hostile);
@@ -465,7 +465,7 @@ internal static class ReaperResidualOverride
                     && !ctx.Frame.AoeDisabled
                     && ctx.Level >= NightmareScytheLevel
                     && ctx.CircleHits > 0
-                    && ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: SpinningScytheId }
+                    && ReaperPolicy.CurrentCombo(ctx.Frame) == SpinningScytheId
                     && ReaperPolicy.Ready(ctx.Frame, NightmareScythe, ctx.Native, ctx.Forecast))
                 {
                     result = ReaperPolicy.SelfGcd(NightmareScythe);

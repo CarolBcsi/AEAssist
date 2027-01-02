@@ -160,7 +160,7 @@ public sealed class TimelineAsyncPrewarmTests
 
         File.WriteAllText(Path.Combine(jobDir, $"{dutyKey}.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "territoryId": {{territoryId}},

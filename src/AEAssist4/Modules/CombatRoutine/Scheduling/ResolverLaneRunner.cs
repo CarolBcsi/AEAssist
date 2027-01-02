@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine;
 //
 // v3 候选键只在普通战斗循环内走候选路径：每个键只调用一次 BuildCandidates，绝不并行调用旧 Resolve；
 // 0 项按 NoDecision 继续，非法批次整批拒绝且不执行部分结果；全部候选被环境预检跳过则结束本帧新动作。
-internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnostics diagnostics)
+internal sealed class ResolverLaneRunner(SchedulerDiagnostics diagnostics)
 {
     private readonly ResolverDirectory _resolvers = new();
 
@@ -24,7 +24,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
         GcdRejections.Reset();
     }
 
-    // 脱战优先运行 Pull 准备队列，授权后按原顺序追加常规队列。倒计时由常规队列产出显式标记的预拉意图。
+    // 脱战优先运行 Pull 准备队列，授权后按原顺序追加常规队列。
     public ResolverResolution Resolve(
         IRotationCallbackHost rotation,
         FrameView callbackFrame,
@@ -36,7 +36,6 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
         bool allowCandidatePath,
         bool outOfCombat = false,
         bool allowProactiveAttack = false,
-        bool prePullOnly = false,
         CastSubmissionGate castGate = default)
     {
         if (outOfCombat && !window.CanSubmitGcd && !window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
@@ -51,22 +50,21 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
         {
             lanes[laneCount++] = ResolverLane.Always;
             if (window.CanSubmitGcd) lanes[laneCount++] = ResolverLane.Gcd;
-            // 按宿主策略已经没有插槽容量时不必再问 oGCD 规则（意图级的三插放宽只走 plan 路径）。
             if (window.CanSubmitOgcd) lanes[laneCount++] = ResolverLane.Ogcd;
         }
         for (var laneIndex = 0; laneIndex < laneCount; laneIndex++)
         {
             var proactive = outOfCombat && lanes[laneIndex] != ResolverLane.Pull;
             var laneRegistrations = _resolvers.ForLane(lanes[laneIndex]);
-            var filterGcd = lanes[laneIndex] == ResolverLane.Gcd && !outOfCombat && !prePullOnly && GcdRejections.HasRefusals;
+            var filterGcd = lanes[laneIndex] == ResolverLane.Gcd && !outOfCombat && GcdRejections.HasRefusals;
             for (var index = 0; index < laneRegistrations.Length; index++)
             {
                 var registration = laneRegistrations[index];
 
                 diagnostics.NoteRuleEvaluated();
 
-                // 候选键只对普通 Gcd/Ogcd 键、普通战斗循环且无激活 Plan 时生效；其余情况保持旧 Resolve 路径。
-                if (allowCandidatePath && !outOfCombat && !prePullOnly
+                // 候选键在普通战斗循环及起手机制让渡帧（allowCandidatePath=true）时生效。
+                if (allowCandidatePath && !outOfCombat
                     && registration.Lane is ResolverLane.Gcd or ResolverLane.Ogcd)
                 {
                     var supportsCandidates = false;
@@ -117,9 +115,8 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                 if (proactive && result.Outcome == ResolverOutcome.Execute
                     && !AllowsProactiveIntent(callbackFrame, result.Intent, rotation.ActionCatalog))
                     continue;
-                if (outOfCombat && (result.Outcome == ResolverOutcome.PlanRequest
-                    || result.Outcome == ResolverOutcome.Execute
-                        && (result.Intent.Lane == ActionLane.Utility || !ExecutionWindowGates.Allows(result.Intent, window))))
+                if (outOfCombat && result.Outcome == ResolverOutcome.Execute
+                    && (result.Intent.Lane == ActionLane.Utility || !ExecutionWindowGates.Allows(result.Intent, window)))
                     continue;
                 if (result.Outcome == ResolverOutcome.Execute &&
                     (CombatActionToggleGate.RejectionReason(callbackFrame, result.Intent, rotation.ActionCatalog,
@@ -129,36 +126,15 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                 if (result.Outcome != ResolverOutcome.NoDecision)
                 {
                     diagnostics.RecordResolver(registration.Key, result.Outcome);
-                    // "决定了"的判据是**这条规则真的产出了什么**。PlanRequest 单独在后面算：
-                    // 它被 Busy/UnknownPlan 拒掉时会继续往下扫，最终可能谁都没给意图——
-                    // 而那正是 rules=decided/evaluated 这个比值要区分的情形。算早了就会显示
-                    // rules=1/1 而实际上没人决策。
-                    if (result.Outcome != ResolverOutcome.PlanRequest)
-                        diagnostics.NoteRuleDecided();
+                    diagnostics.NoteRuleDecided();
                 }
 
                 if (result.Outcome == ResolverOutcome.StopForFrame)
                     return new ResolverResolution(null, true);
                 if (result.Outcome == ResolverOutcome.StopLane)
                     break;
-                if (result.Outcome == ResolverOutcome.PlanRequest)
-                {
-                    // 触发规则：条件成立即请求 plan 接管（Accepted → 本帧不再出动作，序列从下一帧接管；
-                    // Busy/UnknownPlan → 结构化拒绝按 NoDecision 继续，让低优先规则照常兜底）。
-                    var planResult = plan.Request(result.PlanRequest, callbackFrame.Header.SampledAtMs);
-                    diagnostics.RecordPlanRequest(result.PlanRequest.PlanKey, planResult);
-                    if (planResult == PlanRequestResult.Accepted)
-                    {
-                        diagnostics.NoteRuleDecided();
-                        return new ResolverResolution(null, true);
-                    }
-                    continue;
-                }
                 if (result.Outcome == ResolverOutcome.Execute)
                 {
-                    // 倒计时里只放行作者显式声明的预拉动作（窗口由宿主封顶，见 `ExecutionWindow.PrePullOpenMs`）。
-                    if (prePullOnly && !result.Intent.PrePull)
-                        continue;
                     return new ResolverResolution(result.Intent, false);
                 }
             }

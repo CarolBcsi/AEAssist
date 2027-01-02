@@ -63,11 +63,11 @@ internal readonly ref struct GunbreakerGcdContext(
         || FrameQuery.RecentlyUsedAction(Frame, NoMercy.Key, 20_000);
 
     public bool NoMercyPending => !InNoMercy
-        && PendingEffectQuery.IsTransitionPending(Frame, NoMercy.Key, 1_500);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in NoMercy, 1_500);
 
     public bool BloodfestPending => BloodfestLeftMs <= 0
         && ReadyToReignMs <= 0
-        && PendingEffectQuery.IsTransitionPending(Frame, Bloodfest.Key, 1_500, BloodfestFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in Bloodfest, 1_500, BloodfestFollowUpIds);
 
     public bool BurstTransitionPending => NoMercyPending || BloodfestPending;
 
@@ -198,11 +198,11 @@ internal readonly ref struct GunbreakerOgcdContext(
         || FrameQuery.RecentlyUsedAction(Frame, NoMercy.Key, 20_000);
 
     public bool NoMercyPending => !InNoMercy
-        && PendingEffectQuery.IsTransitionPending(Frame, NoMercy.Key, 1_500);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in NoMercy, 1_500);
 
     public bool BloodfestPending => !HasStatus(Frame, BloodfestCapStatus)
         && !ReadyToReign
-        && PendingEffectQuery.IsTransitionPending(Frame, Bloodfest.Key, 1_500, BloodfestFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in Bloodfest, 1_500, BloodfestFollowUpIds);
 
     public bool HasAnyContinuationStatus => HasStatus(Frame, ReadyToRipStatus)
         || HasStatus(Frame, ReadyToTearStatus)

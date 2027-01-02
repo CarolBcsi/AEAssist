@@ -688,11 +688,10 @@ internal sealed class UpperLayerArbitrator(
             DeadlineMs: request.DeadlineMs,
             Source: string.IsNullOrWhiteSpace(request.Source) ? MobilityScheduleRequest.DefaultMechanicsSource : request.Source)
         {
-            OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle,
-            PrePull = !inCombat
+            OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle
         };
 
-    /// <summary>尝试选择抢占 Plan/Resolver 的上层宿主意图（Forced、手动、utility、防击退、疾跑、机制技、位移、减伤、框架技、盾姿、副本技）。</summary>
+    /// <summary>尝试选择抢占 Opener/Resolver 的上层宿主意图（Forced、手动、utility、防击退、疾跑、机制技、位移、减伤、框架技、盾姿、副本技）。</summary>
     public bool TrySelectUpperLayerIntent(
         in CombatFrame frame,
         in CombatFrame packageFrame,
@@ -703,6 +702,7 @@ internal sealed class UpperLayerArbitrator(
         ICombatFrame callbackFrame,
         CastSubmissionGate castGate,
         ManualActionQueue manualActions,
+        CanonicalActionKeyResolver keyResolver,
         FrameworkActionDecision? frameworkActionDecision,
         DutyActionAutomation? dutyActions,
         IncomingDamageMitigation? mitigation,
@@ -711,24 +711,15 @@ internal sealed class UpperLayerArbitrator(
         Func<uint, bool> hasSubmittedAction,
         bool stopped,
         long epoch,
-        bool planActive,
+        bool openerActive,
         bool acrDeclaresSwiftcast,
         long actionQueueWindowMs,
-        Action<long> interruptPlan,
+        Action<long> interruptOpener,
         out FrameDecision decision,
         out bool holdManualGcdLane)
     {
         holdManualGcdLane = false;
-        // Forced：外部强制动作，赢过一切（选择时已按窗口过滤）；InterruptPlan 策略下立即打断激活中的 plan。
-        var forced = priority.Queue.Select(PriorityClass.Forced, lastWindow, callbackFrame, castGate, host, hostState.NowMs, actions);
-        if (forced is not null)
-        {
-            if (forced.Template.InterruptionPolicy == PriorityInterruptionPolicy.InterruptPlan)
-                interruptPlan(hostState.NowMs);
-            decision = new(forced.Intent, DecisionSource.ForcedRequest, forced, false);
-            return true;
-        }
-
+        var isCountdown = frame.Encounter.CountdownRemainingMs is > 0 && frame.Encounter.InCombat != true;
         var canOverwriteQueuedGcd = !stopped
             && !hostState.ActionsSuppressed
             && !lastWindow.ClosedForCycle
@@ -736,12 +727,34 @@ internal sealed class UpperLayerArbitrator(
             && !lastWindow.ServerAckPending
             && hostState.AnimationLockMs <= 0
             && lastWindow.AnimationLockRemainingMs <= 0
-            && lastWindow.PrePullOpenMs is not > 0
+            && !isCountdown
             && hostState.GcdRemainingMs > 0 && hostState.GcdRemainingMs <= actionQueueWindowMs
             && attempts.HasSupersedeableQueuedGcd(epoch, hostState.GcdCycle);
 
+        // Forced：外部强制动作（时间轴/支援栏/热键）；仅在显式 InterruptOpener 策略下中断起手，Preempt 仅暂停步计时。
+        var forced = priority.Queue.Select(
+            PriorityClass.Forced,
+            lastWindow,
+            callbackFrame,
+            castGate,
+            host,
+            hostState.NowMs,
+            actions,
+            canOverwriteQueuedGcd: canOverwriteQueuedGcd);
+        if (forced is not null)
+        {
+            if (forced.Template.InterruptionPolicy == PriorityInterruptionPolicy.InterruptOpener)
+                interruptOpener(hostState.NowMs);
+            var overwriteQueued = forced.Intent.Lane == ActionLane.Gcd
+                && canOverwriteQueuedGcd
+                && !lastWindow.CanSubmitGcd
+                && (forced.IsCustomHotkey || forced.SourceKind == InvocationKind.Hotkey);
+            decision = new(forced.Intent, DecisionSource.ForcedRequest, forced, false, OverwriteQueuedGcd: overwriteQueued);
+            return true;
+        }
+
         if (host is IManualActionExecutionHost manualHost
-            && manualActions.Select(lastWindow, hostState, manualHost, attempts, actions,
+            && manualActions.Select(in frame, lastWindow, hostState, manualHost, attempts, actions, keyResolver,
                 out holdManualGcdLane,
                 castGate.ForManualHotbar(in frame, in hostState),
                 allowClipGcd: settings?.ClipGcdOnManualMovement == true,
@@ -773,7 +786,7 @@ internal sealed class UpperLayerArbitrator(
 
         // 可防击退处于触发窗口时，防击退（亲疏自行/沉稳咏唱）优先级高于救命疾跑：
         // 避免 Plan B 回退期 HardSprint 抢占唯一 oGCD 窗并锁死动画锁，导致错过防击退窗被击退坠崖。
-        if (frameworkActionDecision is { } urgentFramework && lastWindow.PrePullOpenMs is not > 0
+        if (frameworkActionDecision is { } urgentFramework && !isCountdown
             && hostState.KnockbackAtMs.HasValue
             && ExecutionWindowGates.AllowsFrameworkOgcd(lastWindow, hostState))
         {
@@ -809,13 +822,13 @@ internal sealed class UpperLayerArbitrator(
             return true;
         }
 
-        if (frameworkActionDecision is { } framework && lastWindow.PrePullOpenMs is not > 0)
+        if (frameworkActionDecision is { } framework && !isCountdown)
         {
             var allowOgcd = ExecutionWindowGates.AllowsFrameworkOgcd(lastWindow, hostState);
             var raiseMode = FrameworkRaiseDecision.IsHealerPlayer(packageFrame.Player)
                 ? RaiseSelectionMode.InstantOnly
                 : RaiseSelectionMode.All;
-            var deferNonUrgentUtility = planActive
+            var deferNonUrgentUtility = openerActive
                 || (rotation is not null && HostActionDisruptionGuard.ShouldDeferNonUrgentUtility(in packageFrame, lastWindow));
             var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame,
                 hostState.HoldCasts || hostState.ForceCancelCast, hostState.KnockbackAtMs, hasSubmittedAction,
@@ -848,7 +861,7 @@ internal sealed class UpperLayerArbitrator(
             return true;
         }
 
-        if (dutyActions is { } duty && !lastWindow.ClosedForCycle && lastWindow.PrePullOpenMs is not > 0
+        if (dutyActions is { } duty && !lastWindow.ClosedForCycle && !isCountdown
             && duty.Select(packageFrame, !holdManualGcdLane && lastWindow.CanSubmitGcd,
                  ExecutionWindowGates.AllowsFrameworkOgcd(lastWindow, hostState), hostState.GcdRemainingMs, hasSubmittedAction,
                  castGate: castGate) is { } dutyAction)
@@ -876,7 +889,7 @@ internal sealed class UpperLayerArbitrator(
     {
         decision = default;
         if (frameworkActionDecision is not { } framework
-            || lastWindow.PrePullOpenMs is > 0
+            || (frame.Encounter.CountdownRemainingMs is > 0 && frame.Encounter.InCombat != true)
             || !FrameworkRaiseDecision.IsHealerPlayer(packageFrame.Player))
             return false;
 
@@ -980,7 +993,8 @@ internal sealed class UpperLayerArbitrator(
             return default;
 
         var ogcdOpen = ExecutionWindowGates.AllowsFrameworkOgcd(lastWindow, hostState);
-        var allowDuty = !lastWindow.ClosedForCycle && lastWindow.PrePullOpenMs is not > 0
+        var isCountdown = frame.Encounter.CountdownRemainingMs is > 0 && frame.Encounter.InCombat != true;
+        var allowDuty = !lastWindow.ClosedForCycle && !isCountdown
             && (lastWindow.CanSubmitGcd || ogcdOpen) && dutyActions?.IsMitigationEnabled(frame) == true;
         var allowRotation = frame.AutoMitigationEnabled && IncomingDamageMitigation.CanObserve(frame);
         var allowAoe = allowRotation && rotation?.SupportsMitigation == true && ogcdOpen;
@@ -1096,7 +1110,7 @@ internal sealed class UpperLayerArbitrator(
         in ExecutionHostState state,
         in ExecutionWindow lastWindow,
         FrameworkActionDecision? frameworkActionDecision) =>
-        ExecutionWindowGates.AllowsFrameworkOgcd(lastWindow, state, allowPrePull: true)
+        ExecutionWindowGates.AllowsFrameworkOgcd(lastWindow, state)
         && frameworkActionDecision?.SelectTankStance(frame) is { } action
             ? PrepareFrameworkAction(frame, action) : default;
 

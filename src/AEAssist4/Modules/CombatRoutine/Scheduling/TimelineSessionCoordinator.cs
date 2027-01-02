@@ -73,6 +73,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     // 上一次据此解析过时间轴的 override 值——它变了就得重新挑一份。
     private string? _appliedTimelineOverride;
     private string? _activeTimelineName;
+    private long _openerStateVersion;
     private TimelineCandidate? _activeCandidate;
     private TimelineScriptHost? _scriptHost;
     private EncounterSensorHost? _encounterSensorHost;
@@ -162,6 +163,9 @@ public sealed class TimelineSessionCoordinator : IDisposable
     public bool HoldsAoe => _timelineHoldsAoe;
     internal TimelineSchedule? CurrentSchedule => _activeTimeline?.Schedule;
     internal TimelinePhaseState CurrentPhaseState => _lastObservedPhaseState;
+    internal TimelineOpenerOverrideSpec? ActiveTimelineOpenerOverride => _activeTimeline?.OpenerOverride;
+    internal IReadOnlyDictionary<string, string> ActiveOptionValuesReadOnly => _activeOptionValues;
+    internal long OpenerStateVersion => _openerStateVersion;
     internal Task? ActivePrewarmTaskForTest => _scriptCompileCoordinator?.ActivePrewarmTaskForTest;
     internal bool HasReadyPrewarmForTest => _readyPrewarm is not null;
 
@@ -273,6 +277,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
             return false;
 
         _activeOptionValues[key] = value;
+        _openerStateVersion++;
         _scriptHost?.SetOptionValue(key, value);
 
         if (_configuration is not null
@@ -1663,7 +1668,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
                     actionKeys,
                     factNames,
                     commandSpecs,
-                    resolveMeta);
+                    resolveMeta,
+                    external.OpenerOverride);
             }
             else
             {
@@ -1983,7 +1989,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
             _activeTimeline?.ForecastAnnotation,
             _activeTimeline?.ForecastSourcePath,
             _activeTimeline?.ForecastIsolationReason,
-            _activeTimeline?.ForecastContentRevision ?? 0);
+            _activeTimeline?.ForecastContentRevision ?? 0,
+            jobPlan?.OpenerOverride ?? mount.JsonOpener);
 
         var rejection = timeline.Publish(updatedPublication, mount.SessionKey);
         if (rejection != TimelineRejectionReason.None)
@@ -2144,6 +2151,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         string? rotationKey,
         string? timelineName)
     {
+        _openerStateVersion++;
         _activeOptionValues.Clear();
         var declaredOptions = publication?.JobPlan?.Options;
         if (declaredOptions is { Count: > 0 })
@@ -2607,7 +2615,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
         HashSet<string> ActionKeys,
         HashSet<string> FactNames,
         Dictionary<string, CommandSpec>? CommandSpecs,
-        TimelineResolveMeta ResolveMeta);
+        TimelineResolveMeta ResolveMeta,
+        TimelineOpenerOverrideSpec? JsonOpener = null);
 
     // 后台执行冷 Roslyn 编译、计划提取、引用校验与进本范围预热，并通过 FrameworkDispatcher 切回框架线程原子挂载。
     [SuppressMessage("AEAssist4", "AEAS0008",
@@ -3041,7 +3050,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
                 whitelists.ActionKeys,
                 whitelists.FactNames,
                 whitelists.CommandSpecs,
-                resolveMeta);
+                resolveMeta,
+                provisional.OpenerOverride);
 
             var batch = CompileAndExtractBatch(mount, token);
             if (batch is null || IsDisposed || token.IsCancellationRequested)
@@ -3087,7 +3097,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
                 provisional.ForecastAnnotation,
                 provisional.ForecastSourcePath,
                 provisional.ForecastIsolationReason,
-                provisional.ForecastContentRevision);
+                provisional.ForecastContentRevision,
+                batch.JobPlan?.OpenerOverride ?? provisional.OpenerOverride);
 
             return new PrewarmedScopeResult(
                 prewarmGeneration,
@@ -3206,7 +3217,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
                 }
                 else if (jobOutcome.CompiledScript is { } compiledJob)
                 {
-                    var extraction = TimelineScriptPlanExtractor.Extract(compiledJob, mount.Schedule);
+                    var extraction = TimelineScriptPlanExtractor.Extract(compiledJob, mount.Schedule, mount.JsonOpener, mount.ActiveTimelineFilePath);
                     if (extraction.Diagnostics.Count > 0)
                         planDiagnostics.AddRange(extraction.Diagnostics);
 

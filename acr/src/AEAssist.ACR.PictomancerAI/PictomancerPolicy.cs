@@ -90,7 +90,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         if (inCombat)
         {
             var starryActive = Remaining(frame, Starry) > 0;
-            _burstCadence.ObserveOwnBurst(frame, starryActive);
+            _burstCadence.ObserveOwnBurst(frame, starryActive, in StarryMuse);
         }
         else
         {

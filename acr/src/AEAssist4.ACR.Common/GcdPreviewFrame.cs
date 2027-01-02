@@ -68,4 +68,6 @@ public sealed class GcdPreviewFrame : ICombatFrame, ICallbackContext
     public TargetSignSnapshot TargetSigns => Inner.TargetSigns;
     public long? NextPartyRaidBuffInMs => Inner.NextPartyRaidBuffInMs;
     public bool AnyPartyInterruptReady => Inner.AnyPartyInterruptReady;
+    public OpenerRuntimeSnapshot Opener => Inner.Opener;
+    public ManualInterventionSnapshot ManualIntervention => Inner.ManualIntervention;
 }

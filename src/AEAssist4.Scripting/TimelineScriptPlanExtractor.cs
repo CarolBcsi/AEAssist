@@ -14,6 +14,16 @@ public static class TimelineScriptPlanExtractor
     public static TimelineScriptPlanExtractionResult Extract(
         CompiledTimelineScript compiled,
         TimelineSchedule? encounterSchedule = null)
+        => Extract(compiled, encounterSchedule, jsonOpener: null, jsonOrigin: null);
+
+    /// <summary>
+    /// 从已编译脚本提取并校验职业时间轴计划，并可选与 <c>.job.json</c> 顶层 <c>"opener"</c> 声明执行合并与冲突检测（<c>TLPL020</c>+）。
+    /// </summary>
+    public static TimelineScriptPlanExtractionResult Extract(
+        CompiledTimelineScript compiled,
+        TimelineSchedule? encounterSchedule,
+        TimelineOpenerOverrideSpec? jsonOpener,
+        string? jsonOrigin = null)
     {
         ArgumentNullException.ThrowIfNull(compiled);
 
@@ -56,6 +66,8 @@ public static class TimelineScriptPlanExtractor
         var allStateNames = new HashSet<string>(StringComparer.Ordinal);
         var allBurstWindows = new List<TimelineDeclaredBurstWindow>();
         var allWatches = new List<TimelineCompiledWatch>();
+        var allRecordedOpeners = new List<(string ClassName, System.Reflection.Assembly ScriptAssembly, RecordedOpenerDeclaration Decl, TimelineSourceSpan Span)>();
+        var allOpenerSpans = new List<TimelineSourceSpan>();
 
         for (var scriptIdx = 0; scriptIdx < compiled.Scripts.Count; scriptIdx++)
         {
@@ -432,6 +444,17 @@ public static class TimelineScriptPlanExtractor
                     RetryUntilWindowEnd = recorded.RetryUntilWindowEnd,
                 });
             }
+
+            // 4b. 收集本脚本的 plan.Opener(...) 声明与对应源码位置，待全部脚本选项声明完毕后统一组装与校验。
+            var openerSpans = classMeta?.OpenerDeclarationSpans;
+            for (var opIdx = 0; opIdx < builder.OpenersList.Count; opIdx++)
+            {
+                var span = openerSpans is not null && opIdx < openerSpans.Count
+                    ? openerSpans[opIdx]
+                    : scriptPhasesSpan;
+                allOpenerSpans.Add(span);
+                allRecordedOpeners.Add((className, script.GetType().Assembly, builder.OpenersList[opIdx], span));
+            }
         }
 
         // 5. 对照 DeclareFlag / DeclareInt 校验全部处理函数中的 Flag / Int 读写引用。
@@ -474,6 +497,16 @@ public static class TimelineScriptPlanExtractor
             }
         }
 
+        // 5b. 提取、校验并合并起手声明（script + 可选 .job.json）与动态步骤钩子注册表。
+        var (openerOverride, openerHooks) = ExtractAndMergeOpener(
+            allRecordedOpeners,
+            allOptions,
+            handlerMetaByKey,
+            jsonOpener,
+            jsonOrigin,
+            fallbackSpan,
+            diagnostics);
+
         var projectedBursts = ProjectBurstWindows(allBurstWindows, encounterSchedule, fallbackSpan, diagnostics);
         var hasErrors = diagnostics.Any(static d => d.Severity == TimelinePlanDiagnosticSeverity.Error);
         if (hasErrors)
@@ -487,7 +520,12 @@ public static class TimelineScriptPlanExtractor
             projectedBursts,
             allWatches,
             compiled.StaticMetadata,
-            allOptions);
+            allOptions)
+        {
+            OpenerOverride = openerOverride,
+            OpenerSourceSpans = allOpenerSpans.Count == 0 ? [] : Array.AsReadOnly(allOpenerSpans.ToArray()),
+            OpenerHooks = openerHooks,
+        };
 
         return new TimelineScriptPlanExtractionResult(true, plan, diagnostics);
     }
@@ -1024,6 +1062,819 @@ public static class TimelineScriptPlanExtractor
         return a + b;
     }
 
+    private static (TimelineOpenerOverrideSpec? Opener, TimelineOpenerScriptHooks Hooks) ExtractAndMergeOpener(
+        List<(string ClassName, System.Reflection.Assembly ScriptAssembly, RecordedOpenerDeclaration Decl, TimelineSourceSpan Span)> recordedOpeners,
+        List<TimelineDeclaredOption> allOptions,
+        Dictionary<string, TimelineHandlerStaticMetadata> handlerMetaByKey,
+        TimelineOpenerOverrideSpec? jsonOpener,
+        string? jsonOrigin,
+        TimelineSourceSpan fallbackSpan,
+        List<TimelinePlanDiagnostic> diagnostics)
+    {
+        var hookBindings = new List<TimelineOpenerStepHookBinding>();
+        TimelineOpenerOverrideSpec? scriptOpener = null;
+        TimelineSourceSpan? primaryScriptSpan = null;
+
+        if (recordedOpeners.Count > 0)
+        {
+            primaryScriptSpan = recordedOpeners[0].Span;
+            TimelineOpenerOverrideSpec? baseSpec = null;
+            string? variantOptionKey = null;
+            var variants = new List<TimelineOpenerVariantOverride>();
+            var variantIndexByValue = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (var i = 0; i < recordedOpeners.Count; i++)
+            {
+                var (className, scriptAssembly, decl, span) = recordedOpeners[i];
+                var spec = BuildAndValidateOpenerDeclaration(
+                    className,
+                    scriptAssembly,
+                    decl,
+                    span,
+                    handlerMetaByKey,
+                    hookBindings,
+                    diagnostics);
+
+                if (spec is null)
+                    continue;
+
+                if (decl.OptionKey is null)
+                {
+                    if (baseSpec is null)
+                    {
+                        baseSpec = spec;
+                    }
+                    else
+                    {
+                        baseSpec = TimelineOpenerMerger.MergeBaseWithoutVariants(
+                            baseSpec,
+                            spec,
+                            leftSourceLabel: "earlier plan.Opener()",
+                            rightSourceLabel: $"script '{className}' plan.Opener()",
+                            variantContext: null,
+                            span,
+                            diagnostics);
+                    }
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(decl.OptionKey) || string.IsNullOrWhiteSpace(decl.OptionValue))
+                    {
+                        AddError(diagnostics, "TLPL023", "ForOption(optionKey, optionValue) requires non-empty optionKey and optionValue.", span);
+                        continue;
+                    }
+
+                    if (variantOptionKey is null)
+                    {
+                        variantOptionKey = decl.OptionKey;
+                    }
+                    else if (!string.Equals(variantOptionKey, decl.OptionKey, StringComparison.Ordinal))
+                    {
+                        AddError(
+                            diagnostics,
+                            "TLPL022",
+                            $"Opener declarations cannot bind to multiple different option keys ('{variantOptionKey}' and '{decl.OptionKey}').",
+                            span);
+                        continue;
+                    }
+
+                    if (variantIndexByValue.TryGetValue(decl.OptionValue, out var existingIdx))
+                    {
+                        var existing = variants[existingIdx];
+                        var mergedVariant = TimelineOpenerMerger.MergeBaseWithoutVariants(
+                            existing.Spec,
+                            spec,
+                            leftSourceLabel: "earlier ForOption declaration",
+                            rightSourceLabel: $"script '{className}' ForOption('{decl.OptionKey}', '{decl.OptionValue}')",
+                            variantContext: decl.OptionValue,
+                            span,
+                            diagnostics);
+                        if (mergedVariant is not null)
+                            variants[existingIdx] = new TimelineOpenerVariantOverride(decl.OptionValue, mergedVariant);
+                    }
+                    else
+                    {
+                        variantIndexByValue[decl.OptionValue] = variants.Count;
+                        variants.Add(new TimelineOpenerVariantOverride(decl.OptionValue, spec));
+                    }
+                }
+            }
+
+            if (baseSpec is not null || variants.Count > 0)
+            {
+                var effectiveBase = baseSpec ?? new TimelineOpenerOverrideSpec(TimelineOpenerOverrideMode.Inherit);
+                scriptOpener = new TimelineOpenerOverrideSpec(
+                    effectiveBase.Mode,
+                    effectiveBase.PresetId,
+                    variantOptionKey,
+                    effectiveBase.DisplayName,
+                    effectiveBase.Countdown,
+                    effectiveBase.CombatOpening,
+                    variants.Count > 0 ? Array.AsReadOnly(variants.ToArray()) : null);
+            }
+        }
+
+        TimelineOpenerOverrideSpec? finalOpener;
+        if (jsonOpener is not null && scriptOpener is not null)
+        {
+            finalOpener = TimelineOpenerMerger.Merge(
+                jsonOpener,
+                scriptOpener,
+                out var mergeDiags,
+                primaryScriptSpan ?? fallbackSpan,
+                jsonOrigin);
+            for (var i = 0; i < mergeDiags.Count; i++)
+                diagnostics.Add(mergeDiags[i]);
+        }
+        else
+        {
+            finalOpener = scriptOpener ?? jsonOpener;
+        }
+
+        if (finalOpener?.OptionKey is { } boundOptionKey)
+        {
+            var diagSpan = primaryScriptSpan ?? new TimelineSourceSpan(string.IsNullOrWhiteSpace(jsonOrigin) ? fallbackSpan.RelativePath : jsonOrigin, 1, 1);
+            TimelineDeclaredOption? matchedOption = null;
+            for (var i = 0; i < allOptions.Count; i++)
+            {
+                if (string.Equals(allOptions[i].Key, boundOptionKey, StringComparison.Ordinal))
+                {
+                    matchedOption = allOptions[i];
+                    break;
+                }
+            }
+
+            if (matchedOption is null)
+            {
+                AddError(
+                    diagnostics,
+                    "TLPL023",
+                    $"Opener optionKey '{boundOptionKey}' is not declared via plan.DeclareOption(...).",
+                    diagSpan);
+            }
+            else
+            {
+                for (var i = 0; i < finalOpener.Variants.Count; i++)
+                {
+                    var optVal = finalOpener.Variants[i].OptionValue;
+                    var found = false;
+                    for (var a = 0; a < matchedOption.AllowedValues.Count; a++)
+                    {
+                        if (string.Equals(matchedOption.AllowedValues[a], optVal, StringComparison.Ordinal))
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    if (!found)
+                    {
+                        AddError(
+                            diagnostics,
+                            "TLPL023",
+                            $"Opener variant value '{optVal}' is not in option '{boundOptionKey}' allowedValues.",
+                            diagSpan);
+                    }
+                }
+            }
+        }
+
+        var hooks = hookBindings.Count > 0
+            ? new TimelineOpenerScriptHooks(hookBindings)
+            : TimelineOpenerScriptHooks.Empty;
+
+        return (finalOpener, hooks);
+    }
+
+    private static TimelineOpenerOverrideSpec? BuildAndValidateOpenerDeclaration(
+        string className,
+        System.Reflection.Assembly scriptAssembly,
+        RecordedOpenerDeclaration decl,
+        TimelineSourceSpan span,
+        Dictionary<string, TimelineHandlerStaticMetadata> handlerMetaByKey,
+        List<TimelineOpenerStepHookBinding> hookBindings,
+        List<TimelinePlanDiagnostic> diagnostics)
+    {
+        for (var i = 0; i < decl.Errors.Count; i++)
+            AddError(diagnostics, decl.Errors[i].Code, decl.Errors[i].Message, span);
+
+        if (decl.Errors.Count > 0)
+            return null;
+
+        var hasWholeMode = decl.WholeMode.HasValue;
+        var hasCountdown = decl.CountdownMode.HasValue;
+        var hasOpening = decl.CombatOpeningMode.HasValue;
+
+        if (!hasWholeMode && !hasCountdown && !hasOpening)
+        {
+            AddError(
+                diagnostics,
+                "TLPL021",
+                $"Script '{className}' plan.Opener() declaration must configure a mode, preset, or submodule.",
+                span);
+            return null;
+        }
+
+        if (hasWholeMode)
+        {
+            if (hasCountdown || hasOpening)
+            {
+                AddError(
+                    diagnostics,
+                    "TLPL021",
+                    $"Script '{className}' plan.Opener() cannot combine '{decl.WholeMode}' with Countdown/CombatOpening submodule overrides.",
+                    span);
+                return null;
+            }
+
+            if (decl.WholeMode == TimelineOpenerOverrideMode.SelectPreset && string.IsNullOrWhiteSpace(decl.PresetId))
+            {
+                AddError(diagnostics, "TLPL021", "UsePreset(presetId) requires a non-empty presetId.", span);
+                return null;
+            }
+
+            return new TimelineOpenerOverrideSpec(
+                decl.WholeMode!.Value,
+                PresetId: decl.WholeMode == TimelineOpenerOverrideMode.SelectPreset ? decl.PresetId : null);
+        }
+
+        TimelineCountdownPartOverride? countdownPart = null;
+        if (hasCountdown)
+        {
+            switch (decl.CountdownMode!.Value)
+            {
+                case TimelineOpenerPartMode.Preset:
+                    if (string.IsNullOrWhiteSpace(decl.CountdownPresetId))
+                        AddError(diagnostics, "TLPL021", "CountdownPreset(presetId) requires a non-empty presetId.", span);
+                    else
+                        countdownPart = new TimelineCountdownPartOverride(TimelineOpenerPartMode.Preset, PresetId: decl.CountdownPresetId);
+                    break;
+
+                case TimelineOpenerPartMode.Inherit:
+                case TimelineOpenerPartMode.None:
+                    countdownPart = new TimelineCountdownPartOverride(decl.CountdownMode.Value);
+                    break;
+
+                case TimelineOpenerPartMode.Custom:
+                    var countdownModule = BuildAndValidateCountdownModule(
+                        decl.CustomCountdown,
+                        decl.OptionValue,
+                        scriptAssembly,
+                        span,
+                        handlerMetaByKey,
+                        hookBindings,
+                        diagnostics);
+                    if (countdownModule is not null)
+                        countdownPart = new TimelineCountdownPartOverride(TimelineOpenerPartMode.Custom, CustomModule: countdownModule);
+                    break;
+            }
+        }
+
+        TimelineCombatOpeningPartOverride? openingPart = null;
+        if (hasOpening)
+        {
+            switch (decl.CombatOpeningMode!.Value)
+            {
+                case TimelineOpenerPartMode.Preset:
+                    if (string.IsNullOrWhiteSpace(decl.CombatOpeningPresetId))
+                        AddError(diagnostics, "TLPL021", "CombatOpeningPreset(presetId) requires a non-empty presetId.", span);
+                    else
+                        openingPart = new TimelineCombatOpeningPartOverride(TimelineOpenerPartMode.Preset, PresetId: decl.CombatOpeningPresetId);
+                    break;
+
+                case TimelineOpenerPartMode.Inherit:
+                case TimelineOpenerPartMode.None:
+                    openingPart = new TimelineCombatOpeningPartOverride(decl.CombatOpeningMode.Value);
+                    break;
+
+                case TimelineOpenerPartMode.Custom:
+                    var openingModule = BuildAndValidateCombatOpeningModule(
+                        decl.CustomCombatOpening,
+                        decl.OptionValue,
+                        scriptAssembly,
+                        span,
+                        handlerMetaByKey,
+                        hookBindings,
+                        diagnostics);
+                    if (openingModule is not null)
+                        openingPart = new TimelineCombatOpeningPartOverride(TimelineOpenerPartMode.Custom, CustomModule: openingModule);
+                    break;
+            }
+        }
+
+        var mode = TimelineOpenerMerger.InferCombinedMode(countdownPart, openingPart);
+        return new TimelineOpenerOverrideSpec(
+            mode,
+            PresetId: null,
+            OptionKey: null,
+            DisplayName: null,
+            Countdown: countdownPart,
+            CombatOpening: openingPart,
+            Variants: null);
+    }
+
+    private static CountdownModule? BuildAndValidateCountdownModule(
+        RecordedCountdownModule? recorded,
+        string? variantOptionValue,
+        System.Reflection.Assembly scriptAssembly,
+        TimelineSourceSpan span,
+        Dictionary<string, TimelineHandlerStaticMetadata> handlerMetaByKey,
+        List<TimelineOpenerStepHookBinding> hookBindings,
+        List<TimelinePlanDiagnostic> diagnostics)
+    {
+        if (recorded is null)
+            return new CountdownModule([]);
+
+        var tracks = new CountdownTrack[recorded.Tracks.Count];
+        var trackIds = new HashSet<string>(StringComparer.Ordinal);
+        var valid = true;
+
+        for (var t = 0; t < recorded.Tracks.Count; t++)
+        {
+            var rt = recorded.Tracks[t];
+            if (string.IsNullOrWhiteSpace(rt.TrackId))
+            {
+                AddError(diagnostics, "TLPL024", "CountdownTrack trackId must not be empty.", span);
+                valid = false;
+                continue;
+            }
+
+            if (!trackIds.Add(rt.TrackId))
+            {
+                AddError(diagnostics, "TLPL024", $"Duplicate countdown trackId '{rt.TrackId}'.", span);
+                valid = false;
+            }
+
+            if (rt.MinStartCountdownMs < 0)
+            {
+                AddError(diagnostics, "TLPL024", $"CountdownTrack '{rt.TrackId}' minStartCountdownMs ({rt.MinStartCountdownMs}) must be >= 0.", span);
+                valid = false;
+            }
+
+            if (rt.MaxStartCountdownMs.HasValue && rt.MaxStartCountdownMs.Value < rt.MinStartCountdownMs)
+            {
+                AddError(diagnostics, "TLPL024", $"CountdownTrack '{rt.TrackId}' maxStartCountdownMs ({rt.MaxStartCountdownMs.Value}) must be >= minStartCountdownMs ({rt.MinStartCountdownMs}).", span);
+                valid = false;
+            }
+
+            var stepIds = new HashSet<string>(StringComparer.Ordinal);
+            var steps = new CountdownStep[rt.Steps.Count];
+            for (var s = 0; s < rt.Steps.Count; s++)
+            {
+                var step = rt.Steps[s];
+                if (step is null)
+                {
+                    AddError(diagnostics, "TLPL024", $"CountdownTrack '{rt.TrackId}' contains a null CountdownStep.", span);
+                    valid = false;
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(step.StepId))
+                {
+                    AddError(diagnostics, "TLPL024", $"CountdownTrack '{rt.TrackId}' contains a blank stepId.", span);
+                    valid = false;
+                }
+                else if (!stepIds.Add(step.StepId))
+                {
+                    AddError(diagnostics, "TLPL024", $"CountdownTrack '{rt.TrackId}' contains duplicate stepId '{step.StepId}'.", span);
+                    valid = false;
+                }
+
+                if (!Enum.IsDefined(step.TriggerKind))
+                {
+                    AddError(diagnostics, "TLPL024", $"Countdown step '{step.StepId}' has invalid triggerKind.", span);
+                    valid = false;
+                }
+
+                if (!Enum.IsDefined(step.FailurePolicy))
+                {
+                    AddError(diagnostics, "TLPL024", $"Countdown step '{step.StepId}' has invalid failurePolicy.", span);
+                    valid = false;
+                }
+
+                if (step.TriggerAtRemainingMs < 0 || step.ExpireBelowRemainingMs < 0 || step.SafetyMarginMs < 0 || step.MaxRetries < 0)
+                {
+                    AddError(diagnostics, "TLPL024", $"Countdown step '{step.StepId}' has a negative timing or retry value.", span);
+                    valid = false;
+                }
+
+                if (step.TriggerKind == CountdownTriggerKind.FixedWindow && step.ExpireBelowRemainingMs > step.TriggerAtRemainingMs)
+                {
+                    AddError(diagnostics, "TLPL024", $"Countdown step '{step.StepId}' FixedWindow expireBelowRemainingMs exceeds triggerAtRemainingMs.", span);
+                    valid = false;
+                }
+
+                valid &= ValidateOpenerActionRef(step.StepId, step.Action, "TLPL024", span, diagnostics);
+                valid &= ValidateOpenerTargetSpec(step.StepId, step.Target, "TLPL024", span, diagnostics);
+                valid &= ValidateOpenerCondition(step.StepId, step.Condition, step.Hook, "TLPL024", span, diagnostics);
+
+                if (step.Hook is not null)
+                {
+                    valid &= RegisterValidatedOpenerHook(
+                        step.Hook,
+                        TimelineOpenerScriptHooks.BuildCountdownHookKey(rt.TrackId, step.StepId, variantOptionValue),
+                        variantOptionValue,
+                        isCountdown: true,
+                        rt.TrackId,
+                        step.StepId,
+                        scriptAssembly,
+                        span,
+                        handlerMetaByKey,
+                        hookBindings,
+                        diagnostics);
+                }
+
+                steps[s] = step;
+            }
+
+            tracks[t] = new CountdownTrack(rt.TrackId, rt.MinStartCountdownMs, rt.MaxStartCountdownMs, steps);
+        }
+
+        if (valid)
+            valid &= ValidateCountdownTracksMonotonicity(tracks, span, diagnostics);
+
+        return valid ? new CountdownModule(tracks) : null;
+    }
+
+    private static bool ValidateCountdownTracksMonotonicity(
+        CountdownTrack[] tracks,
+        TimelineSourceSpan span,
+        List<TimelinePlanDiagnostic> diagnostics)
+    {
+        if (tracks.Length <= 1)
+            return true;
+
+        var valid = true;
+        int? direction = null;
+        for (var i = 1; i < tracks.Length; i++)
+        {
+            var prev = tracks[i - 1];
+            var curr = tracks[i];
+            if (curr.MinStartCountdownMs == prev.MinStartCountdownMs)
+            {
+                AddError(
+                    diagnostics,
+                    "TLPL024",
+                    $"Countdown tracks '{prev.TrackId}' and '{curr.TrackId}' share duplicate minStartCountdownMs ({curr.MinStartCountdownMs}).",
+                    span);
+                valid = false;
+                continue;
+            }
+
+            var stepDir = curr.MinStartCountdownMs > prev.MinStartCountdownMs ? 1 : -1;
+            if (direction is null)
+            {
+                direction = stepDir;
+            }
+            else if (direction.Value != stepDir)
+            {
+                AddError(
+                    diagnostics,
+                    "TLPL024",
+                    "Countdown tracks must be ordered strictly monotonically by minStartCountdownMs.",
+                    span);
+                valid = false;
+            }
+
+            var low = stepDir > 0 ? prev : curr;
+            var high = stepDir > 0 ? curr : prev;
+            if (low.MaxStartCountdownMs.HasValue && low.MaxStartCountdownMs.Value >= high.MinStartCountdownMs)
+            {
+                AddError(
+                    diagnostics,
+                    "TLPL024",
+                    $"Countdown tracks '{low.TrackId}' and '{high.TrackId}' have overlapping countdown ranges.",
+                    span);
+                valid = false;
+            }
+        }
+
+        return valid;
+    }
+
+    private static CombatOpeningModule? BuildAndValidateCombatOpeningModule(
+        RecordedCombatOpeningModule? recorded,
+        string? variantOptionValue,
+        System.Reflection.Assembly scriptAssembly,
+        TimelineSourceSpan span,
+        Dictionary<string, TimelineHandlerStaticMetadata> handlerMetaByKey,
+        List<TimelineOpenerStepHookBinding> hookBindings,
+        List<TimelinePlanDiagnostic> diagnostics)
+    {
+        if (recorded is null)
+            return new CombatOpeningModule([]);
+
+        var valid = true;
+        if (recorded.Steps.Count > OpenerProgram.MaxOpeningSteps)
+        {
+            AddError(
+                diagnostics,
+                "TLPL025",
+                $"CombatOpening step count ({recorded.Steps.Count}) exceeds maximum {OpenerProgram.MaxOpeningSteps}.",
+                span);
+            valid = false;
+        }
+
+        if (!Enum.IsDefined(recorded.FallbackMode))
+        {
+            AddError(diagnostics, "TLPL025", "CombatOpening has invalid OpeningFallbackMode.", span);
+            valid = false;
+        }
+
+        if (!Enum.IsDefined(recorded.DefaultManualDeviation))
+        {
+            AddError(diagnostics, "TLPL025", "CombatOpening has invalid DefaultManualDeviation.", span);
+            valid = false;
+        }
+
+        if (recorded.MaxDurationMs < 0 || recorded.MaxMechanicsYieldMs < 0 || recorded.MaxPauseInsertedGcds < 0)
+        {
+            AddError(diagnostics, "TLPL025", "CombatOpening has negative duration or count bound.", span);
+            valid = false;
+        }
+
+        if (recorded.EarlyPullEntryStepIndex < 0 || recorded.EarlyPullEntryStepIndex > recorded.Steps.Count)
+        {
+            AddError(
+                diagnostics,
+                "TLPL025",
+                $"CombatOpening earlyPullEntryStepIndex ({recorded.EarlyPullEntryStepIndex}) is out of range for {recorded.Steps.Count} steps.",
+                span);
+            valid = false;
+        }
+
+        var stepIds = new HashSet<string>(StringComparer.Ordinal);
+        var steps = new OpeningStep[recorded.Steps.Count];
+        for (var i = 0; i < recorded.Steps.Count; i++)
+        {
+            var step = recorded.Steps[i];
+            if (step is null)
+            {
+                AddError(diagnostics, "TLPL025", "CombatOpening contains a null OpeningStep.", span);
+                valid = false;
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(step.StepId))
+            {
+                AddError(diagnostics, "TLPL025", "CombatOpening contains a blank stepId.", span);
+                valid = false;
+            }
+            else if (!stepIds.Add(step.StepId))
+            {
+                AddError(diagnostics, "TLPL025", $"CombatOpening contains duplicate stepId '{step.StepId}'.", span);
+                valid = false;
+            }
+
+            if (!Enum.IsDefined(step.Weave))
+            {
+                AddError(diagnostics, "TLPL025", $"Opening step '{step.StepId}' has invalid WeaveTiming.", span);
+                valid = false;
+            }
+
+            if (!Enum.IsDefined(step.FailurePolicy))
+            {
+                AddError(diagnostics, "TLPL025", $"Opening step '{step.StepId}' has invalid FailurePolicy.", span);
+                valid = false;
+            }
+
+            if (step.MechanicsYield.HasValue && !Enum.IsDefined(step.MechanicsYield.Value))
+            {
+                AddError(diagnostics, "TLPL025", $"Opening step '{step.StepId}' has invalid MechanicsYieldPolicy.", span);
+                valid = false;
+            }
+
+            if (step.ManualDeviation.HasValue && !Enum.IsDefined(step.ManualDeviation.Value))
+            {
+                AddError(diagnostics, "TLPL025", $"Opening step '{step.StepId}' has invalid ManualDeviationPolicy.", span);
+                valid = false;
+            }
+
+            if (step.MaxRetries < 0 || step.StepTimeoutMs < 0
+                || step.DelayUntilGcdRemainingMs is < 0
+                || step.GcdAnchor is < 0)
+            {
+                AddError(diagnostics, "TLPL025", $"Opening step '{step.StepId}' has negative timing, anchor, or retry value.", span);
+                valid = false;
+            }
+
+            valid &= ValidateOpenerActionRef(step.StepId, step.Action, "TLPL025", span, diagnostics);
+            if (step.FallbackAction.HasValue)
+                valid &= ValidateOpenerActionRef(step.StepId, step.FallbackAction.Value, "TLPL025", span, diagnostics);
+            valid &= ValidateOpenerTargetSpec(step.StepId, step.Target, "TLPL025", span, diagnostics);
+            valid &= ValidateOpenerCondition(step.StepId, step.Condition, step.Hook, "TLPL025", span, diagnostics);
+
+            if (step.Hook is not null)
+            {
+                valid &= RegisterValidatedOpenerHook(
+                    step.Hook,
+                    TimelineOpenerScriptHooks.BuildOpeningHookKey(step.StepId, variantOptionValue),
+                    variantOptionValue,
+                    isCountdown: false,
+                    trackId: null,
+                    step.StepId,
+                    scriptAssembly,
+                    span,
+                    handlerMetaByKey,
+                    hookBindings,
+                    diagnostics);
+            }
+
+            steps[i] = step;
+        }
+
+        if (!valid)
+            return null;
+
+        return new CombatOpeningModule(
+            steps,
+            recorded.FallbackMode,
+            recorded.DefaultManualDeviation,
+            recorded.MaxDurationMs,
+            recorded.EarlyPullEntryStepIndex,
+            recorded.MaxMechanicsYieldMs,
+            recorded.MaxPauseInsertedGcds);
+    }
+
+    private static bool ValidateOpenerActionRef(
+        string stepId,
+        OpenerActionRef actionRef,
+        string code,
+        TimelineSourceSpan span,
+        List<TimelinePlanDiagnostic> diagnostics)
+    {
+        if (!Enum.IsDefined(actionRef.Kind))
+        {
+            AddError(diagnostics, code, $"Opener step '{stepId}' has invalid OpenerActionRefKind.", span);
+            return false;
+        }
+
+        switch (actionRef.Kind)
+        {
+            case OpenerActionRefKind.ActionCatalogKey:
+                if (string.IsNullOrWhiteSpace(actionRef.ActionKey.Value))
+                {
+                    AddError(diagnostics, code, $"Opener step '{stepId}' ActionCatalogKey must not be empty.", span);
+                    return false;
+                }
+                return true;
+
+            case OpenerActionRefKind.Command:
+                if (string.IsNullOrWhiteSpace(actionRef.CommandName))
+                {
+                    AddError(diagnostics, code, $"Opener step '{stepId}' CommandName must not be empty.", span);
+                    return false;
+                }
+                return true;
+
+            case OpenerActionRefKind.Potion:
+                return true;
+
+            case OpenerActionRefKind.RawActionId:
+                if (actionRef.RawActionId == 0)
+                {
+                    AddError(diagnostics, code, $"Opener step '{stepId}' RawActionId must be non-zero.", span);
+                    return false;
+                }
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool ValidateOpenerTargetSpec(
+        string stepId,
+        OpenerTargetSpec target,
+        string code,
+        TimelineSourceSpan span,
+        List<TimelinePlanDiagnostic> diagnostics)
+    {
+        if (!Enum.IsDefined(target.Kind))
+        {
+            AddError(diagnostics, code, $"Opener step '{stepId}' has invalid OpenerTargetKind.", span);
+            return false;
+        }
+
+        if (target.Kind == OpenerTargetKind.PartyPosition
+            && (target.PartySlot == PartyPosition.None || !Enum.IsDefined(target.PartySlot)))
+        {
+            AddError(diagnostics, code, $"Opener step '{stepId}' PartyPosition target requires a concrete PartySlot (MT..D4).", span);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool ValidateOpenerCondition(
+        string stepId,
+        OpenerCondition condition,
+        OpenerStepHook? hook,
+        string code,
+        TimelineSourceSpan span,
+        List<TimelinePlanDiagnostic> diagnostics)
+    {
+        if (!Enum.IsDefined(condition.Kind))
+        {
+            AddError(diagnostics, code, $"Opener step '{stepId}' has invalid OpenerConditionKind.", span);
+            return false;
+        }
+
+        switch (condition.Kind)
+        {
+            case OpenerConditionKind.HasStatus:
+            case OpenerConditionKind.MissingStatus:
+                if (condition.StatusId == 0)
+                {
+                    AddError(diagnostics, code, $"Opener step '{stepId}' status condition requires non-zero statusId.", span);
+                    return false;
+                }
+                return true;
+
+            case OpenerConditionKind.ActionReady:
+                if (string.IsNullOrWhiteSpace(condition.ActionKey.Value))
+                {
+                    AddError(diagnostics, code, $"Opener step '{stepId}' ActionReady condition requires non-empty actionKey.", span);
+                    return false;
+                }
+                return true;
+
+            case OpenerConditionKind.AoeCountAtLeast:
+                if (condition.Threshold <= 0)
+                {
+                    AddError(diagnostics, code, $"Opener step '{stepId}' AoeCountAtLeast threshold must be positive.", span);
+                    return false;
+                }
+                return true;
+
+            case OpenerConditionKind.SettingBoolTrue:
+                if (string.IsNullOrWhiteSpace(condition.SettingKey))
+                {
+                    AddError(diagnostics, code, $"Opener step '{stepId}' SettingBoolTrue requires non-empty settingKey.", span);
+                    return false;
+                }
+                return true;
+
+            case OpenerConditionKind.Hook:
+                if (hook is null)
+                {
+                    AddError(diagnostics, code, $"Opener step '{stepId}' uses OpenerConditionKind.Hook without a bound OpenerStepHook.", span);
+                    return false;
+                }
+                return true;
+
+            default:
+                return true;
+        }
+    }
+
+    private static bool RegisterValidatedOpenerHook(
+        OpenerStepHook hook,
+        string hookKey,
+        string? variantOptionValue,
+        bool isCountdown,
+        string? trackId,
+        string stepId,
+        System.Reflection.Assembly scriptAssembly,
+        TimelineSourceSpan span,
+        Dictionary<string, TimelineHandlerStaticMetadata> handlerMetaByKey,
+        List<TimelineOpenerStepHookBinding> hookBindings,
+        List<TimelinePlanDiagnostic> diagnostics)
+    {
+        var method = hook.Method;
+        if (!method.IsStatic || !method.IsPrivate || !ReferenceEquals(method.DeclaringType?.Assembly, scriptAssembly))
+        {
+            AddError(
+                diagnostics,
+                "TLPL026",
+                $"Opener step '{stepId}' hook '{method.Name}' must be a 'private static' method declared in the compiled timeline script assembly.",
+                span);
+            return false;
+        }
+
+        var handlerKey = BuildRuntimeHandlerKey(method);
+        if (!handlerMetaByKey.TryGetValue(handlerKey, out var handlerMeta))
+        {
+            AddError(
+                diagnostics,
+                "TLPL026",
+                $"Opener step '{stepId}' hook '{handlerKey}' could not be matched to static analysis metadata.",
+                span);
+            return false;
+        }
+
+        hookBindings.Add(new TimelineOpenerStepHookBinding(
+            hookKey,
+            handlerKey,
+            variantOptionValue,
+            isCountdown,
+            trackId,
+            stepId,
+            hook,
+            handlerMeta.Span));
+        return true;
+    }
+
     private static string BuildRuntimeHandlerKey(System.Reflection.MethodInfo method)
         => ScriptSharedHelpers.BuildRuntimeHandlerKey(method);
 
@@ -1041,6 +1892,7 @@ public static class TimelineScriptPlanExtractor
         public List<(string Key, string Label, string? Description, string DefaultValue, string[] AllowedValues)> OptionsList { get; } = [];
         public List<(string PhaseId, long StartMs, long EndMs, TimelineBurstMode Mode)> BurstWindowsList { get; } = [];
         public List<RecordedWatch> WatchesList { get; } = [];
+        public List<RecordedOpenerDeclaration> OpenersList { get; } = [];
 
         public ITimelineJobPlan Phases(params string[] phaseIds)
         {
@@ -1082,6 +1934,24 @@ public static class TimelineScriptPlanExtractor
         public ITimelineJobPlan HoldBurstWindow(string phaseId, long startMs, long endMs)
         {
             BurstWindowsList.Add((phaseId, startMs, endMs, TimelineBurstMode.Forbidden));
+            return this;
+        }
+
+        public ITimelineOpenerBuilder Opener()
+        {
+            var decl = new RecordedOpenerDeclaration();
+            OpenersList.Add(decl);
+            return new RecordingOpenerBuilder(decl);
+        }
+
+        public ITimelineJobPlan Opener(Action<ITimelineOpenerBuilder> configure)
+        {
+            var decl = new RecordedOpenerDeclaration();
+            OpenersList.Add(decl);
+            if (configure is null)
+                decl.Errors.Add(("TLPL021", "Opener(configure) callback must not be null."));
+            else
+                configure(new RecordingOpenerBuilder(decl));
             return this;
         }
 
@@ -1411,5 +2281,456 @@ public static class TimelineScriptPlanExtractor
         public PartyPositionMask AllowedPositions { get; set; } = PartyPositionMask.All;
         public bool HasInvalidPositionFilter { get; set; }
         public bool RetryUntilWindowEnd { get; set; }
+    }
+
+    private sealed class RecordingOpenerBuilder(RecordedOpenerDeclaration decl) : ITimelineOpenerBuilder
+    {
+        public ITimelineOpenerBuilder ForOption(string optionKey, string optionValue)
+        {
+            if (decl.OptionKey is not null)
+                decl.Errors.Add(("TLPL021", "ForOption(...) may only be called once per plan.Opener() declaration."));
+            else
+            {
+                decl.OptionKey = optionKey;
+                decl.OptionValue = optionValue;
+            }
+            return this;
+        }
+
+        public ITimelineOpenerBuilder UsePreset(string presetId)
+        {
+            SetWholeMode(TimelineOpenerOverrideMode.SelectPreset, presetId);
+            return this;
+        }
+
+        public ITimelineOpenerBuilder Inherit()
+        {
+            SetWholeMode(TimelineOpenerOverrideMode.Inherit, null);
+            return this;
+        }
+
+        public ITimelineOpenerBuilder Disable()
+        {
+            SetWholeMode(TimelineOpenerOverrideMode.None, null);
+            return this;
+        }
+
+        public ITimelineOpenerBuilder CountdownPreset(string presetId)
+        {
+            SetCountdownMode(TimelineOpenerPartMode.Preset, presetId, null);
+            return this;
+        }
+
+        public ITimelineOpenerBuilder CountdownInherit()
+        {
+            SetCountdownMode(TimelineOpenerPartMode.Inherit, null, null);
+            return this;
+        }
+
+        public ITimelineOpenerBuilder CountdownDisable()
+        {
+            SetCountdownMode(TimelineOpenerPartMode.None, null, null);
+            return this;
+        }
+
+        public ITimelineOpenerBuilder Countdown(Action<ITimelineCountdownBuilder> configure)
+        {
+            var module = new RecordedCountdownModule();
+            SetCountdownMode(TimelineOpenerPartMode.Custom, null, module);
+            if (configure is null)
+                decl.Errors.Add(("TLPL021", "Countdown(configure) callback must not be null."));
+            else
+                configure(new RecordingCountdownBuilder(this, decl, module));
+            return this;
+        }
+
+        public ITimelineCountdownBuilder Countdown()
+        {
+            var module = new RecordedCountdownModule();
+            SetCountdownMode(TimelineOpenerPartMode.Custom, null, module);
+            return new RecordingCountdownBuilder(this, decl, module);
+        }
+
+        public ITimelineOpenerBuilder CombatOpeningPreset(string presetId)
+        {
+            SetCombatOpeningMode(TimelineOpenerPartMode.Preset, presetId, null);
+            return this;
+        }
+
+        public ITimelineOpenerBuilder CombatOpeningInherit()
+        {
+            SetCombatOpeningMode(TimelineOpenerPartMode.Inherit, null, null);
+            return this;
+        }
+
+        public ITimelineOpenerBuilder CombatOpeningDisable()
+        {
+            SetCombatOpeningMode(TimelineOpenerPartMode.None, null, null);
+            return this;
+        }
+
+        public ITimelineOpenerBuilder CombatOpening(Action<ITimelineCombatOpeningBuilder> configure)
+        {
+            var module = new RecordedCombatOpeningModule();
+            SetCombatOpeningMode(TimelineOpenerPartMode.Custom, null, module);
+            if (configure is null)
+                decl.Errors.Add(("TLPL021", "CombatOpening(configure) callback must not be null."));
+            else
+                configure(new RecordingCombatOpeningBuilder(this, decl, module));
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder CombatOpening()
+        {
+            var module = new RecordedCombatOpeningModule();
+            SetCombatOpeningMode(TimelineOpenerPartMode.Custom, null, module);
+            return new RecordingCombatOpeningBuilder(this, decl, module);
+        }
+
+        private void SetWholeMode(TimelineOpenerOverrideMode mode, string? presetId)
+        {
+            if (decl.WholeMode.HasValue || decl.CountdownMode.HasValue || decl.CombatOpeningMode.HasValue)
+            {
+                decl.Errors.Add(("TLPL021", $"Conflicting opener mode '{mode}' on plan.Opener() declaration that already configured a mode or submodule."));
+                return;
+            }
+
+            decl.WholeMode = mode;
+            decl.PresetId = presetId;
+        }
+
+        private void SetCountdownMode(TimelineOpenerPartMode mode, string? presetId, RecordedCountdownModule? module)
+        {
+            if (decl.WholeMode.HasValue || decl.CountdownMode.HasValue)
+            {
+                decl.Errors.Add(("TLPL021", $"Conflicting countdown configuration '{mode}' on plan.Opener() declaration."));
+                return;
+            }
+
+            decl.CountdownMode = mode;
+            decl.CountdownPresetId = presetId;
+            decl.CustomCountdown = module;
+        }
+
+        private void SetCombatOpeningMode(TimelineOpenerPartMode mode, string? presetId, RecordedCombatOpeningModule? module)
+        {
+            if (decl.WholeMode.HasValue || decl.CombatOpeningMode.HasValue)
+            {
+                decl.Errors.Add(("TLPL021", $"Conflicting combatOpening configuration '{mode}' on plan.Opener() declaration."));
+                return;
+            }
+
+            decl.CombatOpeningMode = mode;
+            decl.CombatOpeningPresetId = presetId;
+            decl.CustomCombatOpening = module;
+        }
+    }
+
+    private sealed class RecordingCountdownBuilder(
+        RecordingOpenerBuilder parent,
+        RecordedOpenerDeclaration decl,
+        RecordedCountdownModule module) : ITimelineCountdownBuilder
+    {
+        public ITimelineCountdownTrackBuilder Track(string trackId, long minStartCountdownMs, long? maxStartCountdownMs = null)
+        {
+            var track = new RecordedCountdownTrack(trackId, minStartCountdownMs, maxStartCountdownMs);
+            module.Tracks.Add(track);
+            return new RecordingCountdownTrackBuilder(this, track);
+        }
+
+        public ITimelineCountdownBuilder Track(
+            string trackId,
+            long minStartCountdownMs,
+            long? maxStartCountdownMs,
+            Action<ITimelineCountdownTrackBuilder> configure)
+        {
+            var track = new RecordedCountdownTrack(trackId, minStartCountdownMs, maxStartCountdownMs);
+            module.Tracks.Add(track);
+            if (configure is null)
+                decl.Errors.Add(("TLPL021", $"Track('{trackId}', ..., configure) callback must not be null."));
+            else
+                configure(new RecordingCountdownTrackBuilder(this, track));
+            return this;
+        }
+
+        public ITimelineOpenerBuilder Done() => parent;
+    }
+
+    private sealed class RecordingCountdownTrackBuilder(
+        RecordingCountdownBuilder parent,
+        RecordedCountdownTrack track) : ITimelineCountdownTrackBuilder
+    {
+        public ITimelineCountdownTrackBuilder Step(CountdownStep step)
+        {
+            track.Steps.Add(step);
+            return this;
+        }
+
+        public ITimelineCountdownTrackBuilder Step(
+            string stepId,
+            OpenerActionRef action,
+            CountdownTriggerKind triggerKind,
+            long triggerAtRemainingMs = 0,
+            long expireBelowRemainingMs = 0,
+            long safetyMarginMs = 100,
+            OpenerTargetSpec target = default,
+            OpenerCondition condition = default,
+            bool isPullInitiator = false,
+            OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip,
+            int maxRetries = 1,
+            OpenerStepHook? hook = null)
+        {
+            track.Steps.Add(new CountdownStep(
+                stepId,
+                action,
+                triggerKind,
+                triggerAtRemainingMs,
+                expireBelowRemainingMs,
+                safetyMarginMs,
+                target,
+                condition,
+                isPullInitiator,
+                failurePolicy,
+                maxRetries,
+                hook));
+            return this;
+        }
+
+        public ITimelineCountdownTrackBuilder ActionStep(
+            string stepId,
+            string actionKey,
+            CountdownTriggerKind triggerKind,
+            long triggerAtRemainingMs = 0,
+            long expireBelowRemainingMs = 0,
+            long safetyMarginMs = 100,
+            OpenerTargetSpec target = default,
+            OpenerCondition condition = default,
+            bool isPullInitiator = false,
+            OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip,
+            int maxRetries = 1,
+            OpenerStepHook? hook = null)
+            => Step(
+                stepId,
+                OpenerActionRef.FromAction(new ActionCatalogKey(actionKey)),
+                triggerKind,
+                triggerAtRemainingMs,
+                expireBelowRemainingMs,
+                safetyMarginMs,
+                target,
+                condition,
+                isPullInitiator,
+                failurePolicy,
+                maxRetries,
+                hook);
+
+        public ITimelineCountdownTrackBuilder CommandStep(
+            string stepId,
+            string commandName,
+            CountdownTriggerKind triggerKind,
+            long triggerAtRemainingMs = 0,
+            long expireBelowRemainingMs = 0,
+            OpenerCondition condition = default,
+            OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip,
+            int maxRetries = 1)
+            => Step(
+                stepId,
+                OpenerActionRef.FromCommand(commandName),
+                triggerKind,
+                triggerAtRemainingMs,
+                expireBelowRemainingMs,
+                condition: condition,
+                failurePolicy: failurePolicy,
+                maxRetries: maxRetries);
+
+        public ITimelineCountdownTrackBuilder PotionStep(
+            string stepId,
+            CountdownTriggerKind triggerKind,
+            long triggerAtRemainingMs = 0,
+            long expireBelowRemainingMs = 0,
+            OpenerCondition condition = default,
+            OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip,
+            int maxRetries = 1)
+            => Step(
+                stepId,
+                OpenerActionRef.Potion(),
+                triggerKind,
+                triggerAtRemainingMs,
+                expireBelowRemainingMs,
+                condition: condition,
+                failurePolicy: failurePolicy,
+                maxRetries: maxRetries);
+
+        public ITimelineCountdownBuilder EndTrack() => parent;
+    }
+
+    private sealed class RecordingCombatOpeningBuilder(
+        RecordingOpenerBuilder parent,
+        RecordedOpenerDeclaration decl,
+        RecordedCombatOpeningModule module) : ITimelineCombatOpeningBuilder
+    {
+        public ITimelineCombatOpeningBuilder FallbackMode(OpeningFallbackMode mode)
+        {
+            module.FallbackMode = mode;
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder DefaultManualDeviation(ManualDeviationPolicy policy)
+        {
+            module.DefaultManualDeviation = policy;
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder MaxDurationMs(long maxDurationMs)
+        {
+            module.MaxDurationMs = maxDurationMs;
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder EarlyPullEntryStepIndex(int stepIndex)
+        {
+            module.EarlyPullEntryStepIndex = stepIndex;
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder MaxMechanicsYieldMs(long maxYieldMs)
+        {
+            module.MaxMechanicsYieldMs = maxYieldMs;
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder MaxPauseInsertedGcds(int maxInsertedGcds)
+        {
+            module.MaxPauseInsertedGcds = maxInsertedGcds;
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder Step(OpeningStep step)
+        {
+            if (step is null)
+                decl.Errors.Add(("TLPL025", "CombatOpening.Step(step) must not be null."));
+            else
+                module.Steps.Add(step);
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder ActionStep(
+            string stepId,
+            string actionKey,
+            WeaveTiming weave = WeaveTiming.Asap,
+            OpenerTargetSpec target = default,
+            int? gcdAnchor = null,
+            bool holdGcdCycle = false,
+            OpenerCondition condition = default,
+            MechanicsYieldPolicy? mechanicsYield = null,
+            ManualDeviationPolicy? manualDeviation = null,
+            OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Retry,
+            int maxRetries = 2,
+            long stepTimeoutMs = 2_500,
+            OpenerStepHook? hook = null)
+        {
+            module.Steps.Add(new OpeningStep(
+                stepId,
+                OpenerActionRef.FromAction(new ActionCatalogKey(actionKey)),
+                FallbackAction: null,
+                Weave: weave,
+                DelayUntilGcdRemainingMs: null,
+                Target: target,
+                GcdAnchor: gcdAnchor,
+                HoldGcdCycle: holdGcdCycle,
+                Condition: condition,
+                MechanicsYield: mechanicsYield,
+                ManualDeviation: manualDeviation,
+                FailurePolicy: failurePolicy,
+                MaxRetries: maxRetries,
+                StepTimeoutMs: stepTimeoutMs,
+                Hook: hook));
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder CommandStep(
+            string stepId,
+            string commandName,
+            WeaveTiming weave = WeaveTiming.Asap,
+            int? gcdAnchor = null,
+            OpenerCondition condition = default,
+            MechanicsYieldPolicy? mechanicsYield = null,
+            OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Retry,
+            int maxRetries = 2,
+            long stepTimeoutMs = 2_500)
+        {
+            module.Steps.Add(new OpeningStep(
+                stepId,
+                OpenerActionRef.FromCommand(commandName),
+                Weave: weave,
+                GcdAnchor: gcdAnchor,
+                Condition: condition,
+                MechanicsYield: mechanicsYield,
+                FailurePolicy: failurePolicy,
+                MaxRetries: maxRetries,
+                StepTimeoutMs: stepTimeoutMs));
+            return this;
+        }
+
+        public ITimelineCombatOpeningBuilder PotionStep(
+            string stepId,
+            WeaveTiming weave = WeaveTiming.Asap,
+            int? gcdAnchor = null,
+            OpenerCondition condition = default,
+            OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip,
+            int maxRetries = 1,
+            long stepTimeoutMs = 2_500)
+        {
+            module.Steps.Add(new OpeningStep(
+                stepId,
+                OpenerActionRef.Potion(),
+                Weave: weave,
+                GcdAnchor: gcdAnchor,
+                Condition: condition,
+                FailurePolicy: failurePolicy,
+                MaxRetries: maxRetries,
+                StepTimeoutMs: stepTimeoutMs));
+            return this;
+        }
+
+        public ITimelineOpenerBuilder Done() => parent;
+    }
+
+    private sealed class RecordedOpenerDeclaration
+    {
+        public string? OptionKey { get; set; }
+        public string? OptionValue { get; set; }
+        public TimelineOpenerOverrideMode? WholeMode { get; set; }
+        public string? PresetId { get; set; }
+        public TimelineOpenerPartMode? CountdownMode { get; set; }
+        public string? CountdownPresetId { get; set; }
+        public RecordedCountdownModule? CustomCountdown { get; set; }
+        public TimelineOpenerPartMode? CombatOpeningMode { get; set; }
+        public string? CombatOpeningPresetId { get; set; }
+        public RecordedCombatOpeningModule? CustomCombatOpening { get; set; }
+        public List<(string Code, string Message)> Errors { get; } = [];
+    }
+
+    private sealed class RecordedCountdownModule
+    {
+        public List<RecordedCountdownTrack> Tracks { get; } = [];
+    }
+
+    private sealed class RecordedCountdownTrack(string trackId, long minStartCountdownMs, long? maxStartCountdownMs)
+    {
+        public string TrackId { get; } = trackId;
+        public long MinStartCountdownMs { get; } = minStartCountdownMs;
+        public long? MaxStartCountdownMs { get; } = maxStartCountdownMs;
+        public List<CountdownStep?> Steps { get; } = [];
+    }
+
+    private sealed class RecordedCombatOpeningModule
+    {
+        public OpeningFallbackMode FallbackMode { get; set; } = OpeningFallbackMode.YieldOnMechanicsBlock;
+        public ManualDeviationPolicy DefaultManualDeviation { get; set; } = ManualDeviationPolicy.HandBackToRotation;
+        public long MaxDurationMs { get; set; } = 35_000;
+        public int EarlyPullEntryStepIndex { get; set; }
+        public long MaxMechanicsYieldMs { get; set; } = 5_000;
+        public int MaxPauseInsertedGcds { get; set; } = 2;
+        public List<OpeningStep> Steps { get; } = [];
     }
 }

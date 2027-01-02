@@ -607,6 +607,7 @@ public sealed class EncounterTimelineLoader
         TimelineSchedule? schedule = null;
         string[]? scriptPaths = null;
         string[]? encounterScriptPaths = null;
+        TimelineOpenerOverrideSpec? jsonOpener = null;
         string? encounterFilePath = null;
         string? encounterId = null;
         string? resolvedEncounterDutyKey = null;
@@ -698,6 +699,17 @@ public sealed class EncounterTimelineLoader
                 }
 
                 scriptPaths = ReadScriptPaths(root);
+                if (root.TryGetProperty("opener", out var openerEl) && openerEl.ValueKind != JsonValueKind.Null)
+                {
+                    try
+                    {
+                        jsonOpener = TimelineOpenerSpecReader.Read(openerEl, filePath);
+                    }
+                    catch (Exception ex) when (IsShapeError(ex))
+                    {
+                        return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Opener schema error: {ex.Message}", EncounterFilePath: encounterFilePath, IsEncounterOnly: false, EncounterId: encounterId);
+                    }
+                }
             }
         }
 
@@ -776,7 +788,8 @@ public sealed class EncounterTimelineLoader
                     ForecastAnnotation: forecastAnnotation,
                     ForecastSourcePath: forecastSourcePath,
                     ForecastIsolationReason: forecastIsolationReason,
-                    ForecastContentRevision: forecastContentRevision),
+                    ForecastContentRevision: forecastContentRevision,
+                    OpenerOverride: jsonOpener),
                 filePath,
                 "Loaded.",
                 EncounterFilePath: encounterFilePath,
@@ -826,7 +839,8 @@ public sealed class EncounterTimelineLoader
                 ForecastAnnotation: forecastAnnotation,
                 ForecastSourcePath: forecastSourcePath,
                 ForecastIsolationReason: forecastIsolationReason,
-                ForecastContentRevision: forecastContentRevision);
+                ForecastContentRevision: forecastContentRevision,
+                OpenerOverride: jsonOpener);
             return new(
                 EncounterTimelineLoadOutcome.Loaded,
                 provisional,
@@ -899,7 +913,7 @@ public sealed class EncounterTimelineLoader
             else
             {
                 compiledScript = compiledOutcome.CompiledScript!;
-                var extraction = TimelineScriptPlanExtractor.Extract(compiledScript, schedule);
+                var extraction = TimelineScriptPlanExtractor.Extract(compiledScript, schedule, jsonOpener, filePath);
                 EmitPlanWarnings(extraction.Diagnostics);
                 if (!extraction.Success || extraction.Plan is null)
                 {
@@ -931,6 +945,7 @@ public sealed class EncounterTimelineLoader
             ? schedule.WithBurstWindows(jobPlan.ProjectedBurstWindows)
             : schedule;
 
+        var resolvedOpener = jobPlan?.OpenerOverride ?? jsonOpener;
         var publication = new TimelinePublication(
             sessionKey,
             mergedSchedule,
@@ -943,7 +958,8 @@ public sealed class EncounterTimelineLoader
             forecastAnnotation,
             forecastSourcePath,
             forecastIsolationReason,
-            forecastContentRevision);
+            forecastContentRevision,
+            resolvedOpener);
         return new(
             EncounterTimelineLoadOutcome.Loaded,
             publication,

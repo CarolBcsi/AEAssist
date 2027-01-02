@@ -300,7 +300,7 @@ public sealed class HostCombatControlsTests
             """);
         File.WriteAllText(Path.Combine(jobDir, "ctrl-hold.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "ctrl-hold",
@@ -491,7 +491,7 @@ public sealed class HostCombatControlsTests
             100,
             "Combat",
             frozen.Resolvers,
-            frozen.Plans,
+            frozen.Openers,
             frozen.Commands,
             frozen.ActionCatalog);
 
@@ -503,11 +503,10 @@ public sealed class HostCombatControlsTests
             {
                 Resolvers = [],
                 Commands = [],
-                Plans = [],
                 StandalonePanels = [new StandalonePanelDescriptor(panel.PanelKey, panel.TitleKey, true, false)],
                 StandalonePanelCallbacks = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { [panel.PanelKey] = panelCallback },
                 CustomUiTabKeys = [tab.TabNameKey],
-                CustomUiTabs = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { [tab.TabNameKey] = tabCallback },
+                CustomUiTabs = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { [tab.TabNameKey] = tabCallback }
             },
             new RotationFactStore([], new TimelineInterpreter()));
 
@@ -553,7 +552,7 @@ public sealed class HostCombatControlsTests
             {
                 "get_" + nameof(IRotationUiSession.SessionKey) => sessionKey,
                 "get_" + nameof(IRotationUiSession.Owner) => new SettingsOwner(new(new("test"), new("rot"))),
-                _ => null,
+                _ => null
             });
 
     private static LoadedRotation CreateLoadedRotation(string rootDir, string commandName, NamedCommandCallback command)
@@ -592,7 +591,7 @@ public sealed class HostCombatControlsTests
             DutyState = DutyState.InProgress,
             IsDutyStarted = true,
             IsPvp = false,
-            IsHighEndDuty = true,
+            IsHighEndDuty = true
         });
         var auras = CombatRoutineServiceStubs.Aura();
         var service = CombatRoutineTestHost.Create(
@@ -628,7 +627,7 @@ public sealed class HostCombatControlsTests
                 DutyState = DutyState.InProgress,
                 IsDutyStarted = true,
                 IsPvp = false,
-                IsHighEndDuty = true,
+                IsHighEndDuty = true
             });
             World.Advance(advanceMs);
             Service.ProcessFrame(hotkeys, timeline, dispatcher);

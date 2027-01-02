@@ -223,7 +223,7 @@ internal readonly ref struct SamuraiContext
 
     public bool HasMeikyo => HasStatus(Frame, MeikyoShisuiStatus);
     public bool IsMeikyoPending =>
-        !HasMeikyo && OpenerAndManualRecoveryPolicy.AwaitingFollowUp(Frame, MeikyoShisui, MeikyoGraceMs, MeikyoFinisherIds);
+        !HasMeikyo && FollowUpGuard.IsAwaitingStatus(Frame, in MeikyoShisui, MeikyoGraceMs, MeikyoFinisherIds);
     public bool IsPostCastPending => !Forecast && Policy.IsPostCastPending(Frame, Gauge);
     public bool HasTendo => Level >= TendoLevel && HasStatus(Frame, TendoStatus);
     public bool HasFugetsu => Level < JinpuLevel || HasStatus(Frame, FugetsuStatus);
@@ -396,7 +396,7 @@ internal readonly ref struct SamuraiContext
             !Frame.AoeDisabled && GokenHits >= 3);
 
     public bool AllowCountdownZeroPull =>
-        OpenerAndManualRecoveryPolicy.CanPullAtZero(Frame,
+        OpenerStateQuery.CanPullAtZero(Frame,
             HasTarget && TargetQuery.IsBossOrHighEndTarget(Frame, in _target), EnpiPullLeadMs);
 
     public bool BypassedOutOfCombatForPull =>
@@ -431,5 +431,5 @@ internal readonly ref struct SamuraiContext
 
     public bool IsPrePullBlocked =>
         EvalMode == GcdEvalMode.Execute
-        && (Frame.ExecutionWindow.PrePullOpenMs is > 0 || (BypassedOutOfCombatForPull && !AllowCountdownZeroPull));
+        && (OpenerStateQuery.WaitingForPull(Frame) || (BypassedOutOfCombatForPull && !AllowCountdownZeroPull));
 }

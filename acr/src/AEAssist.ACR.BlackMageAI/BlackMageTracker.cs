@@ -300,7 +300,7 @@ internal sealed partial class BlackMageTracker
                 _leyLinesDisplacedSinceMs = nowMs;
 
             var freshLeyLines = leyLinesRemainingMs > _lastLeyLinesRemainingMs + 2_000L
-                || FrameQuery.RecentlyUsedAction(frame, LeyLines.Key, 500);
+                || PendingEffectQuery.IsActionOnDebounce(frame, in LeyLines, 500);
             if (freshLeyLines)
                 _manualLeyLinesExitSuppressUntilMs = long.MinValue;
 
@@ -319,8 +319,8 @@ internal sealed partial class BlackMageTracker
 
         if (inCombat)
         {
-            var ownBurstActive = leyLinesActive || FrameQuery.RecentlyUsedAction(frame, Amplifier.Key, 20_000);
-            _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+            var ownBurstActive = leyLinesActive || PendingEffectQuery.IsActionOnDebounce(frame, in Amplifier, 20_000);
+            _burstCadence.ObserveOwnBurst(frame, ownBurstActive, in LeyLines);
         }
         else
         {

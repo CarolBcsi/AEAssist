@@ -97,8 +97,7 @@ public sealed class PlayerOccupancyGateTests
             {
                 ["Pull:pull"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolvePull)
             },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => method.Name switch

@@ -69,45 +69,11 @@ internal static class SamuraiOgcdRules
     {
         if (!ctx.InCombat)
         {
-            if (ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0)
-            {
-                var prePull = PrePullMeikyoShisui(in ctx);
-                matchedRuleId = prePull.Outcome == ResolverOutcome.Execute ? "sam.ogcd.prepull-meikyo" : null;
-                return prePull;
-            }
-
             matchedRuleId = null;
             return ResolverResult.NoDecision;
         }
 
         return PriorityChain.EvaluatePhases<SamuraiContext>(Phases, in ctx, out matchedRuleId);
-    }
-
-    // 倒计时预开明镜止水（倒数 14s..1s 之间针对首领/训练假人预开一层明镜，确保起手直接月光/花车并提前起转 55s 充能）。
-    private static ResolverResult PrePullMeikyoShisui(in SamuraiContext ctx)
-    {
-        var countdown = ctx.Frame.ExecutionWindow.PrePullOpenMs;
-        if (countdown is not (> PrePullMeikyoMinLeadMs and <= PrePullMeikyoMaxLeadMs)
-            || ctx.Level < MeikyoShisuiLevel
-            || ctx.Frame.BurstDisabled
-            || ctx.Policy.Experiments.ShouldHoldMeditateChannel(ctx.Frame)
-            || ctx.HasMeikyo
-            || ctx.IsMeikyoPending
-            || ctx.HasTendo
-            || ctx.Target is not { } preTarget
-            || !TargetQuery.IsBossOrHighEndTarget(ctx.Frame, in preTarget)
-            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, MeikyoShisui.Key, MeikyoGraceMs)
-            || !Ready(ctx.Frame, MeikyoShisui))
-        {
-            return ResolverResult.NoDecision;
-        }
-
-        return ResolverResult.Execute(
-            IntentBuild.Ogcd(MeikyoShisui.Key, target: ActionTarget.Self).Intent with
-            {
-                PrePull = true,
-                OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle,
-            });
     }
 
     private static bool CanEvaluateOffensiveOgcd(in SamuraiContext ctx) =>
@@ -292,7 +258,7 @@ internal static class SamuraiOgcdRules
         if ((GetEffectiveSuppressedOgcdMask(in ctx) & (1UL << 3)) != 0)
             return ResolverResult.NoDecision;
 
-        var lastCombo = ctx.Frame.Player.Combo is { RemainingMs: > 0 } activeCombo ? activeCombo.LastActionId : 0;
+        var lastCombo = CurrentCombo(ctx.Frame);
         var midBranchCombo = lastCombo == Jinpu.CanonicalId || lastCombo == Shifu.CanonicalId;
         var starterCombo = lastCombo == Hakaze.CanonicalId
             || lastCombo == GyofuId

@@ -38,5 +38,6 @@
   "ai.whm.debug.ready": "就绪",
   "ai.whm.debug.cd_sec": "冷却 ({0:F1}s)",
   "ai.whm.debug.stacks_fmt": "{0}/3 层",
-  "ai.whm.debug.switch_trace": "轨迹采样"
+  "ai.whm.debug.switch_trace": "轨迹采样",
+  "ai.whm.opener.standard": "标准起手（闪耀预读）"
 }

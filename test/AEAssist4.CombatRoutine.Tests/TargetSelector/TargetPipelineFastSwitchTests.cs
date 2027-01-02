@@ -50,7 +50,7 @@ public sealed class TargetPipelineFastSwitchTests
                 DataId = AddDataId,
                 Kind = PriorityTargetKind.FocusAdd,
                 Priority = i * 10,
-                ReasonCode = "add",
+                ReasonCode = "add"
             });
         }
 
@@ -73,7 +73,7 @@ public sealed class TargetPipelineFastSwitchTests
             DataId = AddDataId,
             Kind = PriorityTargetKind.FocusAdd,
             Priority = 50,
-            ReasonCode = "lower_dup",
+            ReasonCode = "lower_dup"
         });
         Assert.Equal(180, sink.GetPriorityTarget(0).Priority);
         Assert.Equal(genBeforeDupLow, sink.PriorityTargetsGeneration);
@@ -86,7 +86,7 @@ public sealed class TargetPipelineFastSwitchTests
             DataId = AddDataId,
             Kind = PriorityTargetKind.FocusAdd,
             Priority = 500,
-            ReasonCode = "upgraded_add",
+            ReasonCode = "upgraded_add"
         });
         Assert.Equal(EncounterMechanicSink.MaxPriorityTargets, sink.PriorityTargetCount);
         Assert.Equal(103UL, sink.GetPriorityTarget(0).EntityId);
@@ -133,7 +133,7 @@ public sealed class TargetPipelineFastSwitchTests
             DirectionRad = MathF.PI,
             ArcHalfAngleRad = MathF.PI * 0.25f,
             Severity = 3,
-            HintCode = "directional_parry",
+            HintCode = "directional_parry"
         });
         Assert.True(sink.WantSprint);
         Assert.NotNull(sink.NextDirectionalParryInSec);
@@ -244,7 +244,7 @@ public sealed class TargetPipelineFastSwitchTests
             DataId = AddDataId,
             Kind = PriorityTargetKind.FocusAdd,
             Priority = 10,
-            ReasonCode = "focus_add",
+            ReasonCode = "focus_add"
         });
         var frame2 = BuildFrame(
             nowMs: 1_166,
@@ -469,7 +469,7 @@ public sealed class TargetPipelineFastSwitchTests
                     DirectionRad = MathF.PI, // Boss 在 (0,0,10) 面向南 (PI)，正对位于原点的玩家。
                     ArcHalfAngleRad = MathF.PI * 0.25f,
                     Severity = 3,
-                    HintCode = "directional_parry",
+                    HintCode = "directional_parry"
                 });
                 break;
         }
@@ -519,7 +519,7 @@ public sealed class TargetPipelineFastSwitchTests
             DirectionRad = MathF.PI,
             ArcHalfAngleRad = MathF.PI * 0.25f,
             Severity = 3,
-            HintCode = "directional_parry",
+            HintCode = "directional_parry"
         });
         var frame1 = BuildFrame(
             nowMs: 1_016,
@@ -540,7 +540,7 @@ public sealed class TargetPipelineFastSwitchTests
             Role = JobRole.MeleeDps,
             Level = 100,
             PositionYalms = Vector3.Zero,
-            IsDead = false,
+            IsDead = false
         });
         world.Declare(SimulatedActionSpec.Gcd(DragoonJobFacts.DisembowelId, rangeYalms: 10f) with { ComboDurationMs = 30_000 });
         world.SetEncounter(new EncounterSnapshot(true, 1_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100));
@@ -566,14 +566,14 @@ public sealed class TargetPipelineFastSwitchTests
             CombatRoutine = new CombatRoutineSettings
             {
                 IsEnabled = true,
-                ShowMeleePositionalIndicator = false,
+                ShowMeleePositionalIndicator = false
             },
             TargetSelector = new TargetSelectorSettings
             {
                 Enabled = true,
                 KeepCurrentTarget = false,
-                Priority = TargetSelectorPriority.Nearest,
-            },
+                Priority = TargetSelectorPriority.Nearest
+            }
         };
 
         var targetApi = DispatchProxyStub.Create<IMemApiTarget>((method, args) => method.Name switch
@@ -582,7 +582,7 @@ public sealed class TargetPipelineFastSwitchTests
                 ApplySimulatedSwitch(world, executionOrder, (ulong)args![0]!),
             nameof(IMemApiTarget.TryClearTarget) => true,
             nameof(IMemApiTarget.CanAttackUnflaggedBattleNpc) => false,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
         var selector = new TargetSelectorService(config, targetApi, dutyRules: [], priorityTargetSource: sink);
 
@@ -598,7 +598,7 @@ public sealed class TargetPipelineFastSwitchTests
                 DataId = AddDataId,
                 Kind = PriorityTargetKind.FocusAdd,
                 Priority = 10,
-                ReasonCode = "focus_add",
+                ReasonCode = "focus_add"
             });
         });
 
@@ -673,7 +673,7 @@ public sealed class TargetPipelineFastSwitchTests
                 DataId = AddDataId,
                 Kind = PriorityTargetKind.FocusAdd,
                 Priority = (i + 1) * 10,
-                ReasonCode = "add",
+                ReasonCode = "add"
             };
         }
 
@@ -686,7 +686,7 @@ public sealed class TargetPipelineFastSwitchTests
             DirectionRad = MathF.PI,
             ArcHalfAngleRad = MathF.PI * 0.25f,
             Severity = 3,
-            HintCode = "directional_parry",
+            HintCode = "directional_parry"
         };
 
         // 预热 JIT。
@@ -735,7 +735,7 @@ public sealed class TargetPipelineFastSwitchTests
             DirectionRad = MathF.PI,
             ArcHalfAngleRad = MathF.PI * 0.25f,
             Severity = 3,
-            HintCode = "directional_parry",
+            HintCode = "directional_parry"
         });
 
         var frame = BuildFrame(
@@ -768,7 +768,7 @@ public sealed class TargetPipelineFastSwitchTests
             DataId = AddDataId,
             Kind = PriorityTargetKind.FocusAdd,
             Priority = 10,
-            ReasonCode = "data_id_add",
+            ReasonCode = "data_id_add"
         });
 
         var frame = BuildFrame(
@@ -796,7 +796,7 @@ public sealed class TargetPipelineFastSwitchTests
         var config = new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = new CombatRoutineSettings { IsEnabled = true },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
         };
         var actions = CombatRoutineServiceStubs.Action();
         var auras = CombatRoutineServiceStubs.Aura();
@@ -840,7 +840,7 @@ public sealed class TargetPipelineFastSwitchTests
             Role = JobRole.MagicDps,
             Level = 100,
             PositionYalms = Vector3.Zero,
-            IsDead = false,
+            IsDead = false
         });
         world.SetEncounter(new EncounterSnapshot(true, 1_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100));
         world.SetEntities([
@@ -855,7 +855,7 @@ public sealed class TargetPipelineFastSwitchTests
         {
             Probe = new ProbeSettings { Enabled = false },
             CombatRoutine = new CombatRoutineSettings { IsEnabled = true },
-            TargetSelector = new TargetSelectorSettings { Enabled = true, Priority = TargetSelectorPriority.Nearest },
+            TargetSelector = new TargetSelectorSettings { Enabled = true, Priority = TargetSelectorPriority.Nearest }
         };
 
         var targetSwitches = new List<ulong>();
@@ -865,7 +865,7 @@ public sealed class TargetPipelineFastSwitchTests
                 ApplyTrackedWorldSwitch(world, targetSwitches, (ulong)args![0]!),
             nameof(IMemApiTarget.TryClearTarget) => true,
             nameof(IMemApiTarget.CanAttackUnflaggedBattleNpc) => false,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
         var selector = new TargetSelectorService(config, targetApi, dutyRules: [], priorityTargetSource: sink);
         selector.SetTimelineTargetSwitchPolicy(TimelineTargetSwitchPolicy.WaitCastEnd, maxRangeYalms: 25f, phaseBound: true);
@@ -880,7 +880,7 @@ public sealed class TargetPipelineFastSwitchTests
                 DataId = AddDataId,
                 Kind = PriorityTargetKind.FocusAdd,
                 Priority = 400,
-                ReasonCode = "focus_add",
+                ReasonCode = "focus_add"
             });
         });
 
@@ -955,7 +955,7 @@ public sealed class TargetPipelineFastSwitchTests
             Role = JobRole.MagicDps,
             Level = 100,
             PositionYalms = Vector3.Zero,
-            IsDead = false,
+            IsDead = false
         });
         world.SetEncounter(new EncounterSnapshot(true, 1_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100));
         world.SetEntities([
@@ -970,7 +970,7 @@ public sealed class TargetPipelineFastSwitchTests
         {
             Probe = new ProbeSettings { Enabled = false },
             CombatRoutine = new CombatRoutineSettings { IsEnabled = true },
-            TargetSelector = new TargetSelectorSettings { Enabled = true, Priority = TargetSelectorPriority.Nearest },
+            TargetSelector = new TargetSelectorSettings { Enabled = true, Priority = TargetSelectorPriority.Nearest }
         };
 
         var targetSwitches = new List<ulong>();
@@ -980,7 +980,7 @@ public sealed class TargetPipelineFastSwitchTests
                 ApplyTrackedWorldSwitch(world, targetSwitches, (ulong)args![0]!),
             nameof(IMemApiTarget.TryClearTarget) => true,
             nameof(IMemApiTarget.CanAttackUnflaggedBattleNpc) => false,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
         var selector = new TargetSelectorService(config, targetApi, dutyRules: [], priorityTargetSource: sink);
 
@@ -994,7 +994,7 @@ public sealed class TargetPipelineFastSwitchTests
                 DataId = AddDataId,
                 Kind = PriorityTargetKind.FocusAdd,
                 Priority = 400,
-                ReasonCode = "focus_add",
+                ReasonCode = "focus_add"
             });
         });
 
@@ -1058,13 +1058,13 @@ public sealed class TargetPipelineFastSwitchTests
             DataId = AddDataId,
             Kind = PriorityTargetKind.FocusAdd,
             Priority = 1_000,
-            ReasonCode = "wipe_add",
+            ReasonCode = "wipe_add"
         });
         sink.SubmitKinematicsOverride(new KinematicsSpec
         {
             Kind = KinematicsKind.Pyretic,
             StartSec = 1f,
-            EndSec = 3f,
+            EndSec = 3f
         });
         Assert.True(sink.SuppressActions);
 
@@ -1087,7 +1087,7 @@ public sealed class TargetPipelineFastSwitchTests
             DataId = AddDataId,
             Kind = PriorityTargetKind.FocusAdd,
             Priority = 1_000,
-            ReasonCode = "wipe_add",
+            ReasonCode = "wipe_add"
         });
         Assert.False(sink.SuppressActions);
 
@@ -1146,8 +1146,7 @@ public sealed class TargetPipelineFastSwitchTests
             {
                 ["Gcd:noop"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve)
             },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => DispatchProxyStub.Default(method.ReturnType));
@@ -1167,8 +1166,8 @@ public sealed class TargetPipelineFastSwitchTests
                 KeepCurrentTarget = false,
                 ExcludeTrainingDummies = false,
                 ExcludeIgnoreMarkedTargets = false,
-                Priority = TargetSelectorPriority.Nearest,
-            },
+                Priority = TargetSelectorPriority.Nearest
+            }
         };
         var selector = new TargetSelectorService(config, targets, dutyRules: [], priorityTargetSource: sink);
         selector.SetTimelineSchedule(new TimelineSchedule(60_000, [], [],
@@ -1235,10 +1234,10 @@ public sealed class TargetPipelineFastSwitchTests
                 InCombat: true,
                 CurrentTargetObjectId: currentTargetId == 0 ? null : currentTargetId)
             {
-                HitboxRadiusYalms = 0.5f,
+                HitboxRadiusYalms = 0.5f
             },
             CurrentTarget = new CurrentTargetSnapshot(currentTargetId == 0 ? null : currentTargetId),
-            Encounter = new EncounterSnapshot(true, nowMs, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
+            Encounter = new EncounterSnapshot(true, nowMs, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100)
         };
 
         for (var i = 0; i < entities.Length; i++)
@@ -1262,7 +1261,7 @@ public sealed class TargetPipelineFastSwitchTests
             Header = captured.Header with { TerritoryId = 1238 },
             EnemyList = new EnemyListSnapshot(Availability.Available, enemyEntries),
             BlockedTargets = blockedTargets ?? [],
-            WorldHints = new WorldHints { IsAvailable = true, IsPositionSafe = true },
+            WorldHints = new WorldHints { IsAvailable = true, IsPositionSafe = true }
         };
     }
 
@@ -1273,7 +1272,7 @@ public sealed class TargetPipelineFastSwitchTests
                 RecordTarget(selectedIds, args?[0] is ulong id ? id : 0UL),
             nameof(IMemApiTarget.TryClearTarget) => InvokeClear(onClear),
             nameof(IMemApiTarget.CanAttackUnflaggedBattleNpc) => false,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
 
     private static bool RecordTarget(List<ulong> selectedIds, ulong objectId)
@@ -1361,7 +1360,7 @@ public sealed class TargetPipelineFastSwitchTests
                 {
                     IsAvailable = true,
                     IsPositionSafe = true,
-                    ForbiddenDirectionsActive = WouldForbid(frame.CurrentTarget.ObjectId ?? 0UL),
+                    ForbiddenDirectionsActive = WouldForbid(frame.CurrentTarget.ObjectId ?? 0UL)
                 },
                 SuppressActions: false);
         }

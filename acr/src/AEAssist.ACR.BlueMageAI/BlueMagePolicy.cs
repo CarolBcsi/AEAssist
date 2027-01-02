@@ -20,7 +20,97 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     internal const long StatusLandGuardMs = 2_500;
     internal const long WaxingExitSafetyMs = 900;
     internal const long TargetExitSafetyMs = 200;
+    private const long PrePullWhistleStartMs = 5_000;
+    private const long PrePullWhistleExpireMs = 2_500;
     private const float PreQueueMeleeRangeBufferYalms = 0.75f;
+
+    /// <summary>青魔法师 v4 标准起手方案（3 秒及以上倒计时可选口笛 + 刺耳啸声动态预读 + 0 秒兜底轨道）。</summary>
+    public static readonly OpenerProgram[] Openers =
+    [
+        OpenerProgram.Create(
+            id: "standard",
+            displayNameKey: "ai.blu.opener.standard", // 标准预读起手
+            countdown: new CountdownModule(
+            [
+                CommonOpenerBuilder.Track(
+                    "5s",
+                    minStartCountdownMs: CommonOpenerBuilder.DefaultShortTrackMinMs,
+                    maxStartCountdownMs: null,
+                    CommonOpenerBuilder.FixedWindowStep(
+                        "whistle",
+                        in Whistle,
+                        triggerAtRemainingMs: PrePullWhistleStartMs,
+                        expireBelowRemainingMs: PrePullWhistleExpireMs,
+                        target: OpenerTargetSpec.Self,
+                        condition: OpenerCondition.Hook,
+                        isPullInitiator: false,
+                        failurePolicy: OpenerStepFailurePolicy.Skip,
+                        hook: PrePullWhistleHook),
+                    CommonOpenerBuilder.DynamicPrecastStep(
+                        "tingle",
+                        in Tingle,
+                        targetImpactOffsetMs: 0,
+                        safetyMarginMs: CommonOpenerBuilder.DefaultPrecastSafetyMarginMs,
+                        target: OpenerTargetSpec.CurrentTarget,
+                        condition: OpenerCondition.Hook,
+                        isPullInitiator: true,
+                        failurePolicy: OpenerStepFailurePolicy.Skip,
+                        hook: PrePullTingleHook)),
+                CommonOpenerBuilder.ZeroSecondTrack("0s", maxStartCountdownMs: CommonOpenerBuilder.DefaultShortTrackMinMs - 1),
+            ]),
+            combatOpening: null,
+            descriptionKey: "ai.blu.opener.standard_hint", // 5 秒以上倒计时按已装载青魔法自动预读口笛与刺耳啸声，开怪立即交还常规循环
+            minLevel: MinLevel,
+            maxLevel: MaxLevel,
+            isDefault: true),
+    ];
+
+    private static OpenerHookResult PrePullWhistleHook(in OpenerStepContext context)
+    {
+        var frame = context.Frame;
+        if (!TryLevel(frame, out _)
+            || !IsSpellAvailable(frame, Whistle)
+            || HasStatus(frame, HarmonizeStatus)
+            || HasStatus(frame, WaningNocturneStatus)
+            || HasStatus(frame, DiamondbackStatus))
+        {
+            return OpenerHookResult.Skip;
+        }
+
+        if (!frame.ExecutionWindow.CanSubmitGcd
+            || !CanCastWithMovement(frame, Whistle)
+            || !Ready(frame, Whistle))
+        {
+            return OpenerHookResult.Wait;
+        }
+
+        return OpenerHookResult.Execute(IntentBuild.Gcd(Whistle.Key, ActionTarget.Self).Intent);
+    }
+
+    private static OpenerHookResult PrePullTingleHook(in OpenerStepContext context)
+    {
+        var frame = context.Frame;
+        if (!TryLevel(frame, out _)
+            || !IsSpellAvailable(frame, Tingle)
+            || HasStatus(frame, TingleStatus)
+            || HasStatus(frame, WaningNocturneStatus)
+            || HasStatus(frame, DiamondbackStatus))
+        {
+            return OpenerHookResult.Skip;
+        }
+
+        if (!frame.ExecutionWindow.CanSubmitGcd
+            || !CanCastWithMovement(frame, Tingle)
+            || !TargetQuery.TryAttackTarget(frame, out var target, out var native, TingleRange)
+            || !IsTargetReachable(frame, Tingle, in target, TingleRange)
+            || !Ready(frame, Tingle, native))
+        {
+            return OpenerHookResult.Wait;
+        }
+
+        return OpenerHookResult.Execute(
+            IntentBuild.Gcd(Tingle.Key, ActionTarget.ForObjectId(native ?? target.ObjectId)).Intent);
+    }
 
     private readonly struct AdviceState(BlueMagePolicy policy, ICallbackContext context)
     {
@@ -224,8 +314,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         if (!forecast && IsSurpanakhaChainBlockingGcd(frame))
             return ResolverResult.NoDecision;
 
-        var pullWindowActive = frame.ExecutionWindow.PullWindowOpen
-            && frame.ExecutionWindow.PrePullOpenMs is not > 0;
+        var pullWindowActive = OpenerStateQuery.CanPullAtZero(frame, allowEarlyPull: false, leadMs: 0);
         var hasTarget = false;
         EntitySnapshot target = default;
         ulong? native = null;
@@ -280,7 +369,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         {
             var remaining = Remaining(frame, PhantomFlurryStatus);
             if (remaining is > 0 and <= 700
-                && !PendingEffectQuery.IsActionOnDebounce(frame, PhantomFlurry.Key, 1_500)
+                && !PendingEffectQuery.IsActionOnDebounce(frame, in PhantomFlurry, 1_500)
                 && FrameQuery.Action(frame, PhantomFlurry.Key) is
                 {
                     Availability: Availability.Available,
@@ -657,7 +746,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         for (var i = 0; i < entries.Length; i++)
         {
             ref readonly var candidate = ref entries[i];
-            if (candidate.ActionKey != PhantomFlurry.Key || candidate.OccurredAtMs < sinceMs)
+            if (candidate.OccurredAtMs < sinceMs || !PendingResourceQuery.MatchesAction(frame, in candidate, in PhantomFlurry))
                 continue;
             if (!found || candidate.Sequence > latest.Sequence)
             {

@@ -27,6 +27,7 @@ internal sealed partial class StatusCapsule
     internal const string WindowId = "###aeassist-status-capsule";
     internal const string QuickWindowId = "###aeassist-capsule-quick";
     private const string OpenerPopupId = "##aeassist-quick-opener";
+    private const string OpenerCountdownPopupId = "##aeassist-quick-opener-countdown";
     private const string TimelinePopupId = "##aeassist-quick-timeline";
     private const string DutyModePopupId = "##aeassist-quick-duty-mode";
     private const string PartyPositionPopupId = "##aeassist-quick-party-position";
@@ -75,6 +76,7 @@ internal sealed partial class StatusCapsule
     private readonly Action _drawQuick;
     private readonly Action _drawCapsuleContextMenu;
     private readonly Action _drawOpenerOptions;
+    private readonly Action _drawOpenerCountdownOptions;
     private readonly Action _drawTimelineOptions;
     private readonly Action _drawDutyModeOptions;
     private readonly Action _drawPartyPositionOptions;
@@ -104,6 +106,7 @@ internal sealed partial class StatusCapsule
         _drawQuick = DrawQuick;
         _drawCapsuleContextMenu = DrawCapsuleContextMenu;
         _drawOpenerOptions = DrawOpenerOptions;
+        _drawOpenerCountdownOptions = DrawOpenerCountdownOptions;
         _drawTimelineOptions = DrawTimelineOptions;
         _drawDutyModeOptions = DrawDutyModeOptions;
         _drawPartyPositionOptions = DrawPartyPositionOptions;
@@ -566,16 +569,34 @@ internal sealed partial class StatusCapsule
         var left = ImGui.GetCursorPosX() + QuickRowPadX * scale;
         var right = ImGui.GetContentRegionMax().X - QuickRowPadX * scale;
 
-        if (SettingRows.FindOpener(session.Definition, out var openerIsSetting) is { } opener)
-        {
-            var read = (openerIsSetting ? session.Snapshot.Settings : session.Snapshot.Controls).Read(opener.Key, SettingValueKind.OptionKey);
-            var current = read.Kind == SettingReadStatus.Found
-                ? OptionLabel(opener, read.Value.Text)
-                : App.Loc("combat.none"); // 无
-            ImGui.SetCursorPosX(left);
-            RowText(drawList, App.Loc("combat.capsule_opener"), UiColors.IslandText, row); // 起手
-            DrawSelectButton("##quick-opener", current, OpenerPopupId, _drawOpenerOptions, right, row, buttonHeight, enabled: true, scale);
-        }
+        var opener = _combatRoutine.GetOpenerSelectorSnapshot();
+        var openerSourceLabel = OpenerSelectorSection.SourceLabel(opener.ActiveSource);
+        var openerSourceColor = OpenerSelectorSection.SourceColor(opener.ActiveSource, _accent);
+        var openerCurrentLabel = OpenerSelectorSection.FormatActiveOpenerName(opener);
+        var openerTooltip = opener.HasTimelineOpener && !opener.IgnoreTimelineOpener
+            ? (!string.IsNullOrWhiteSpace(opener.TimelineOpenerSummary)
+                ? opener.TimelineOpenerSummary
+                : App.Loc("combat.opener_overridden_by_timeline_hint")) // 当前正由时间轴起手覆盖，开启「忽略时间轴起手」后可切换预设。
+            : null;
+        ImGui.SetCursorPosX(left);
+        RowText(drawList, App.Loc("combat.capsule_opener"), UiColors.IslandText, row); // 起手
+        ImGui.SameLine(0f, 6f * scale);
+        DrawInlineBadge(drawList, openerSourceLabel, openerSourceColor, row, scale);
+        DrawSelectButton("##quick-opener", openerCurrentLabel, OpenerPopupId, _drawOpenerOptions, right, row, buttonHeight, enabled: true, scale, openerTooltip);
+
+        ImGui.SetCursorPosX(left);
+        RowText(drawList, App.Loc("combat.opener_countdown_label"), UiColors.IslandText, row); // 倒计时档位
+        DrawSelectButton(
+            "##quick-opener-countdown",
+            OpenerSelectorSection.CountdownModeLabel(opener.CountdownMode),
+            OpenerCountdownPopupId,
+            _drawOpenerCountdownOptions,
+            right,
+            row,
+            buttonHeight,
+            enabled: true,
+            scale,
+            App.Loc("combat.opener_countdown_hint")); // 自动按小队倒计时长度匹配兼容轨道；设为 0 秒或关闭可跳过倒计时准备。
 
         var candidates = _combatRoutine.TimelineCandidates;
         var candidateEntries = _combatRoutine.TimelineCandidateEntries;
@@ -753,33 +774,51 @@ internal sealed partial class StatusCapsule
     }
 
     private string CurrentOpenerLabel()
-    {
-        if (_session is not { } session || SettingRows.FindOpener(session.Definition, out var isSetting) is not { } opener)
-            return App.Loc("combat.none"); // 无
-        var read = (isSetting ? session.Snapshot.Settings : session.Snapshot.Controls).Read(opener.Key, SettingValueKind.OptionKey);
-        return read.Kind == SettingReadStatus.Found ? OptionLabel(opener, read.Value.Text) : App.Loc("combat.none"); // 无
-    }
+        => OpenerSelectorSection.FormatHeaderSummary(_combatRoutine.GetOpenerSelectorSnapshot());
 
     private void DrawOpenerOptions()
     {
-        if (_session is not { } session || SettingRows.FindOpener(session.Definition, out var isSetting) is not { } opener)
-            return;
-
         var scale = ImGuiHelpers.GlobalScale;
         using var spacing = UiLayout.WithItemSpacing(new Vector2(8f * scale, 4f * scale));
-        var read = (isSetting ? session.Snapshot.Settings : session.Snapshot.Controls).Read(opener.Key, SettingValueKind.OptionKey);
-        var current = read.Kind == SettingReadStatus.Found ? read.Value.Text : null;
-        for (var index = 0; index < opener.Options.Count; index++)
+        var opener = _combatRoutine.GetOpenerSelectorSnapshot();
+        var overriddenByTimeline = opener.HasTimelineOpener && !opener.IgnoreTimelineOpener;
+
+        if (opener.HasTimelineOpener)
         {
-            var option = opener.Options[index];
-            if (!UiSelect.Selectable(AcrComponentRenderer.LocalizeLabel(option.LabelKey), string.Equals(option.Key, current, StringComparison.Ordinal)))
-                continue;
-            var value = SettingValue.FromOptionKey(option.Key);
-            if (isSetting)
-                session.SetSetting(opener.Key, value);
-            else
-                session.SetControl(opener.Key, value);
+            if (overriddenByTimeline)
+            {
+                StatusBadge.Info(App.Loc("combat.opener_timeline_override_badge")); // 时间轴起手覆盖中
+                UiText.Disabled(!string.IsNullOrWhiteSpace(opener.TimelineOpenerSummary)
+                    ? opener.TimelineOpenerSummary
+                    : App.Loc("combat.opener_overridden_by_timeline_hint")); // 当前正由时间轴起手覆盖，开启「忽略时间轴起手」后可切换预设。
+            }
+
+            if (UiSelect.Selectable(App.Loc("combat.opener_ignore_timeline"), opener.IgnoreTimelineOpener)) // 忽略时间轴起手
+                _combatRoutine.SetIgnoreTimelineOpener(!opener.IgnoreTimelineOpener);
+            UiLayout.Divider();
         }
+
+        if (opener.HasUserCustomOpener && !overriddenByTimeline)
+        {
+            var customName = string.IsNullOrWhiteSpace(opener.UserCustomOpenerName)
+                ? App.Loc("combat.opener_custom_default_name") // 自定义起手
+                : opener.UserCustomOpenerName;
+            StatusBadge.Draw(App.Loc("combat.opener_source_custom"), _accent, "##quick-opener-custom-badge"); // 自定义
+            UiText.Disabled(customName);
+            if (UiSelect.Selectable(App.Loc("combat.opener_custom_clear"), false)) // 清除自定义
+                _combatRoutine.TrySetUserCustomOpenerJson(null, null, out _);
+            UiLayout.Divider();
+        }
+
+        using (UiLayout.Disabled(overriddenByTimeline))
+            OpenerSelectorSection.DrawPresetSelectables(_combatRoutine, opener);
+    }
+
+    private void DrawOpenerCountdownOptions()
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        using var spacing = UiLayout.WithItemSpacing(new Vector2(8f * scale, 4f * scale));
+        OpenerSelectorSection.DrawCountdownModeSelectables(_combatRoutine, _combatRoutine.GetOpenerSelectorSnapshot().CountdownMode);
     }
 
     private void DrawTimelineOptions()
@@ -899,16 +938,29 @@ internal sealed partial class StatusCapsule
         }
     }
 
-    private static string OptionLabel(UiControl definition, string? key)
+    private static void DrawInlineBadge(ImDrawListPtr drawList, string text, Vector4 color, float rowHeight, float scale)
     {
-        for (var index = 0; index < definition.Options.Count; index++)
-        {
-            if (string.Equals(definition.Options[index].Key, key, StringComparison.Ordinal))
-                return AcrComponentRenderer.LocalizeLabel(definition.Options[index].LabelKey);
-        }
-
-        return key ?? string.Empty;
+        var fontSize = UiFont.SmallSize;
+        var textSize = UiFont.Measure(text, fontSize);
+        var padX = 6f * scale;
+        var padY = 2f * scale;
+        var badgeHeight = MathF.Min(rowHeight - 4f * scale, textSize.Y + padY * 2f);
+        var badgeWidth = MathF.Max(1f, textSize.X + padX * 2f);
+        UiLayout.Placeholder(new Vector2(badgeWidth, rowHeight));
+        var itemMin = ImGui.GetItemRectMin();
+        var min = new Vector2(MathF.Floor(itemMin.X), MathF.Floor(itemMin.Y + (rowHeight - badgeHeight) * 0.5f));
+        var max = new Vector2(MathF.Floor(min.X + badgeWidth), MathF.Floor(min.Y + badgeHeight));
+        var rounding = badgeHeight * 0.5f;
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(color with { W = 0.18f }), rounding);
+        drawList.AddRect(min, max, ImGui.GetColorU32(color with { W = 0.50f }), rounding);
+        UiFont.Draw(
+            drawList,
+            new Vector2(MathF.Floor(min.X + padX), MathF.Floor(min.Y + (badgeHeight - textSize.Y) * 0.5f)),
+            ImGui.GetColorU32(color with { W = 1f }),
+            text,
+            fontSize);
     }
+
     private static OverlayPaneLayout? FindPane(OverlayLayout layout, string key)
     {
         for (var index = 0; index < layout.Panes.Count; index++)

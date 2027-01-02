@@ -382,7 +382,6 @@ public sealed class HostRulesAnalyzerTests
                         _ = context.ReadString("s");
                         _ = context.ReadOption("o");
                         _ = context.ReadStringList("l");
-                        _ = context.ReadSteps("st");
                         _ = CallbackContextSettingsExtensions.ReadBool(context, "b2");
                         System.Func<ICallbackContext, string, bool> mg = CallbackContextSettingsExtensions.ReadBool;
                         _ = mg;
@@ -398,7 +397,7 @@ public sealed class HostRulesAnalyzerTests
             TestContext.Current.CancellationToken,
             ContractsAssemblyRef);
 
-        Assert.Equal(9, diagnostics.Length);
+        Assert.Equal(8, diagnostics.Length);
         Assert.All(diagnostics, d => Assert.Equal(NoLegacySettingsReadAnalyzer.DiagnosticId, d.Id));
     }
 }

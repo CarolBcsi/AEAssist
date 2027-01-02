@@ -1,5 +1,7 @@
 {
   "ai.mnk.section.combat": "战斗控制",
+  "ai.mnk.opener.standard": "标准斗气演武起手",
+  "ai.mnk.opener.standard_desc": "15秒及以上倒计时依次蓄满斗气并演武进入无相身形后开怪；5秒短倒计时补齐缺失斗气与演武；0秒交还常规循环。",
   "ai.mnk.overlay.controls_title": "AI 控制",
   "ai.mnk.overlay.hotkeys_title": "AI 热键",
   "ai.mnk.hold_thunderclap_moving": "移动时暂缓轻身步法突进",

@@ -213,9 +213,10 @@ public sealed class Issue319ManualGcdAndCastMovementTests
             CombatRoutine = new CombatRoutineSettings { IsEnabled = true, QueueManualActions = true }
         };
         Func<ManualActionPress, bool>? capture = null;
-        var manual = DispatchProxyStub.Create<IMemApiManualActions>((_, args) =>
+        var manual = DispatchProxyStub.Create<IMemApiManualActions>((method, args) =>
         {
-            capture = (Func<ManualActionPress, bool>?)args![0];
+            if (method.Name == nameof(IMemApiManualActions.SetCapture))
+                capture = (Func<ManualActionPress, bool>?)args![0];
             return null;
         });
         var auras = CombatRoutineServiceStubs.Aura();
@@ -266,7 +267,7 @@ public sealed class Issue319ManualGcdAndCastMovementTests
         var scheduler = new CombatScheduler(diagnosticsEnabled: true, actions: actions, serverActionEffectAvailable: false);
         var harness = new HeadlessCombatHarness();
         var host = new ManualTestHost();
-        using var rotation = new PlanRotation([]);
+        using var rotation = new ScriptedRotation([], []);
 
         Run(100, gcd: 1_200);
         Assert.True(scheduler.TryQueueManualAction(new ManualActionPress(
@@ -658,8 +659,7 @@ public sealed class Issue319ManualGcdAndCastMovementTests
                 ["Gcd:gcd"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolveGcd),
                 ["Ogcd:ogcd"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolveOgcd)
             },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => method.Name switch

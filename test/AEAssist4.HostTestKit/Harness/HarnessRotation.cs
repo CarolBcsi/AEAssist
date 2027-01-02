@@ -12,7 +12,7 @@ public sealed class HarnessRotation(IReadOnlyList<ResolverRegistration> registra
     public int MinLevel => 1;
     public int MaxLevel => 100;
     public IReadOnlyList<ResolverRegistration> ResolverRegistrations => registrations;
-    public IReadOnlyList<PlanDefinition> Plans => [];
+    public IReadOnlyList<OpenerProgram> Openers => [];
     public IReadOnlyList<Command> NamedCommands => [];
     public PackageSessionKey SessionKey { get; } = PackageSessionKey.Create("headless");
     public ActionCatalog ActionCatalog => ActionCatalog.Empty;

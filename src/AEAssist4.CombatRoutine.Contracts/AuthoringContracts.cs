@@ -23,9 +23,7 @@ public enum UiControlKind : byte
     /// <summary>整数输入（Int64 设置）。</summary>
     Integer,
     /// <summary>有序去重列表（OrderedUniqueList 设置）。</summary>
-    OrderedUniqueList,
-    /// <summary>结构化条目列表（CustomOpenerSteps 设置）。</summary>
-    StructuredList
+    OrderedUniqueList
 }
 
 /// <summary>设置值的封闭类型。</summary>
@@ -42,9 +40,7 @@ public enum SettingValueKind : byte
     /// <summary>64 位整数。</summary>
     Int64,
     /// <summary>有序去重字符串列表。</summary>
-    OrderedUniqueList,
-    /// <summary>自定义起手步骤列表。</summary>
-    CustomOpenerSteps
+    OrderedUniqueList
 }
 
 /// <summary>控件和设置使用的封闭纯值（不可变）。</summary>
@@ -57,8 +53,7 @@ public readonly struct SettingValue : IEquatable<SettingValue>
         string? textValue = null,
         double numberValue = 0,
         long integerValue = 0,
-        IReadOnlyList<string>? items = null,
-        IReadOnlyList<CustomOpenerStep>? steps = null)
+        IReadOnlyList<string>? items = null)
     {
         Kind = kind;
         Bool = boolValue;
@@ -66,7 +61,6 @@ public readonly struct SettingValue : IEquatable<SettingValue>
         Number = numberValue;
         Integer = integerValue;
         Items = items;
-        OpenerSteps = steps;
     }
 
     /// <summary>值类型。</summary>
@@ -86,9 +80,6 @@ public readonly struct SettingValue : IEquatable<SettingValue>
 
     /// <summary>OrderedUniqueList 内容（对应类型时有效）。</summary>
     public IReadOnlyList<string>? Items { get; }
-
-    /// <summary>CustomOpenerSteps 内容（对应类型时有效）。</summary>
-    public IReadOnlyList<CustomOpenerStep>? OpenerSteps { get; }
 
     /// <summary>从布尔构造。</summary>
     public static SettingValue FromBool(bool value) => new(SettingValueKind.Bool, boolValue: value);
@@ -114,15 +105,6 @@ public readonly struct SettingValue : IEquatable<SettingValue>
         return new(SettingValueKind.OrderedUniqueList, items: Array.AsReadOnly(copy));
     }
 
-    /// <summary>从自定义起手步骤构造；步骤键重复或字段非法抛异常。</summary>
-    public static SettingValue FromCustomOpenerSteps(IEnumerable<CustomOpenerStep> value)
-    {
-        ArgumentNullException.ThrowIfNull(value);
-        var copy = value.ToArray();
-        if (copy.Any(x => string.IsNullOrWhiteSpace(x.StepKey) || string.IsNullOrWhiteSpace(x.ActionKey) || x.CountdownOffsetMs is < 0 || !Enum.IsDefined(x.Weave)) || copy.Select(x => x.StepKey).Distinct(StringComparer.Ordinal).Count() != copy.Length) throw new ArgumentException("Invalid opener steps.", nameof(value));
-        return new(SettingValueKind.CustomOpenerSteps, steps: Array.AsReadOnly(copy));
-    }
-
     /// <summary>按值比较两个设置值（列表按元素序列比较，浮点遵循 IEEE 值语义）。</summary>
     public bool Equals(SettingValue other)
     {
@@ -136,7 +118,6 @@ public readonly struct SettingValue : IEquatable<SettingValue>
             SettingValueKind.FiniteDouble => Number.Equals(other.Number),
             SettingValueKind.Int64 => Integer == other.Integer,
             SettingValueKind.OrderedUniqueList => StringListEquals(Items, other.Items),
-            SettingValueKind.CustomOpenerSteps => StepListEquals(OpenerSteps, other.OpenerSteps),
             _ => true,
         };
     }
@@ -173,14 +154,6 @@ public readonly struct SettingValue : IEquatable<SettingValue>
                         hash.Add(Items[i], StringComparer.Ordinal);
                 }
                 break;
-            case SettingValueKind.CustomOpenerSteps:
-                if (OpenerSteps is not null)
-                {
-                    hash.Add(OpenerSteps.Count);
-                    for (var i = 0; i < OpenerSteps.Count; i++)
-                        hash.Add(OpenerSteps[i]);
-                }
-                break;
         }
         return hash.ToHashCode();
     }
@@ -204,39 +177,14 @@ public readonly struct SettingValue : IEquatable<SettingValue>
         }
         return true;
     }
-
-    private static bool StepListEquals(IReadOnlyList<CustomOpenerStep>? left, IReadOnlyList<CustomOpenerStep>? right)
-    {
-        if (ReferenceEquals(left, right))
-            return true;
-        if (left is null || right is null || left.Count != right.Count)
-            return false;
-        for (var i = 0; i < left.Count; i++)
-        {
-            if (left[i] != right[i])
-                return false;
-        }
-        return true;
-    }
 }
-
-/// <summary>自定义起手的有界结构化步骤，不包含 callback 或任意数据。</summary>
-public readonly record struct CustomOpenerStep(
-    // 步骤键（列表内唯一）。
-    string StepKey,
-    // 要执行的动作声明键。
-    string ActionKey,
-    // 相对倒计时的偏移毫秒；null 表示按序执行。
-    long? CountdownOffsetMs = null,
-    // 插槽时机。
-    WeaveTiming Weave = WeaveTiming.Asap);
 
 // ─────────────────────────── 按钮 / 热键绑定 ───────────────────────────
 
 /// <summary>按钮或热键绑定的已登记 flow 类型；每一档的含义是"谁做决定"。</summary>
 public enum BindingKind : byte
 {
-    /// <summary>命名命令：代码做决定。handler 拿到帧，可提交动作意图、请求自己的 plan，或什么都不做。</summary>
+    /// <summary>命名命令：代码做决定。handler 拿到帧，可提交动作意图、抑制爆发，或什么都不做。</summary>
     Command,
     /// <summary>命名设置变更：声明式偏好。派发即写入固定值，由 ACR 读设置后自行决定下一步。</summary>
     Mutation,
@@ -312,7 +260,7 @@ public sealed record UiControl(
     UiControlKind Kind,
     // 默认值。
     SettingValue DefaultValue = default,
-    // Select/StructuredList 的候选项。
+    // Select 控件的候选项。
     IReadOnlyList<UiOption>? Options = null,
     // Slider 最小值。
     double Minimum = 0,
@@ -324,7 +272,7 @@ public sealed record UiControl(
     Binding? Binding = null,
     // 显示条件依赖。
     IReadOnlyList<UiDependency>? Dependencies = null,
-    // 列表容量上限（OrderedUniqueList/StructuredList）。
+    // 列表容量上限（OrderedUniqueList）。
     int Capacity = 0)
 {
     /// <summary>候选项（null 归一化为空列表）。</summary>

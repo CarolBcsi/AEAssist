@@ -333,7 +333,7 @@ public sealed class ContentPackSecurityTests
 
         var jobJson = jobOverride ?? $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "id": "sam-m10s",
               "territoryId": 1122,

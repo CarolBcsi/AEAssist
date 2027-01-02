@@ -14,7 +14,7 @@ Copy `templates/ExternalAcr/StarterAcr/` into your own ACR repository and point 
 1. **Identity alignment (mandatory)**:
    - Folder name: `ACR/<Name>/`
    - `<AssemblyName>`: `<Name>` (produces `<Name>.dll`)
-   - Assembly attribute: `[assembly: CombatRoutinePackage("<PackageId>")]`
+   - Assembly attribute: `[assembly: CombatRoutinePackage("<PackageId>", ContractVersion = CombatRoutineContractVersion.Current)]` (Contracts v4: `Current = MinSupported = 4`; omitting the `ContractVersion` named argument is rejected at load time as `IncompatibleContractVersion`)
    - `IRoutinePackage.PackageId`: `new("<PackageId>")` (must match the attribute if attribute is present)
    - `RotationInfo.RotationId`: stable lowercase ID (e.g. `new("my.brd")`) used by timelines & settings storage.
 2. **Source `<ProjectReference>` boundary (`Private="false"` on host contracts)**:
@@ -33,7 +33,7 @@ Copy `templates/ExternalAcr/StarterAcr/` into your own ACR repository and point 
    - `ICombatFrame`, `ReadOnlyMemory<T>` spans (`Entities`, `Party`, `Statuses`, `ActionStates`, `BlockedTargets`), `IResolverContext`, and host delegates are **valid only until the callback returns**.
    - Store only scalar values (`ulong`, `uint`, `long`, `bool`, enums) across frames.
 
-## 2. Designing Actions, Resolvers, Plans, UI & Commands
+## 2. Designing Actions, Resolvers, Openers, UI & Commands
 
 ### Standard Code Paradigm (`Context + GcdRules + OgcdRules + PriorityChain`)
 Structure every new or refactored ACR following `templates/ExternalAcr/StarterAcr/` (and all 23 production ACRs):
@@ -52,17 +52,17 @@ Structure every new or refactored ACR following `templates/ExternalAcr/StarterAc
 - Set `RequiresReplacementResolution: true` when an action upgrades by level/trait (e.g. Heavy Shot `97` -> Burst Shot `16495`) or morphs (e.g. Gauss Round -> Double Check), and set `StartsBurst`, `IsOffensiveAoe`, `AoeReplacementId` accurately so host Burst/AoE toggles work automatically.
 - Use `ActionKind.Potion` with `CanonicalId: 0` when letting the host resolve the player's configured potion item.
 
-### Resolvers & Plans
+### Resolvers & Openers
 - Register lanes in order via `.Resolver(ResolverLane.Pull, ...)` / `.Resolver(ResolverLane.Gcd, ...)` / `.Resolver(ResolverLane.Ogcd, ...)`, routing `Gcd` and `Ogcd` through `<Job>GcdRules.Evaluate(in ctx, out var ruleId)` and `<Job>OgcdRules.Evaluate(in ctx, out var ruleId)` and recording matched rule IDs into `AcrDebugMonitor<TMetrics>`.
-- Return `IntentBuild.Gcd(...)`, `IntentBuild.Ogcd(...)`, `IntentBuild.Potion(...)`, `ResolverResult.NoDecision`, or `ResolverResult.RequestPlan(...)`.
+- Return `IntentBuild.Gcd(...)`, `IntentBuild.Ogcd(...)`, `IntentBuild.Potion(...)`, `ResolverResult.NoDecision`, `ResolverResult.StopLane`, or `ResolverResult.StopForFrame`.
 - Read actions via `ActionReadyQuery.TryReadyResolved(...)` / `FrameQuery.Action(frame, key)` and targets via `TargetQuery.TryAttackTarget(frame, out var target, out _, maxRange)`.
-- Declare multi-step sequences (e.g. countdown openers) with `.Plans([...])`; plans are triggered internally by `ResolverResult.RequestPlan` or `NamedCommandResult.Request(PlanRequest)`—never bound directly by external name.
+- Declare countdown and combat-opening sequences with `.Openers(params OpenerProgram[])` using v4 `OpenerProgram.Create(...)` (`CountdownModule` + `CombatOpeningModule`, built via `CommonOpenerBuilder` in `AEAssist4.ACR.Common`). The host `OpenerRuntime` drives countdown tracks, pull initiation, combat opening steps, manual deviation policies, and timeline/user opener overrides automatically.
 
 ### Standard Author UI (3 Binding Tiers)
 Use `AcrStandardUiBuilder` (from `AEAssist4.ACR.Common`) to build `RotationUi` with `Controls` (public panel), `Settings` (private), `Hotkeys`, `Mutations`, `PriorityRequests`, `Panes` (`controls` / `hotkeys`), `Presets`, and `Changelog`:
 - **`PriorityRequest`**: declarative action template with fixed target policy.
 - **`Mutation`**: declarative setting write (`NamedSettingMutation`), applied for the next frame snapshot.
-- **`Command`**: imperative callback (`NamedCommandCallback`) reading `frame` and returning `NamedCommandResult.Execute(intent)`, `Completed`, `Rejected`, `Request(PlanRequest)`, or `SuppressBurstFor(long durationMs)`. Attach `CommandSpec` (`CommandParameterSpec` list, category, summary, usage example) via `Rotation.Command(name, handler, spec)` so timeline scripts can invoke parameterized commands (`context.InvokeCommand(name, arg, val)`) with runtime validation and compile-time documentation.
+- **`Command`**: imperative callback (`NamedCommandCallback`) reading `frame` and returning `NamedCommandResult.Execute(intent)`, `Completed`, `Rejected`, or `SuppressBurstFor(long durationMs)`. Attach `CommandSpec` (`CommandParameterSpec` list, category, summary, usage example) via `Rotation.Command(name, handler, spec)` so timeline scripts can invoke parameterized commands (`context.InvokeCommand(name, arg, val)`) with runtime validation and compile-time documentation.
 - **`RotationFactDeclaration` / `NamedSettingMutation`**: optionally attach `Summary` (`init`) for compile-time timeline API docs.
 - **`UiControl.ShortLabelKey` / `RotationUi.Changelog` / `Rotation.StandalonePanels`**: declare compact overlay short labels (`ShortLabelKey`), version changelog entries (`RotationChangelogEntry`), and pop-out tool panels (`PriorityDebugPanelBase` / `IAcrStandalonePanel`).
 - Read settings inside callbacks with `SettingQuery.ReadBoolOrDefault(...)` or typed readers (`context.ReadBool`, `ReadInt`, `ReadFloat`, `ReadString`, `ReadOption`, `ReadStringList`, `ReadSteps`), and read parameterized timeline arguments via `context.TryGetArgument(name, out var value)`. Reading an undeclared key or mismatched kind with strict readers throws `SettingAccessException`, causing `SettingFault` and disabling the rotation until reload.

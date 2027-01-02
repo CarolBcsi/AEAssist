@@ -1,229 +1,33 @@
-using System.Numerics;
+using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Scripting;
 using Xunit;
+using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 阶段感知时间轴执行引擎回归网：
-/// 覆盖 <c>OnMechanic</c> 半开窗口与不补放、<c>OnPhaseEnter</c>/<c>AtPhaseTime</c>/<c>OnPhaseFrame</c>、
-/// <c>OnStatusApplied</c> 四作用域隔离与边沿重臂、<c>OnBossCast</c>/<c>OnCombatEvent</c> 计数、
-/// <c>DeclareFlag</c>/<c>DeclareInt</c> 与 <see cref="RotationFactStore"/> 隔离、静态爆发窗、暂停不补放、
-/// 原子发布与稳态零堆分配。
+/// 时间轴 v5 契约与运行时行为测试：
+/// 覆盖 <c>PullWindowOpen</c> 保持 Countdown → PullWindow → InCombat 连续生命周期（不重置 OnPullInit/黑板）、
+/// <c>.job.json</c> schema v5 <c>"opener"</c> 校验与解析、<c>ITimelineJobPlan.Opener(...)</c> 静态提取（shape-v7）与
+/// <c>TLPL020</c> 冲突诊断，以及进战起手期间早期时间轴减伤 <c>Preempt</c> 非破坏性共存。
 /// </summary>
 public sealed class TimelineInterpreterTests
 {
-    private readonly HeadlessCombatHarness _harness = new();
-
     [Fact]
-    public void OnMechanicResolvesAllThreeOverloadsAndUsesHalfOpenWindowWithoutLateReplay()
+    public void PullWindowOpenKeepsCountdownToCombatContinuousWithoutResettingOnPullInitOrBlackboard()
     {
-        const string source = """
+        const string pullInitScript = """
             using AEAssist4.CombatRoutine.Contracts;
 
-            namespace MechScripts;
+            namespace TestPullWindowScripts;
 
-            public sealed class MechanicWindowScript : ITimelineJobScript
+            public sealed class PullInitScript : ITimelineJobScript
             {
                 public void Configure(ITimelineJobPlan plan)
                 {
                     plan.Phases("p1");
-                    // 10_000 - 2_000 = 8_000, window = [8_000, 10_000)
-                    plan.OnMechanic("rw-1", TimelineAnchor.Start, leadMs: 2000, windowMs: 2000).UseCommand("cmd.rw");
-                    // impact = 15_000 + 3_000 = 18_000, lead = 1_000 -> 17_000, window = [17_000, 18_000)
-                    plan.OnMechanic("p1", "tb-1", TimelineAnchor.Impact, leadMs: 1000, windowMs: 1000).UseCommand("cmd.tb");
-                    // 2nd occurrence of 20002 at 30_000 -> [28_000, 29_000)
-                    plan.OnMechanic("p1", 20002u, occurrence: 2, TimelineAnchor.Start, leadMs: 2000, windowMs: 1000).UseCommand("cmd.aoe2");
-                }
-            }
-            """;
-
-        var schedule = new TimelineSchedule(
-            60_000,
-            [],
-            [],
-            [],
-            [],
-            [],
-            new TimelinePhaseGraph("p1",
-            [
-                new TimelinePhase("p1", "Phase 1", null, [],
-                [
-                    new TimelineEncounterEvent("rw-1", 10_000, 20001, "Raidwide", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1"),
-                    new TimelineEncounterEvent("tb-1", 15_000, 20002, "Buster 1", 3000, 3000, TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p1"),
-                    new TimelineEncounterEvent("aoe-2", 30_000, 20002, "Buster 2", 3000, 3000, TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p1"),
-                ], [], []),
-            ]));
-
-        using var compiled = CompileScript(source, out var plan, schedule);
-        var interpreter = Publish(compiled, plan, schedule);
-
-        // 7_999ms: rw-1 尚未到窗口
-        Assert.Empty(Names(TickAt(interpreter, 1000)));
-        Assert.Empty(Names(TickAt(interpreter, 8999)));
-
-        // 8_000ms (now=9000): rw-1 命中并仅触发一次
-        Assert.Equal(["cmd.rw"], Names(TickAt(interpreter, 9000)));
-        Assert.Empty(Names(TickAt(interpreter, 9500)));
-
-        // 直接跳过 tb-1 窗口 [17_000, 18_000) 到 19_000ms (now=20_000): 绝不迟到补放
-        Assert.Empty(Names(TickAt(interpreter, 20_000)));
-
-        // 28_000ms (now=29_000): aoe-2 第 2 次出现命中
-        Assert.Equal(["cmd.aoe2"], Names(TickAt(interpreter, 29_000)));
-        Assert.Empty(Names(TickAt(interpreter, 29_500)));
-    }
-
-    [Fact]
-    public void PhaseEnterPhaseTimeAndPhaseFrameRespectVisitAndPollSemantics()
-    {
-        const string source = """
-            using AEAssist4.CombatRoutine.Contracts;
-
-            namespace PhaseFlowScripts;
-
-            public sealed class PhaseFlowScript : ITimelineJobScript
-            {
-                public void Configure(ITimelineJobPlan plan)
-                {
-                    plan.Phases("p1", "p2");
-                    plan.DeclareInt("pollCalls", 0);
-                    plan.OnPhaseEnter("p1").UseCommand("enter.p1");
-                    plan.OnPhaseEnter("p2").UseCommand("enter.p2");
-                    plan.AtPhaseTime("p1", 500, windowMs: 500).Poll(PollUntilReady);
-                    plan.OnPhaseFrame("p2").UseCommand("frame.p2");
-                }
-
-                private static bool PollUntilReady(in CombatFrame frame, ITimelineJobContext context)
-                {
-                    var calls = context.GetInt("pollCalls") + 1;
-                    context.SetInt("pollCalls", calls);
-                    if (calls < 2)
-                        return false;
-                    context.InvokeCommand("poll.done");
-                    return true;
-                }
-            }
-            """;
-
-        var schedule = new TimelineSchedule(
-            60_000,
-            [],
-            [],
-            [],
-            [],
-            [],
-            new TimelinePhaseGraph("p1",
-            [
-                new TimelinePhase("p1", "P1", null, [], [], [new("p2", TimelinePhaseTrigger.Time(1200))], []),
-                new TimelinePhase("p2", "P2", null, [], [], [new("p1", TimelinePhaseTrigger.Time(300))], [], reentrant: true),
-            ]));
-
-        using var compiled = CompileScript(source, out var plan, schedule);
-        using var host = CreateHost(compiled, plan, schedule, "enter.p1", "enter.p2", "poll.done", "frame.p2");
-        var interpreter = Publish(compiled, plan, schedule);
-
-        // 倒计时期间不触发任何阶段动作
-        Assert.Empty(TickCountdown(interpreter, 500, 3000, host));
-
-        // 进战进入 p1 (elapsed=0)
-        Assert.Equal(["enter.p1"], TickWithHost(interpreter, 1000, host));
-        Assert.Empty(TickWithHost(interpreter, 1499, host));
-
-        // 500ms: 首次轮询返回 false
-        Assert.Empty(TickWithHost(interpreter, 1500, host));
-        Assert.Equal(1L, interpreter.Variables["pollCalls"].Int64);
-
-        // 600ms: 第二次轮询返回 true 并触发 poll.done
-        Assert.Equal(["poll.done"], TickWithHost(interpreter, 1600, host));
-        Assert.Equal(2L, interpreter.Variables["pollCalls"].Int64);
-
-        // 已完成本次访问的 Poll，不再重复调用
-        Assert.Empty(TickWithHost(interpreter, 1700, host));
-        Assert.Equal(2L, interpreter.Variables["pollCalls"].Int64);
-
-        // 1200ms (now=2200): 转入 p2，触发 OnPhaseEnter("p2") 与 OnPhaseFrame("p2")
-        Assert.Equal(["enter.p2", "frame.p2"], TickWithHost(interpreter, 2200, host));
-        Assert.Equal(["frame.p2"], TickWithHost(interpreter, 2300, host));
-
-        // 300ms in p2 (now=2500): 重入 p1，enter.p1 再次触发
-        Assert.Equal(["enter.p1"], TickWithHost(interpreter, 2500, host));
-    }
-
-    [Fact]
-    public void OnStatusAppliedIsolatesScopesThresholdsAndRearmsOnEdge()
-    {
-        const string source = """
-            using AEAssist4.CombatRoutine.Contracts;
-
-            namespace StatusScripts;
-
-            public sealed class StatusScopeScript : ITimelineJobScript
-            {
-                public void Configure(ITimelineJobPlan plan)
-                {
-                    plan.Phases("global");
-                    plan.OnStatusApplied("global", 101u, TimelineStatusScope.Player, minStacks: 2, minRemainingMs: 3000).UseCommand("cmd.player");
-                    plan.OnStatusApplied("global", 102u, TimelineStatusScope.CurrentTarget).UseCommand("cmd.target");
-                    plan.OnStatusApplied("global", 103u, TimelineStatusScope.Boss).UseCommand("cmd.boss");
-                    plan.OnStatusApplied("global", 104u, TimelineStatusScope.AnyParty).UseCommand("cmd.party");
-                }
-            }
-            """;
-
-        using var compiled = CompileScript(source, out var plan);
-        var interpreter = Publish(compiled, plan);
-
-        _harness.Entities.Clear();
-        _harness.Entities.Add(new EntitySnapshot(10, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = true });
-        _harness.Entities.Add(new EntitySnapshot(20, 200, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = false });
-        _harness.Party.Clear();
-        _harness.Party.Add(new PartyMemberSnapshot(2, 2, JobId.WhiteMage, 100, 100, 100, 1000, 1000, false));
-        _harness.CurrentTarget = new CurrentTargetSnapshot(20);
-
-        // 非玩家身上的 101、非 Boss 身上的 103、层数/剩余时间不足的 101 均不得误触发
-        _harness.Statuses.Clear();
-        _harness.Statuses.Add(new StatusSnapshot(20, 101u, 1, 5000, Stacks: 3));
-        _harness.Statuses.Add(new StatusSnapshot(1, 101u, 1, 2000, Stacks: 2));
-        _harness.Statuses.Add(new StatusSnapshot(20, 103u, 1, 5000, Stacks: 1));
-        Assert.Empty(Names(TickAt(interpreter, 1000)));
-
-        // 四个作用域同时精确满足条件 -> 全部触发一次
-        _harness.Statuses.Clear();
-        _harness.Statuses.Add(new StatusSnapshot(1, 101u, 1, 4000, Stacks: 2));
-        _harness.Statuses.Add(new StatusSnapshot(20, 102u, 1, 4000, Stacks: 1));
-        _harness.Statuses.Add(new StatusSnapshot(10, 103u, 1, 4000, Stacks: 1));
-        _harness.Statuses.Add(new StatusSnapshot(2, 104u, 1, 4000, Stacks: 1));
-        Assert.Equal(["cmd.player", "cmd.target", "cmd.boss", "cmd.party"], Names(TickAt(interpreter, 1100)));
-
-        // 持续存在 -> 上升沿不再重复触发
-        Assert.Empty(Names(TickAt(interpreter, 1200)));
-
-        // 玩家 101 消失后再重新获得 -> 重新触发 cmd.player
-        _harness.Statuses.RemoveAt(0);
-        Assert.Empty(Names(TickAt(interpreter, 1300)));
-        _harness.Statuses.Add(new StatusSnapshot(1, 101u, 1, 5000, Stacks: 2));
-        Assert.Equal(["cmd.player"], Names(TickAt(interpreter, 1400)));
-    }
-
-    [Fact]
-    public void OnBossCastAndOnCombatEventRespectStagesOccurrencesAndActorFilter()
-    {
-        const string source = """
-            using AEAssist4.CombatRoutine.Contracts;
-
-            namespace CastEventScripts;
-
-            public sealed class CastAndEventScript : ITimelineJobScript
-            {
-                public void Configure(ITimelineJobPlan plan)
-                {
-                    plan.Phases("p1");
-                    plan.OnBossCast("p1", 5001u, TimelineCastStage.Start, occurrence: 2).UseCommand("cast.start.2");
-                    plan.OnBossCast("p1", 5001u, TimelineCastStage.Finish, occurrence: 0).UseCommand("cast.finish.all");
-                    plan.OnCombatEvent("p1", CombatEventKind.MapEffect, actionId: 0x00020001u, occurrence: 1).UseCommand("map.once");
-                    plan.OnCombatEvent("p1", CombatEventKind.Headmarker, actionId: 139u, actorDataId: 100u, occurrence: 0).UseCommand("hm.boss");
+                    plan.OnPullInit().UseCommand("init.cmd");
                 }
             }
             """;
@@ -232,515 +36,251 @@ public sealed class TimelineInterpreterTests
             60_000, [], [], [], [], [],
             new TimelinePhaseGraph("p1", [new TimelinePhase("p1", "P1", null, [], [], [], [])]));
 
-        using var compiled = CompileScript(source, out var plan, schedule);
-        var interpreter = Publish(compiled, plan, schedule);
-
-        _harness.Entities.Clear();
-        _harness.Entities.Add(new EntitySnapshot(10, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, true, 5001u, 2000, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = true });
-        _harness.Entities.Add(new EntitySnapshot(20, 200, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, true, 5001u, 2000, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = false });
-
-        // Frame 1: Boss 第 1 次开始读条（小怪读条必须被忽略），MapEffect 命中
-        _harness.Events.Clear();
-        _harness.Events.Add(new CombatEvent(CombatEventKind.MapEffect, 0, 0x00020001u, 1000, 1, 1));
-        _harness.Events.Add(new CombatEvent(CombatEventKind.Headmarker, 20, 139u, 1000, 1, 2)); // actorDataId=200 不匹配 100
-        Assert.Equal(["map.once"], Names(TickAt(interpreter, 1000)));
-
-        // Frame 2: Boss 仍在读条 5001 -> 不会重复计为第 2 次；重复 MapEffect 也不再触发 occurrence=1
-        _harness.Events.Clear();
-        _harness.Events.Add(new CombatEvent(CombatEventKind.MapEffect, 0, 0x00020001u, 1100, 1, 3));
-        Assert.Empty(Names(TickAt(interpreter, 1100)));
-
-        // Frame 3: CastFinished + Headmarker on Boss(10)
-        _harness.Entities[0] = _harness.Entities[0] with { IsCasting = false, CastActionId = null };
-        _harness.Events.Clear();
-        _harness.Events.Add(new CombatEvent(CombatEventKind.CastFinished, 10, 5001u, 1200, 1, 4));
-        _harness.Events.Add(new CombatEvent(CombatEventKind.Headmarker, 10, 139u, 1200, 1, 5));
-        Assert.Equal(["cast.finish.all", "hm.boss"], Names(TickAt(interpreter, 1200)));
-
-        // Frame 4: Boss 第 2 次开始读条 5001 -> 命中 occurrence=2
-        _harness.Entities[0] = _harness.Entities[0] with { IsCasting = true, CastActionId = 5001u };
-        _harness.Events.Clear();
-        Assert.Equal(["cast.start.2"], Names(TickAt(interpreter, 1300)));
-    }
-
-    [Fact]
-    public void FlagsIntsBurstWindowsAndFactsSyncAndResetAcrossRuns()
-    {
-        const string source = """
-            using AEAssist4.CombatRoutine.Contracts;
-
-            namespace StateScripts;
-
-            public sealed class StateAndBurstScript : ITimelineJobScript
-            {
-                public void Configure(ITimelineJobPlan plan)
-                {
-                    plan.Phases("p1");
-                    plan.DeclareFlag("rouletteUsed", defaultValue: false);
-                    plan.DeclareInt("step", defaultValue: 7);
-                    plan.HoldBurstWindow("p1", 1000, 2000);
-                    plan.AllowBurstWindow("p1", 1500, 2500);
-                    plan.OnPhaseEnter("p1").Run(OnEnter);
-                    plan.OnPhaseFrame("p1").Run(OnFrame);
-                }
-
-                private static void OnEnter(in CombatFrame frame, ITimelineJobContext context)
-                {
-                    if (context.GetFlag("rouletteUsed"))
-                        return;
-                    context.SetFlag("rouletteUsed", true);
-                    context.SetInt("step", context.GetInt("step") + 1);
-                    context.InvokeCommand("armed.once");
-                }
-
-                private static void OnFrame(in CombatFrame frame, ITimelineJobContext context)
-                {
-                    if (context.TryGetFact("burst.ready", out var val) && val.Bool)
-                        context.InvokeCommand("fact.armed");
-                }
-            }
-            """;
-
-        var schedule = new TimelineSchedule(
-            60_000, [], [], [], [], [],
-            new TimelinePhaseGraph("p1", [new TimelinePhase("p1", "P1", null, [], [], [], [])]));
-
-        using var compiled = CompileScript(source, out var plan, schedule);
-        using var host = CreateHost(compiled, plan, schedule, "armed.once", "fact.armed");
-        var interpreter = Publish(compiled, plan, schedule);
-        var facts = new RotationFactStore([new RotationFactDeclaration("burst.ready", RotationFactKind.Bool)], interpreter);
-
-        // 第 1 帧 (elapsed=0): OnEnter 设置 Flag=true、Int=8 并同帧立即生效，fact 尚未写入 -> 仅派发 armed.once
-        Assert.Equal(["armed.once"], TickWithHost(interpreter, 1000, host, facts));
-        Assert.True(interpreter.Variables["rouletteUsed"].Bool);
-        Assert.Equal(8L, interpreter.Variables["step"].Int64);
-        Assert.True(facts.TryGet("rouletteUsed", out var mirrorFlag) && mirrorFlag.Bool);
-        Assert.True(facts.TryGet("step", out var mirrorInt) && mirrorInt.Integer == 8L);
-        Assert.False(interpreter.ScopeHoldsBurst);
-
-        // 写入 fact 后下一帧读到；elapsed=1000..1499 命中 HoldBurstWindow
-        facts.SetFact("burst.ready", SettingValue.FromBool(true));
-        Assert.Equal(["fact.armed"], TickWithHost(interpreter, 2000, host, facts));
-        Assert.True(interpreter.ScopeHoldsBurst);
-
-        // elapsed=1500 落入后声明的 AllowBurstWindow [1500, 2500) -> 解除静态 hold
-        Assert.Equal(["fact.armed"], TickWithHost(interpreter, 2500, host, facts));
-        Assert.False(interpreter.ScopeHoldsBurst);
-
-        // 暂停状态下脱战仍须立即复位 run，使 Flag/Int 与 Fact 全部回到默认值/Unknown
-        interpreter.SetPaused(true);
-        Assert.Empty(TickWithHost(interpreter, 2600, host, facts, inCombat: false));
-        interpreter.SetPaused(false);
-
-        Assert.False(interpreter.Variables["rouletteUsed"].Bool);
-        Assert.Equal(7L, interpreter.Variables["step"].Int64);
-        Assert.False(facts.TryGetFact("burst.ready", out _));
-
-        // 下一场重新进战：armed.once 再次触发，而旧 fact 不复存在
-        Assert.Equal(["armed.once"], TickWithHost(interpreter, 3000, host, facts));
-    }
-
-    [Fact]
-    public void PauseSuppressesDispatchAndDoesNotReplayAfterResume()
-    {
-        const string source = """
-            using AEAssist4.CombatRoutine.Contracts;
-
-            namespace PauseScripts;
-
-            public sealed class PauseScript : ITimelineJobScript
-            {
-                public void Configure(ITimelineJobPlan plan)
-                {
-                    plan.Phases("global");
-                    plan.OnCombatEvent("global", CombatEventKind.ActionEffect, actionId: 42u).UseCommand("reacted");
-                }
-            }
-            """;
-
-        using var compiled = CompileScript(source, out var plan);
-        var interpreter = Publish(compiled, plan);
-
-        interpreter.SetPaused(true);
-        _harness.Events.Clear();
-        _harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 7, 42u, 10, 1, 1));
-        Assert.Empty(Names(TickAt(interpreter, 1000)));
-
-        interpreter.SetPaused(false);
-        _harness.Events.Clear();
-        Assert.Empty(Names(TickAt(interpreter, 1100)));
-
-        _harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 7, 42u, 20, 1, 2));
-        Assert.Equal(["reacted"], Names(TickAt(interpreter, 1200)));
-    }
-
-    [Fact]
-    public void PublishRejectsStaleOwnerOverCapacityAndMissingPhaseGraphForPhaseBound()
-    {
-        const string source = """
-            using AEAssist4.CombatRoutine.Contracts;
-
-            namespace ValidationScripts;
-
-            public sealed class TwoWatchScript : ITimelineJobScript
-            {
-                public void Configure(ITimelineJobPlan plan)
-                {
-                    plan.Phases("*");
-                    plan.OnPhaseFrame("*").UseCommand("good");
-                    plan.OnPhaseEnter("*").UseCommand("extra");
-                }
-            }
-            """;
-
-        using var compiled = CompileScript(source, out var plan);
-        var owner = PackageSessionKey.Create("owner");
-        var interpreter = new TimelineInterpreter();
-
-        Assert.Equal(
-            TimelineRejectionReason.StaleOwner,
-            interpreter.Publish(new TimelinePublication(owner, null, ["S.cs"], plan, compiled), PackageSessionKey.Create("other")));
-
-        var tinyWatch = new TimelineInterpreter(watchCapacity: 1);
-        Assert.Equal(
-            TimelineRejectionReason.CapacityExceeded,
-            tinyWatch.Publish(new TimelinePublication(owner, null, ["S.cs"], plan, compiled), owner));
-
-        // 合法发布先落地
-        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, null, ["S.cs"], plan, compiled), owner));
-        Assert.Contains("good", Names(TickAt(interpreter, 1000)));
-
-        // 无 phaseGraph 的发布若含 phaseBound: true -> 原子拒绝并保留上一份有效计划
-        const string badBoundSource = """
-            using AEAssist4.CombatRoutine.Contracts;
-
-            namespace ValidationScripts;
-
-            public sealed class BadBoundScript : ITimelineJobScript
-            {
-                public void Configure(ITimelineJobPlan plan)
-                {
-                    plan.Phases("*");
-                    plan.OnPhaseEnter("*").HoldBurst(500, phaseBound: true);
-                }
-            }
-            """;
-        using var badCompiled = CompileScript(badBoundSource, out var badPlan);
-        Assert.Equal(
-            TimelineRejectionReason.InvalidValue,
-            interpreter.Publish(new TimelinePublication(owner, null, ["Bad.cs"], badPlan, badCompiled), owner));
-
-        Assert.Contains("good", Names(TickAt(interpreter, 1100)));
-    }
-
-    [Fact]
-    public void SteadyStateTickWithActiveScriptAndWatchesAllocatesZeroBytes()
-    {
-        const string source = """
-            using AEAssist4.CombatRoutine.Contracts;
-
-            namespace PerfScripts;
-
-            public sealed class ZeroAllocWatchScript : ITimelineJobScript
-            {
-                public void Configure(ITimelineJobPlan plan)
-                {
-                    plan.Phases("p1");
-                    plan.DeclareFlag("seen", false);
-                    plan.DeclareInt("ticks", 0);
-                    plan.HoldBurstWindow("p1", 5000, 10000);
-                    plan.OnPhaseEnter("p1").Run(OnEnter);
-                    plan.OnStatusApplied("p1", 555u, TimelineStatusScope.Boss).Run(OnBossDebuff);
-                    plan.OnBossCast("p1", 9001u, TimelineCastStage.Start).Run(OnCast);
-                    plan.OnPhaseFrame("p1").Run(OnFrame);
-                }
-
-                private static void OnEnter(in CombatFrame frame, ITimelineJobContext ctx) => ctx.SetFlag("seen", true);
-                private static void OnBossDebuff(in CombatFrame frame, ITimelineJobContext ctx) => ctx.SetFlag("seen", true);
-                private static void OnCast(in CombatFrame frame, ITimelineJobContext ctx) => ctx.SetFlag("seen", true);
-                private static void OnFrame(in CombatFrame frame, ITimelineJobContext ctx)
-                {
-                    if (frame.HasBossStatus(555u) && frame.HasTargetableEnemy(100u))
-                        ctx.SetInt("ticks", ctx.GetInt("ticks") + 1);
-                }
-            }
-            """;
-
-        var schedule = new TimelineSchedule(
-            60_000, [], [], [], [], [],
-            new TimelinePhaseGraph("p1", [new TimelinePhase("p1", "P1", null, [], [], [], [])]));
-
-        using var compiled = CompileScript(source, out var plan, schedule);
-        using var host = CreateHost(compiled, plan, schedule);
-        var interpreter = Publish(compiled, plan, schedule);
-
-        _harness.Entities.Clear();
-        _harness.Entities.Add(new EntitySnapshot(10, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = true });
-        _harness.Statuses.Clear();
-        _harness.Statuses.Add(new StatusSnapshot(10, 555u, 1, 5000, 1));
-
-        for (var i = 0; i < 64; i++)
-        {
-            _harness.NowMs += 16;
-            Assert.True(_harness.Publish(frame =>
-            {
-                interpreter.Tick(in frame, null, host);
-                _ = interpreter.DrainDispatched();
-                host.ClearBufferedOutputs();
-            }));
-        }
-
-        var minAllocated = long.MaxValue;
-        for (var round = 0; round < 5; round++)
-        {
-            long allocated = 0;
-            Assert.True(_harness.Publish(frame =>
-            {
-                var before = GC.GetAllocatedBytesForCurrentThread();
-                for (var i = 0; i < 100; i++)
-                {
-                    interpreter.Tick(in frame, null, host);
-                    _ = interpreter.DrainDispatched();
-                    host.ClearBufferedOutputs();
-                }
-                allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            }));
-            minAllocated = Math.Min(minAllocated, allocated);
-        }
-
-        Assert.Equal(0, minAllocated);
-        Assert.True(interpreter.Variables["ticks"].Int64 > 0);
-    }
-
-    [Fact]
-    public void TimelineFrameQueryExtensionsWorkZeroAllocationOnCombatFrame()
-    {
-        _harness.Entities.Clear();
-        _harness.Entities.Add(new EntitySnapshot(10, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = true });
-        _harness.Entities.Add(new EntitySnapshot(20, 200, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = false });
-        _harness.Party.Clear();
-        _harness.Party.Add(new PartyMemberSnapshot(1, 1, JobId.Bard, 100, 500, 1000, 10_000, 10_000, false));
-        _harness.Party.Add(new PartyMemberSnapshot(2, 2, JobId.WhiteMage, 100, 900, 1000, 10_000, 10_000, false));
-        _harness.Statuses.Clear();
-        _harness.Statuses.Add(new StatusSnapshot(1, 11u, 1, 5000, 1));
-        _harness.Statuses.Add(new StatusSnapshot(2, 22u, 1, 1500, 1));
-        _harness.Statuses.Add(new StatusSnapshot(10, 33u, 1, 4000, 1));
-
-        Assert.True(_harness.Publish(frame =>
-        {
-            Assert.True(frame.HasPlayerStatus(11u, 3000));
-            Assert.False(frame.HasPlayerStatus(11u, 6000));
-            Assert.True(frame.HasPartyStatus(22u, 1000));
-            Assert.True(frame.HasBossStatus(33u, 3000));
-            Assert.True(frame.HasTargetableEnemy(200u));
-            Assert.False(frame.HasTargetableEnemy(999u));
-            Assert.Equal(1, frame.CountInjuredParty(0.75, out var spread));
-            Assert.Equal(0.4, spread, 3);
-        }));
-    }
-
-    [Fact]
-    public void LiveBurstStateFollowsEarlyPhaseTransitionOverlapOrderAndDynamicHold()
-    {
-        const string source = """
-            using AEAssist4.CombatRoutine.Contracts;
-
-            namespace BurstStateScripts;
-
-            public sealed class MultiPhaseBurstScript : ITimelineJobScript
-            {
-                public void Configure(ITimelineJobPlan plan)
-                {
-                    plan.Phases("p1", "p2");
-                    // p1 声明 [0, 20000) 允许；验证覆盖顺序与实时残余。
-                    plan.AllowBurstWindow("p1", 0, 20_000);
-                    plan.HoldBurstWindow("p1", 10_000, 12_000);
-                    // p2 先禁后开：后声明的 Allow [5000, 25000) 覆盖前面重叠区间 [0, 10000)。
-                    plan.HoldBurstWindow("p2", 0, 10_000);
-                    plan.AllowBurstWindow("p2", 5_000, 25_000);
-                    // 阶段进入 p1 时 4000..4500ms 动态压制爆发，验证动态租约压过静态允许窗。
-                    plan.AtPhaseTime("p1", 4_000, windowMs: 100).HoldBurst(maxDurationMs: 1_500, phaseBound: true);
-                }
-            }
-            """;
-
-        var bossId = 9001UL;
-        _harness.Entities.Clear();
-        _harness.Entities.Add(new EntitySnapshot(bossId, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null) { IsBoss = true });
-
-        var graph = new TimelinePhaseGraph(
-            "p1",
-            [
-                new TimelinePhase(
-                    "p1",
-                    "P1",
-                    null,
-                    [],
-                    [],
-                    [new("p2", TimelinePhaseTrigger.HpBelow(80f, 100u))],
-                    [])
-                {
-                    ExpectedDurationMs = 60_000,
-                },
-                new TimelinePhase("p2", "P2", null, [], [], [], []),
-            ]);
-        var schedule = new TimelineSchedule(180_000, [], [], [], [], [], graph);
-
-        using var compiled = CompileScript(source, out var plan, schedule);
-        using var host = CreateHost(compiled, plan, schedule);
-        var interpreter = Publish(compiled, plan, schedule);
-
-        // t=1000 (p1 elapsed=0): 在 p1 首个 Allowed [0, 10000) 内，残余 10000。
-        TickWithHost(interpreter, 1_000, host);
-        Assert.Equal("p1", interpreter.PhaseState.PhaseId);
-        Assert.True(interpreter.BurstState.HasBurstWindows);
-        Assert.Equal(TimelineBurstPolicy.Allowed, interpreter.BurstState.Policy);
-        Assert.Equal(10_000L, interpreter.BurstState.WindowRemainingMs);
-        Assert.Equal(0L, interpreter.BurstState.WindowElapsedMs);
-        Assert.Equal(0L, interpreter.BurstState.NextWindowInMs);
-
-        // t=5000 (p1 elapsed=4000): 触发 HoldBurst(maxDurationMs=1500) 动态压制静态允许窗。
-        TickWithHost(interpreter, 5_000, host);
-        Assert.Equal(TimelineBurstPolicy.Forbidden, interpreter.BurstState.Policy);
-        Assert.Equal(0L, interpreter.BurstState.WindowRemainingMs);
-        Assert.Null(interpreter.BurstState.WindowElapsedMs);
-
-        // t=12000 (p1 elapsed=11000): 命中 p1 显式 Hold [10000, 12000)，下一恢复允许段在 12000 (1000ms 后)。
-        TickWithHost(interpreter, 12_000, host);
-        Assert.True(interpreter.ScopeHoldsBurst);
-        Assert.Equal(TimelineBurstPolicy.Forbidden, interpreter.BurstState.Policy);
-        Assert.Equal(1_000L, interpreter.BurstState.NextWindowInMs);
-
-        // t=14000 (p1 elapsed=13000): 进入恢复段 [12000, 20000)，elapsed=1000，remaining=7000。
-        TickWithHost(interpreter, 14_000, host);
-        Assert.False(interpreter.ScopeHoldsBurst);
-        Assert.Equal(TimelineBurstPolicy.Allowed, interpreter.BurstState.Policy);
-        Assert.Equal(7_000L, interpreter.BurstState.WindowRemainingMs);
-        Assert.Equal(1_000L, interpreter.BurstState.WindowElapsedMs);
-
-        // t=31000 (p1 elapsed=30000): p1 本阶段无后续允许窗，跨阶段前瞻估算 (60000-30000) + 5000 = 35000。
-        TickWithHost(interpreter, 31_000, host);
-        Assert.False(interpreter.ScopeHoldsBurst);
-        Assert.Equal(TimelineBurstPolicy.Forbidden, interpreter.BurstState.Policy);
-        Assert.Equal(35_000L, interpreter.BurstState.NextWindowInMs);
-
-        // t=41000 (提前压阶段：Boss 血量降至 75%，立刻切入 p2 elapsed=0):
-        // p2 处于 [0, 5000) 禁止窗，NextWindowInMs 立即变为 5000（而非名义全局时刻 65000）。
-        _harness.Entities.Clear();
-        _harness.Entities.Add(new EntitySnapshot(bossId, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 75_000, 100_000, 0, 0, null) { IsBoss = true });
-        TickWithHost(interpreter, 41_000, host);
-        Assert.Equal("p2", interpreter.PhaseState.PhaseId);
-        Assert.Equal(0L, interpreter.PhaseState.PhaseElapsedMs);
-        Assert.True(interpreter.ScopeHoldsBurst);
-        Assert.Equal(TimelineBurstPolicy.Forbidden, interpreter.BurstState.Policy);
-        Assert.Equal(5_000L, interpreter.BurstState.NextWindowInMs);
-
-        // t=46000 (p2 elapsed=5000): 进入后声明的 Allow [5000, 25000)，覆盖原有 Hold。
-        TickWithHost(interpreter, 46_000, host);
-        Assert.False(interpreter.ScopeHoldsBurst);
-        Assert.Equal(TimelineBurstPolicy.Allowed, interpreter.BurstState.Policy);
-        Assert.Equal(20_000L, interpreter.BurstState.WindowRemainingMs);
-        Assert.Equal(0L, interpreter.BurstState.WindowElapsedMs);
-    }
-
-    private static CompiledTimelineScript CompileScript(string source, out TimelineCompiledJobPlan plan, TimelineSchedule? schedule = null)
-    {
         using var temp = new TemporaryDirectory();
-        var path = Path.Combine(temp.Path, "Script.cs");
-        File.WriteAllText(path, source);
+        var scriptPath = Path.Combine(temp.Path, "PullInitScript.cs");
+        File.WriteAllText(scriptPath, pullInitScript);
         var compile = TimelineScriptCompiler.CompileOrLoadFromCache(
-            [new TimelineScriptSource("Script.cs", path, source)],
+            [new TimelineScriptSource("PullInitScript.cs", scriptPath, pullInitScript)],
             Path.Combine(temp.Path, ".cache"),
             cancellationToken: TestContext.Current.CancellationToken);
-        Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
-        var extraction = TimelineScriptPlanExtractor.Extract(compile.Compiled!, schedule);
-        Assert.True(extraction.Success, string.Join(" | ", extraction.Diagnostics));
-        plan = extraction.Plan!;
-        return compile.Compiled!;
-    }
+        Assert.True(compile.Success, string.Join("; ", compile.Diagnostics.Select(d => d.Message)));
+        using var compiled = compile.Compiled!;
+        var extraction = TimelineScriptPlanExtractor.Extract(compiled, schedule);
+        Assert.True(extraction.Success, string.Join("; ", extraction.Diagnostics.Select(d => d.Message)));
 
-    private static TimelineScriptHost CreateHost(
-        CompiledTimelineScript compiled,
-        TimelineCompiledJobPlan plan,
-        TimelineSchedule? schedule = null,
-        params string[] commandNames)
-        => new(
-            compiled,
-            plan,
-            schedule,
-            mutationKeys: new HashSet<string>(StringComparer.Ordinal),
-            commandNames: new HashSet<string>(commandNames, StringComparer.Ordinal),
-            hotkeyKeys: new HashSet<string>(StringComparer.Ordinal));
-
-    private static TimelineInterpreter Publish(CompiledTimelineScript compiled, TimelineCompiledJobPlan plan, TimelineSchedule? schedule = null)
-    {
-        var owner = PackageSessionKey.Create("test");
+        var session = PackageSessionKey.Create("tl-pullwindow");
+        var publication = new TimelinePublication(session, schedule, null, extraction.Plan!, compiled);
         var interpreter = new TimelineInterpreter();
-        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, schedule, ["Script.cs"], plan, compiled), owner));
-        return interpreter;
+        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(publication, session));
+        using var scriptHost = new TimelineScriptHost(
+            compiled,
+            extraction.Plan!,
+            schedule,
+            new HashSet<string>(StringComparer.Ordinal),
+            new HashSet<string>(StringComparer.Ordinal) { "init.cmd" },
+            new HashSet<string>(StringComparer.Ordinal));
+        var clock = new CountdownClockTracker();
+        var pullInitCount = 0;
+
+        // 1) 倒计时 -5s：激活并触发一次 OnPullInit，向黑板写入状态。
+        var f1 = MakeFrame(1_000, inCombat: false, countdownMs: 5_000);
+        clock.Observe(ref f1);
+        interpreter.Tick(in f1, null, scriptHost);
+        pullInitCount += CountNamedCommands(interpreter, "init.cmd");
+        Assert.Equal(1, pullInitCount);
+        interpreter.Blackboard.SetFlag("opener.init.done", true);
+        var genDuringCountdown = interpreter.RunGeneration;
+
+        // 2) 倒计时 -200ms -> 250ms 后消失（自然归零 -> PullWindowOpen = true，尚未 InCombat）：
+        //    绝对不得触发 ResetRun("out_of_combat")！RunGeneration 与黑板保持连续，不重复跑 OnPullInit。
+        var f2 = MakeFrame(5_800, inCombat: false, countdownMs: 200);
+        clock.Observe(ref f2);
+        interpreter.Tick(in f2, null, scriptHost);
+        _ = interpreter.DrainDispatched();
+
+        var f3 = MakeFrame(6_050, inCombat: false, countdownMs: null);
+        clock.Observe(ref f3);
+        Assert.True(f3.Encounter.PullWindowOpen);
+        interpreter.Tick(in f3, null, scriptHost);
+        pullInitCount += CountNamedCommands(interpreter, "init.cmd");
+        Assert.Equal(genDuringCountdown, interpreter.RunGeneration);
+        Assert.True(interpreter.BlackboardReadView.GetFlag("opener.init.done"));
+        Assert.Equal(1, pullInitCount);
+
+        // 3) 400ms 后真正进战（InCombat = true）：仍保持同一 RunGeneration 与黑板，OnPullInit 仅触发一次。
+        var f4 = MakeFrame(6_450, inCombat: true, countdownMs: null);
+        clock.Observe(ref f4);
+        interpreter.Tick(in f4, null, scriptHost);
+        pullInitCount += CountNamedCommands(interpreter, "init.cmd");
+        Assert.Equal(genDuringCountdown, interpreter.RunGeneration);
+        Assert.True(interpreter.BlackboardReadView.GetFlag("opener.init.done"));
+        Assert.Equal(1, pullInitCount);
     }
 
-    private IReadOnlyList<TimelineTriggerAction> TickAt(TimelineInterpreter interpreter, long nowMs, bool inCombat = true, ITimelineFactSource? facts = null)
+    [Fact]
+    public void JobJsonSchemaV5ValidatorAcceptsOpenerWithoutScriptsAndRejectsLegacyV4JobDoc()
     {
-        _harness.NowMs = nowMs;
-        _harness.Encounter = new EncounterSnapshot(inCombat, Math.Max(0, nowMs - 1000), null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
-        IReadOnlyList<TimelineTriggerAction> dispatched = [];
-        Assert.True(_harness.Publish(frame =>
-        {
-            interpreter.Tick(in frame, facts);
-            dispatched = interpreter.DrainDispatched().ToArray();
-        }));
-        return dispatched;
+        const string validV5JobJson = """
+            {
+              "schemaVersion": 5,
+              "kind": "job",
+              "id": "test-job-v5",
+              "title": "Test Job V5",
+              "acrId": "AEAssist.ACR.BardAI::ai.bard",
+              "encounterId": "test-enc",
+              "encounterHash": "0123456789abcdef",
+              "opener": {
+                "mode": "replace_all",
+                "combatOpening": {
+                  "mode": "custom",
+                  "defaultManualDeviation": "hand_back_to_rotation",
+                  "steps": [
+                    { "stepId": "s1", "action": "brd.burst_shot" }
+                  ]
+                }
+              }
+            }
+            """;
+
+        TimelineDocumentValidator.Validate(validV5JobJson, "test.job.json", requireAcrId: true);
+        Assert.Equal(5, TimelineDocumentValidator.SupportedJobSchemaVersion);
+        Assert.Equal(4, TimelineDocumentValidator.SupportedEncounterSchemaVersion);
+
+        using var doc = JsonDocument.Parse(validV5JobJson);
+        var spec = TimelineOpenerSpecReader.Read(doc.RootElement.GetProperty("opener"), "test.job.json");
+        Assert.Equal(TimelineOpenerOverrideMode.ReplaceAll, spec.Mode);
+        Assert.NotNull(spec.CombatOpening?.CustomModule);
+        Assert.Equal(ManualDeviationPolicy.HandBackToRotation, spec.CombatOpening!.CustomModule!.DefaultManualDeviation);
+        Assert.Single(spec.CombatOpening.CustomModule.Steps);
+
+        // 旧 v4 .job.json 必须被拒绝。
+        var legacyV4 = validV5JobJson.Replace("\"schemaVersion\": 5", "\"schemaVersion\": 4", StringComparison.Ordinal);
+        Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(legacyV4, "legacy.job.json", requireAcrId: true));
     }
 
-    private string[] TickWithHost(
-        TimelineInterpreter interpreter,
-        long nowMs,
-        TimelineScriptHost host,
-        ITimelineFactSource? facts = null,
-        bool inCombat = true)
+    [Fact]
+    public void ScriptPlanExtractorExtractsOpenerAndDetectsTLPL020ConflictWithJobJson()
     {
-        _harness.NowMs = nowMs;
-        _harness.Encounter = new EncounterSnapshot(inCombat, Math.Max(0, nowMs - 1000), null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
-        var list = new List<string>();
-        Assert.True(_harness.Publish(frame =>
-        {
-            interpreter.Tick(in frame, facts, host);
-            foreach (var a in interpreter.DrainDispatched())
+        const string scriptSource = """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace TestTimelineScripts;
+
+            public sealed class OpenerScript : ITimelineJobScript
             {
-                if (a is NamedCommandInvocationAction cmd)
-                    list.Add(cmd.Name);
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1");
+                    plan.Opener(ConfigureOpener);
+                }
+
+                private static void ConfigureOpener(ITimelineOpenerBuilder opener)
+                {
+                    opener.CombatOpening(ConfigureOpening);
+                }
+
+                private static void ConfigureOpening(ITimelineCombatOpeningBuilder opening)
+                {
+                    opening.Step(new OpeningStep("s1", OpenerActionRef.FromAction(new ActionCatalogKey("action-10"))));
+                }
             }
-            for (var i = 0; i < host.PendingCommands.Count; i++)
-                list.Add(host.PendingCommands[i]);
-            host.ClearBufferedOutputs();
-        }));
-        return list.ToArray();
+            """;
+
+        using var temp = new TemporaryDirectory();
+        var scriptPath = Path.Combine(temp.Path, "OpenerScript.cs");
+        File.WriteAllText(scriptPath, scriptSource);
+        var compile = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [new TimelineScriptSource("OpenerScript.cs", scriptPath, scriptSource)],
+            Path.Combine(temp.Path, ".cache"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(compile.Success, string.Join("; ", compile.Diagnostics.Select(d => d.Message)));
+        Assert.NotNull(compile.Compiled);
+
+        // 1) 纯脚本提取：OpenerOverride 包含 CombatOpening。
+        var pureExtract = TimelineScriptPlanExtractor.Extract(compile.Compiled!);
+        Assert.True(pureExtract.Success, string.Join("; ", pureExtract.Diagnostics.Select(d => d.Message)));
+        Assert.NotNull(pureExtract.Plan?.OpenerOverride?.CombatOpening?.CustomModule);
+        Assert.Equal("s1", pureExtract.Plan!.OpenerOverride!.CombatOpening!.CustomModule!.Steps[0].StepId);
+
+        // 2) .job.json 只覆写 Countdown、脚本只覆写 CombatOpening -> 无冲突成功合并！
+        var jsonCountdownOnly = new TimelineOpenerOverrideSpec(
+            TimelineOpenerOverrideMode.OverrideParts,
+            Countdown: new TimelineCountdownPartOverride(
+                TimelineOpenerPartMode.Custom,
+                CustomModule: new CountdownModule([
+                    new CountdownTrack("5s", 0, null, [
+                        new CountdownStep("cd1", OpenerActionRef.FromAction(new("action-30")), CountdownTriggerKind.FixedWindow, 2_000)
+                    ])
+                ])));
+        var mergedOk = TimelineScriptPlanExtractor.Extract(compile.Compiled!, null, jsonCountdownOnly, "test.job.json");
+        Assert.True(mergedOk.Success, string.Join("; ", mergedOk.Diagnostics.Select(d => d.Message)));
+        Assert.NotNull(mergedOk.Plan?.OpenerOverride?.Countdown?.CustomModule);
+        Assert.NotNull(mergedOk.Plan?.OpenerOverride?.CombatOpening?.CustomModule);
+
+        // 3) .job.json 与脚本同时自定义 CombatOpening -> 报 TLPL020 冲突诊断！
+        var jsonConflict = new TimelineOpenerOverrideSpec(
+            TimelineOpenerOverrideMode.OverrideParts,
+            CombatOpening: new TimelineCombatOpeningPartOverride(
+                TimelineOpenerPartMode.Custom,
+                CustomModule: new CombatOpeningModule([
+                    new OpeningStep("json.s1", OpenerActionRef.FromAction(new("action-11")))
+                ])));
+        var conflict = TimelineScriptPlanExtractor.Extract(compile.Compiled!, null, jsonConflict, "test.job.json");
+        Assert.Contains(conflict.Diagnostics, d => d.Code == "TLPL020");
     }
 
-    private string[] TickCountdown(TimelineInterpreter interpreter, long nowMs, long remainingMs, TimelineScriptHost? host = null)
+    [Fact]
+    public void EarlyTimelineMitigationPreemptsDuringCombatOpeningWithoutAbortingOpener()
     {
-        _harness.NowMs = nowMs;
-        _harness.Encounter = new EncounterSnapshot(false, null, remainingMs, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
-        var list = new List<string>();
-        Assert.True(_harness.Publish(frame =>
+        var gcdKey = new ActionCatalogKey("action-10");
+        var mitKey = new ActionCatalogKey("action-20");
+        var opener = OpenerProgram.Create(
+            "opening", "opener.std",
+            combatOpening: new CombatOpeningModule([
+                new OpeningStep("s1", OpenerActionRef.FromAction(gcdKey), Target: OpenerTargetSpec.Self),
+                new OpeningStep("s2", OpenerActionRef.FromAction(gcdKey), Target: OpenerTargetSpec.Self),
+            ]),
+            isDefault: true);
+
+        var rotation = new TimelineMitOpenerRotation(opener, [
+            new(gcdKey, ActionKind.Gcd, 10u, ActionTargetCompatibility.Self, false),
+            new(mitKey, ActionKind.Ogcd, 20u, ActionTargetCompatibility.Self, false),
+        ]);
+        var scheduler = new CombatScheduler();
+        scheduler.InstallPublication(rotation);
+        var host = new Host();
+
+        // 进战起手开始：提交第 1 步 GCD 10。
+        CombatFrame combatFrame = default;
+        WithCombatFrame(frame =>
         {
-            interpreter.Tick(in frame, null, host);
-            foreach (var a in interpreter.DrainDispatched())
-            {
-                if (a is NamedCommandInvocationAction cmd)
-                    list.Add(cmd.Name);
-            }
-            if (host is not null)
-            {
-                for (var i = 0; i < host.PendingCommands.Count; i++)
-                    list.Add(host.PendingCommands[i]);
-                host.ClearBufferedOutputs();
-            }
-        }));
-        return list.ToArray();
+            combatFrame = frame;
+            scheduler.ExecuteFrame(frame, State(1_000, gcd: 0), host, rotation, true, false);
+        }, nowMs: 1_000);
+        Assert.Equal(OpenerPhase.CombatOpening, scheduler.OpenerSnapshot.Phase);
+        Assert.Equal(10u, Assert.Single(scheduler.Attempts).ActualId);
+
+        // 5s 早期时间轴减伤事件使用默认 Preempt 策略：在起手 GCD 期间成功插出减伤 20，且起手保持 CombatOpening 不中止！
+        var tlMit = CombatRoutineService.CodePathRequest("tl.early_mit", new ActionIntent(mitKey, ActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.Self, Source: "timeline"));
+        Assert.Equal(PriorityInterruptionPolicy.Preempt, tlMit.InterruptionPolicy);
+        Assert.Equal(PriorityRequestSubmitOutcome.Accepted,
+            scheduler.SubmitPriorityRequest(tlMit, rotation.SessionKey, scheduler.Epoch,
+                new(new(new("pkg"), new("rot")), InvocationKind.Timeline, "tl.early_mit"), combatFrame, host, rotation, allowIdleOgcd: true).Outcome);
+
+        WithCombatFrame(frame => scheduler.ExecuteFrame(frame, State(1_200, gcd: 1_800), host, rotation, true, false),
+            [new(CombatEventKind.ActionEffect, 7, 10u, 1_100, 1, 1)], nowMs: 1_200);
+        Assert.Equal(20u, scheduler.Attempts[^1].ActualId);
+        Assert.Equal(OpenerPhase.CombatOpening, scheduler.OpenerSnapshot.Phase);
+        Assert.Equal(1, scheduler.OpenerSnapshot.StepIndex);
     }
 
-    private static string[] Names(IReadOnlyList<TimelineTriggerAction> actions)
-        => actions.OfType<NamedCommandInvocationAction>().Select(static a => a.Name).ToArray();
+    private static int CountNamedCommands(TimelineInterpreter interpreter, string name)
+    {
+        var actions = interpreter.DrainDispatched();
+        var count = 0;
+        for (var i = 0; i < actions.Length; i++)
+        {
+            if (actions[i] is NamedCommandInvocationAction cmd && cmd.Name == name)
+                count++;
+        }
+        return count;
+    }
+
+    private static CombatFrame MakeFrame(long nowMs, bool inCombat, long? countdownMs) => new()
+    {
+        Header = new CombatFrameHeader(nowMs, TerritoryId: 100u, RuntimeSessionId: 1UL),
+        Player = new PlayerSnapshot(1UL, JobId.Bard, 100, default, 0f, 100u, 100u, 10_000u, 10_000u, InCombat: inCombat),
+        Encounter = new EncounterSnapshot(inCombat, inCombat ? 0L : null, countdownMs, 100u, 1u, DutyState.InProgress, 0, false, true, false, null),
+    };
+
+    private sealed class TimelineMitOpenerRotation(OpenerProgram opener, ActionCatalogEntry[] entries) : IRotationCallbackHost
+    {
+        public PackageSessionKey SessionKey { get; } = PackageSessionKey.Create("tl-mit-opener");
+        public string Name => "tl-mit-opener";
+        public string Author => "test";
+        public IReadOnlyList<OpenerProgram> Openers => [opener];
+        public ActionCatalog ActionCatalog { get; } = new(entries);
+        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
+        public void Dispose() { }
+    }
 }

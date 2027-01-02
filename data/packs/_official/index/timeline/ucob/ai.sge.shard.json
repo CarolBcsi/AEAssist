@@ -12,7 +12,7 @@
       "variant": "ai.sge",
       "root": "bundle",
       "path": "duties/ucob/timeline/jobs/ai.sge/ucob.job.json",
-      "sha256": "e41e18e34554ee595bd54ab82fb15c7f7ff3a0d060becce4618b915984dcad74",
+      "sha256": "941fd81e364cacdff5a73dc232d0d3b925e54842f0c6ebe818f3d4a49ff0b0c9",
       "sourceId": "_official",
       "territoryId": 733,
       "encounterId": "ucob",

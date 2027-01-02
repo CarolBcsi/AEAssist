@@ -18,7 +18,8 @@ namespace AEAssist4.Framework.MemApi;
 [Service(typeof(IMemApiManualActions))]
 internal sealed unsafe class MemApiManualActions(
     IGameInteropProvider interop, IFramework framework, IClientState clientState, IObjectTable objects,
-    IDataManager data, IMemApiAura auras, IMemApiDuty duty, IMemApiAction actions, IClock clock)
+    IDataManager data, IMemApiAura auras, IMemApiDuty duty, IMemApiAction actions, IClock clock,
+    IMemApiCountdown? countdown = null)
     : IMemApiManualActions, IDisposable
 {
     private const ulong NoTarget = 0xE000_0000;
@@ -27,8 +28,11 @@ internal sealed unsafe class MemApiManualActions(
     private Hook<RaptureHotbarModule.Delegates.ExecuteSlotById>? _executeSlotById;
     private Hook<ActionManager.Delegates.UseAction>? _useAction;
     private Func<ManualActionPress, bool>? _capture;
+    private bool _pullWindowOpen;
     private bool _installAttempted;
     private uint _slotActionId;
+
+    public void SetPullWindowOpen(bool open) => Volatile.Write(ref _pullWindowOpen, open);
 
     public void SetCapture(Func<ManualActionPress, bool>? capture)
     {
@@ -250,8 +254,11 @@ internal sealed unsafe class MemApiManualActions(
     private bool TryReadPress(ActionManager* manager, uint baseActionId, uint actionId, ulong targetId, out ManualActionPress press)
     {
         press = default;
+        var activeWindow = auras.IsInCombat()
+            || (countdown is not null && countdown.IsActive())
+            || Volatile.Read(ref _pullWindowOpen);
         if (manager == null || !clientState.IsLoggedIn || auras.IsBetweenAreas()
-            || auras.IsPlayerOccupied() || !auras.IsInCombat()
+            || auras.IsPlayerOccupied() || !activeWindow
             || duty.IsPvP() || objects.LocalPlayer is not { IsDead: false } player)
             return false;
 

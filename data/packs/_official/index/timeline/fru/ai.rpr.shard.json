@@ -12,7 +12,7 @@
       "variant": "ai.rpr",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.rpr/fru.job.json",
-      "sha256": "c171df119757d193c0448586aca34eb73e47affbd702707b5518efb1d393983a",
+      "sha256": "ba3d36a6c5402edbfa51cdd2b3fdfbc803b39a3fc6bbaa9930a0ac715a40022d",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

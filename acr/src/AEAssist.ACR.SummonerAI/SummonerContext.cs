@@ -196,7 +196,7 @@ internal readonly ref struct SummonerContext
     public bool SearingReady => !Frame.BurstDisabled && Level >= SearingLightLevel && Ready(Frame, SearingLight);
     public bool SearingPending =>
         Remaining(Frame, SearingLightStatus) == 0
-        && PendingEffectQuery.IsActionOnDebounce(Frame, SearingLight.Key, 1_500);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in SearingLight, 1_500);
     public bool AetherflowSpendPending => Policy.IsAetherflowSpendPending(Frame, Gauge.AetherflowStacks);
 
     /// <summary>构建用于 GCD 优先级评估的单帧上下文。</summary>
@@ -214,7 +214,7 @@ internal readonly ref struct SummonerContext
         var isPrecombat = frame.Encounter.InCombat != true && !frame.IsProactiveAttack;
         if (isPrecombat)
         {
-            var isCountdown = OpenerAndManualRecoveryPolicy.WaitingForPull(frame);
+            var isCountdown = OpenerStateQuery.WaitingForPull(frame);
             return new SummonerContext(
                 frame, context, policy, level, gauge, evalMode, aimedAt, circleHits5, circleHits8,
                 isPrecombat: true, isCountdown, hasTarget: false, default, null,

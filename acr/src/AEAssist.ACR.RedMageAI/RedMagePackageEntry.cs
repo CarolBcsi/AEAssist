@@ -39,7 +39,7 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Command("mit.party.addle", RedMageCommands.MitPartyAddle, RedMageCommands.SpecAddle)
             .Command("mit.party.magick_barrier", RedMageCommands.MitPartyMagickBarrier, RedMageCommands.SpecMagickBarrier)
             .Command("util.anti_kb", RedMageCommands.UtilAntiKb, RedMageCommands.SpecAntiKb)
-            .Plans([RedMageOpener.Build()])
+            .Openers(RedMageOpener.Build())
             .AoeTargeting(targeting.Select)
             .Mitigation(RedMageMitigation.Select)
             .OnEnter(_ =>

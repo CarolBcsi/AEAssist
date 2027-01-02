@@ -38,5 +38,6 @@
   "ai.whm.debug.ready": "Ready",
   "ai.whm.debug.cd_sec": "CD ({0:F1}s)",
   "ai.whm.debug.stacks_fmt": "{0}/3",
-  "ai.whm.debug.switch_trace": "Trace Capture"
+  "ai.whm.debug.switch_trace": "Trace Capture",
+  "ai.whm.opener.standard": "Standard (Glare Precast)"
 }

@@ -47,12 +47,11 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     // 和"规则根本没跑"——这两者在只有窗口读数时长得一模一样。
     private int _rulesEvaluated;
     private int _rulesDecided;
-    // plan 变更探测缓存：仅跟踪标量与 ProgressSequence（不含 TransitionSequence 中的常态 Waited/ExecuteSelected），避免读取 Snapshot 分配。
-    private PlanState _observedPlanState = PlanState.Idle;
-    private PlanAbortReason _observedPlanAbort = PlanAbortReason.None;
-    private PlanCancellationReason _observedPlanCancel = PlanCancellationReason.None;
-    private long _observedPlanActivation;
-    private long _observedPlanProgress;
+    // 起手状态变更探测缓存（零分配按标量差分）。
+    private OpenerPhase _observedOpenerPhase = OpenerPhase.Inactive;
+    private OpenerSourceKind _observedOpenerSource = OpenerSourceKind.None;
+    private string? _observedOpenerId;
+    private int _observedOpenerStepIndex = -1;
     // 当仅由宿主断条防抖窗驱动 HoldCasts（而非机制走位）时置位，防止把 CastSettleHold 误归类为机制移动。
     private bool _castSettleHoldOnly;
 
@@ -128,11 +127,11 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     public void NoteMitigation(ActionCatalogKey key, uint actualId, IncomingMitigation incoming, bool isPreparation, long atMs)
         => _verdicts.NoteMitigation(key, actualId, incoming, isPreparation, atMs);
 
-    // plan 卡住的两种形态（寄存器版；日志那两条各有 3 秒门控，写在门控之内会让读数最长陈旧 3 秒）。
-    public void NotePlanWait(string planKey, string stepKey, long atMs) => _verdicts.NotePlanWait(planKey, stepKey, atMs);
+    // 起手停住的两种形态（寄存器版）。
+    public void NoteOpenerWait(string openerId, string stepId, long atMs) => _verdicts.NoteOpenerWait(openerId, stepId, atMs);
 
-    public void NotePlanWindowBlock(string planKey, string stepKey, string actionKey, long atMs)
-        => _verdicts.NotePlanWindowBlock(planKey, stepKey, actionKey, atMs);
+    public void NoteOpenerWindowBlock(string openerId, string stepId, string actionKey, long atMs)
+        => _verdicts.NoteOpenerWindowBlock(openerId, stepId, actionKey, atMs);
 
     // 每帧起点复位本帧的规则计数。
     public void NoteFrameStart()
@@ -249,17 +248,8 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     private void RecordCandidate(int code, string key, int localId, string detail)
         => RecordEntry(new DiagnosticEntry(DiagnosticKind.Candidate, code, localId, 0, key, detail));
 
-    public void RecordPlanRequest(string planKey, PlanRequestResult result)
-        => RecordEntry(new DiagnosticEntry(DiagnosticKind.PlanRequest, (int)result, 0, 0, planKey, string.Empty));
-
-    public void RecordPlanThrottled(string planKey)
-        => RecordEntry(new DiagnosticEntry(DiagnosticKind.PlanThrottled, 0, 0, 0, planKey, string.Empty));
-
-    public void RecordPlanCountdownCancelled(string planKey)
-        => RecordEntry(new DiagnosticEntry(DiagnosticKind.PlanCountdownCancelled, 0, 0, 0, planKey, string.Empty));
-
-    public void RecordPlanCallbackError(string exceptionType)
-        => RecordEntry(new DiagnosticEntry(DiagnosticKind.PlanCallbackError, 0, 0, 0, exceptionType, string.Empty));
+    public void RecordOpenerCallbackError(string exceptionType)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.OpenerCallbackError, 0, 0, 0, exceptionType, string.Empty));
 
     public void RecordSubmitted(long epoch, long sequence)
         => RecordEntry(new DiagnosticEntry(DiagnosticKind.Submitted, 0, epoch, sequence, string.Empty, string.Empty));
@@ -365,81 +355,63 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         }
     }
 
-    // plan 状态变化探测器：按标量与 ProgressSequence 差分（不读 Snapshot.History，避免每帧分配）。
-    public void EmitPlanTransition(ActivePlan? plan, long nowMs)
+    // 起手状态变化探测器：按标量差分（零每帧分配）。
+    public void EmitOpenerTransition(in OpenerRuntimeSnapshot opener, string stepId, long nowMs)
     {
-        var state = plan?.State ?? PlanState.Idle;
-        var abort = plan?.AbortReason ?? PlanAbortReason.None;
-        var cancel = plan?.CancellationReason ?? PlanCancellationReason.None;
-        var activation = plan?.ActivationId.Value ?? 0;
-        var progress = plan?.ProgressSequence ?? 0;
-        if (state == _observedPlanState && abort == _observedPlanAbort
-            && cancel == _observedPlanCancel && activation == _observedPlanActivation
-            && progress == _observedPlanProgress)
+        if (opener.Phase == _observedOpenerPhase
+            && opener.Source == _observedOpenerSource
+            && opener.StepIndex == _observedOpenerStepIndex
+            && string.Equals(opener.ActiveOpenerId, _observedOpenerId, StringComparison.Ordinal))
             return;
 
-        _observedPlanState = state;
-        _observedPlanAbort = abort;
-        _observedPlanCancel = cancel;
-        _observedPlanActivation = activation;
-        _observedPlanProgress = progress;
-        // 寄存器写在"确实变了"之后：没变就不算一次裁决，写它等于把它退化成每帧一条。
-        _verdicts.NotePlanTransition(plan, nowMs);
-        // 回到"没有 plan"本身不算事件——结束的那一条（Completed / Aborted / …）上一帧已经报过了。
-        if (plan is null)
+        _observedOpenerPhase = opener.Phase;
+        _observedOpenerSource = opener.Source;
+        _observedOpenerId = opener.ActiveOpenerId;
+        _observedOpenerStepIndex = opener.StepIndex;
+
+        _verdicts.NoteOpenerTransition(in opener, nowMs);
+        if (opener.Phase == OpenerPhase.Inactive)
             return;
 
-        // 保留非空 LastProgressKind 直接调用 ToString()（LastProgressKind 非可空，且变化检查后已收窄 plan 非空）。
-        var last = plan.LastProgressKind;
-        var message = $"ACR plan: key={plan.PlanKey} activation={activation} state={state} abort={abort} cancel={cancel} step={plan.StepKey}#{plan.StepIndex} retry={plan.RetryCount} progress={progress} last={last}";
+        var openerKey = opener.ActiveOpenerId ?? string.Empty;
+        var message = $"ACR opener: id={openerKey} source={opener.Source} phase={opener.Phase} track={opener.ActiveTrackId ?? "-"} step={stepId}#{opener.StepIndex}/{opener.StepCount}";
         CoreLogger.Info(message);
         Record(message);
         if (CombatLog.IsActive)
         {
             CombatLog.Info(
                 CombatLogCategory.Plan,
-                "plan.transition",
+                "opener.transition",
                 nameof(SchedulerDiagnostics),
                 null,
-                CombatLog.Field("planKey", plan.PlanKey),
-                CombatLog.Field("activation", activation),
-                CombatLog.Field("state", state.ToString()),
-                CombatLog.Field("abort", abort.ToString()),
-                CombatLog.Field("cancel", cancel.ToString()),
-                CombatLog.Field("stepKey", plan.StepKey),
-                CombatLog.Field("stepIndex", plan.StepIndex),
-                CombatLog.Field("retryCount", plan.RetryCount),
-                CombatLog.Field("progress", progress),
-                CombatLog.Field("last", last.ToString()));
+                CombatLog.Field("openerId", openerKey),
+                CombatLog.Field("source", opener.Source.ToString()),
+                CombatLog.Field("phase", opener.Phase.ToString()),
+                CombatLog.Field("trackId", opener.ActiveTrackId ?? string.Empty),
+                CombatLog.Field("stepId", stepId),
+                CombatLog.Field("stepIndex", opener.StepIndex),
+                CombatLog.Field("stepCount", opener.StepCount));
         }
     }
 
-    // "为什么没出技能"的主线索：只在"本来能动、但没人给出意图"时报，且按固定节奏。
-    // 战斗外、等 GCD 这类正常静止不该刷屏，但也不能完全静默——卡住时它就是唯一的线索。
-    //
-    // `stopFrame` 区分两种"没有意图"：规则自己叫停本帧（`StopForFrame` / plan 请求被接受）是**决策**，
-    // 不是没人决策。这两者要分得开——一个 ACR 的停止条件永远不清零时，作者的 bug 只在这里看得见，
-    // 所以不排除它，而是如实标出来。
-    public void EmitNoDecision(in CombatFrame frame, in ExecutionHostState state, bool stopFrame, in ExecutionWindow window, ActivePlan? plan, PackageSessionKey session)
+    public void EmitNoDecision(in CombatFrame frame, in ExecutionHostState state, bool stopFrame, in ExecutionWindow window, in OpenerRuntimeSnapshot opener, PackageSessionKey session)
     {
         if (frame.Encounter.InCombat == false && !FrameQuery.IsCurrentTargetInCombat(frame))
             return;
-        // 窗口本来就关着说明时机未到（在等 GCD、动画锁没清零、本周期已经出过动作），那是正常节奏。
         if (!window.CanSubmitGcd && !window.CanSubmitOgcd)
             return;
-        // 区间起算点必须在门控**之前**落，否则它会被钉在"第一次真的打日志"的时刻，
-        // 而那句话报的是"已经僵了多久"——门控的 3 秒窗口会让它每次少数 3 秒。
         _noDecisionSinceMs ??= state.NowMs;
-        // 寄存器同样在门控之前：那道 3 秒定时器是为日志的节奏设的，不是为"现在还在不在僵"设的。
         _verdicts.NoteNoDecision(state.NowMs - _noDecisionSinceMs.Value, stopFrame, _rulesDecided, _rulesEvaluated, state.NowMs);
         if (!_noDecisionGate.ShouldLog(state.NowMs, 3_000))
             return;
 
-        var planText = plan is null ? "Idle" : $"{plan.PlanKey}/{plan.State}/{plan.StepKey}";
+        var openerText = opener.Phase == OpenerPhase.Inactive
+            ? "Inactive"
+            : $"{opener.ActiveOpenerId ?? "-"}/{opener.Phase}#{opener.StepIndex}";
         CoreLogger.Info($"ACR no-decision: forMs={state.NowMs - _noDecisionSinceMs} stopped={stopFrame} inCombat={frame.Encounter.InCombat} countdown={frame.Encounter.CountdownRemainingMs} "
             + $"gcd={state.GcdRemainingMs:F0}/{state.GcdDurationMs:F0} lock={state.AnimationLockMs:F0} casting={state.IsCasting} cycle={state.GcdCycle} "
             + $"weave={window.RemainingWeaveCapacity}/{window.AllowedWeaves} used={window.ConfirmedWeaveCount}+{window.SubmittedWeaveReservations} secondHalf={window.SecondHalfOpen} closed={window.ClosedForCycle} "
-            + $"plan={planText} rules={_rulesDecided}/{_rulesEvaluated} session={session}");
+            + $"opener={openerText} rules={_rulesDecided}/{_rulesEvaluated} session={session}");
 
         if (CombatLog.IsActive)
         {
@@ -460,7 +432,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
                 CombatLog.Field("weaveRemain", window.RemainingWeaveCapacity),
                 CombatLog.Field("allowedWeaves", window.AllowedWeaves),
                 CombatLog.Field("closed", window.ClosedForCycle),
-                CombatLog.Field("plan", planText),
+                CombatLog.Field("opener", openerText),
                 CombatLog.Field("rulesDecided", _rulesDecided),
                 CombatLog.Field("rulesEvaluated", _rulesEvaluated));
         }
@@ -590,10 +562,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         RawText,
         Resolver,
         ResolverError,
-        PlanRequest,
-        PlanThrottled,
-        PlanCountdownCancelled,
-        PlanCallbackError,
+        OpenerCallbackError,
         Submitted,
         AttemptState,
         LifecycleError,
@@ -631,10 +600,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
             DiagnosticKind.RawText => Key1,
             DiagnosticKind.Resolver => $"Resolver:{Key1}:{(ResolverOutcome)Code}",
             DiagnosticKind.ResolverError => $"ResolverError:{Key1}:{Key2}",
-            DiagnosticKind.PlanRequest => $"Plan:{Key1}:{(PlanRequestResult)Code}",
-            DiagnosticKind.PlanThrottled => $"PlanThrottled:{Key1}",
-            DiagnosticKind.PlanCountdownCancelled => $"PlanCountdownCancelled:{Key1}",
-            DiagnosticKind.PlanCallbackError => $"PlanCallbackError:{Key1}",
+            DiagnosticKind.OpenerCallbackError => $"OpenerCallbackError:{Key1}",
             DiagnosticKind.Submitted => $"Submitted:{Value1}:{Value2}",
             DiagnosticKind.AttemptState => $"{(ActionAttemptState)Code}:{Value1}",
             DiagnosticKind.LifecycleError => $"LifecycleError:Update:{Key1}",

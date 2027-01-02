@@ -352,7 +352,8 @@ internal static class WarriorMicroRollout
 
     internal static byte ReadComboStep(ICombatFrame frame)
     {
-        if (frame.Player.Combo is not { RemainingMs: > 0, LastActionId: var lastId })
+        var lastId = WarriorPolicy.ActiveCombo(frame);
+        if (lastId == 0)
             return 0;
 
         if (lastId == HeavySwing.CanonicalId)

@@ -36,7 +36,6 @@ internal static class ViperGcdRules
 
     internal static readonly PriorityPhase<ViperContext>[] Phases =
     [
-        PriorityPhase<ViperContext>.Rule("vpr.gcd.countdown-pull", CountdownPullRule, CanEvaluateCountdownPull),
         PriorityPhase<ViperContext>.Rule("vpr.gcd.reawakened", Reawakened, CanEvaluateReawakened),
         PriorityPhase<ViperContext>.Rule("vpr.gcd.dread-combo", DreadCombo, CanEvaluateDreadCombo),
         PriorityPhase<ViperContext>.Rule("vpr.gcd.ranged-fallback", RangedFallback, CanEvaluateRangedFallback),
@@ -59,22 +58,8 @@ internal static class ViperGcdRules
         && !ctx.DumpBeforeFightEnd;
 
     /// <summary>按分层优先级阶段求值蝰蛇剑士 GCD 决策，并输出命中的稳定规则标识。</summary>
-    public static ResolverResult Evaluate(in ViperContext ctx, out string? matchedRuleId)
-    {
-        var result = PriorityChain.EvaluatePhases<ViperContext>(Phases, in ctx, out matchedRuleId);
-        if (ctx.EvalMode == GcdEvalMode.Execute
-            && ctx.BypassedOutOfCombatForPull
-            && result.Outcome == ResolverOutcome.Execute
-            && !result.Intent.PrePull)
-        {
-            return ResolverResult.Execute(result.Intent with { PrePull = true });
-        }
-
-        return result;
-    }
-
-    private static bool CanEvaluateCountdownPull(in ViperContext ctx) =>
-        ctx.EvalMode == GcdEvalMode.Execute && ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0;
+    public static ResolverResult Evaluate(in ViperContext ctx, out string? matchedRuleId) =>
+        PriorityChain.EvaluatePhases<ViperContext>(Phases, in ctx, out matchedRuleId);
 
     private static bool CanEvaluateCombatGcd(in ViperContext ctx) =>
         ctx.HasGauge && ctx.HasCombatTargetOrAoe && !ctx.IsPrePullBlocked;
@@ -99,23 +84,6 @@ internal static class ViperGcdRules
         && ctx.MeleeReach
         && ctx.Level >= ReawakenLevel
         && (!ctx.DowntimeSoon || (ctx.ReadyToReawakenMs is > 0 and <= 12_000 && ctx.DowntimeInMs >= 1_900));
-
-    // 0. 倒计时飞蛇之牙开怪（提前 500ms 且仅针对 Boss/训练假人）。
-    private static ResolverResult CountdownPullRule(in ViperContext ctx)
-    {
-        var countdown = ctx.Frame.ExecutionWindow.PrePullOpenMs;
-        if (countdown is not > 0 || countdown > CountdownLeadMs || ctx.Level < WrithingSnapLevel || !ctx.HasTarget)
-            return ResolverResult.NoDecision;
-
-        if (!ctx.WithinMelee
-            && (ctx.Target.IsBoss == true || ctx.Target.IsDummy == true)
-            && ReadyOnTarget(ctx.Frame, WrithingSnap, in ctx.Target, ctx.WithinRanged, ctx.Native))
-        {
-            return IntentBuild.Gcd(WrithingSnap.Key, ctx.Hostile, prePull: true);
-        }
-
-        return ResolverResult.NoDecision;
-    }
 
     // 1. 祖灵降临期间：只推进灵牙一式~四式与祖灵大蛇牙，并让每发传承能力技先落地；
     //    不可达时只在分支内降级远程技能或等待，严禁穿透到强碎灵蝰/蛇灵咬破坏祖灵连段。
@@ -249,7 +217,7 @@ internal static class ViperGcdRules
         if (!viceAvailable || ctx.IsSerpentsIrePending)
             return ResolverResult.NoDecision;
 
-        var comboLast = ctx.Frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var comboLast = CurrentCombo(ctx.Frame);
         var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
             || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
         var mini = ctx.BuildMiniState();
@@ -275,7 +243,7 @@ internal static class ViperGcdRules
         var coilAtCap = ctx.Gauge.RattlingCoilStacks >= ctx.CoilCap;
         var viceAvailable = (ctx.Aoe && ctx.Level >= VicepitLevel && Ready(ctx.Frame, Vicepit, forecast: ctx.Forecast))
             || (!ctx.Aoe && ctx.Level >= VicewinderLevel && ReadyOnTarget(ctx.Frame, Vicewinder, in ctx.Target, ctx.WithinMelee, ctx.Native, ctx.Forecast));
-        var comboLast = ctx.Frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var comboLast = CurrentCombo(ctx.Frame);
         var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
             || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
         var ireReadyWithoutOvercap = ctx.Level >= SerpentsIreLevel
@@ -299,7 +267,7 @@ internal static class ViperGcdRules
         if (!viceAvailable || ctx.IsSerpentsIrePending)
             return ResolverResult.NoDecision;
 
-        var comboLast = ctx.Frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var comboLast = CurrentCombo(ctx.Frame);
         var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
             || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
         var mini = ctx.BuildMiniState();
@@ -330,7 +298,7 @@ internal static class ViperGcdRules
     // 8. 基础 1-2-3 动态连击（自动按锐牙与双 buff 剩余时长选择最优分支）。
     private static ResolverResult BaseCombo(in ViperContext ctx)
     {
-        var comboLast = ctx.Frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var comboLast = CurrentCombo(ctx.Frame);
         var refreshHorizonMs = ctx.BurstClock.ExpectedWithin(12_000) ? PreBurstBuffRefreshHorizonMs : BuffRefreshHorizonMs;
         var comboAction = PickBaseCombo(ctx.Frame, ctx.Level, ctx.Aoe, in ctx.Target, ctx.WithinMelee,
             comboLast, ctx.HuntersInstinctMs, ctx.SwiftscaledMs, refreshHorizonMs, ctx.Native, ctx.Forecast);

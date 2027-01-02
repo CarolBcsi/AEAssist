@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using AEAssist4.Scripting;
 using AEAssist4.Timeline.Validator.Validation;
 
@@ -193,6 +194,43 @@ public sealed record JobPlanUncoveredEventProjection(
     [property: JsonPropertyName("nameI18n"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? NameI18n = null,
     [property: JsonPropertyName("actionId")] uint ActionId = 0);
 
+/// <summary>起手倒计时单步投影（用于 Studio 负轴渲染）。</summary>
+public sealed record JobPlanOpenerCountdownStepProjection(
+    [property: JsonPropertyName("stepId")] string StepId,
+    [property: JsonPropertyName("actionLabel")] string ActionLabel,
+    [property: JsonPropertyName("triggerKind")] string TriggerKind,
+    [property: JsonPropertyName("offsetMs")] long OffsetMs,
+    [property: JsonPropertyName("expireOffsetMs")] long? ExpireOffsetMs,
+    [property: JsonPropertyName("isPullInitiator")] bool IsPullInitiator);
+
+/// <summary>起手倒计时档位轨道投影。</summary>
+public sealed record JobPlanOpenerCountdownTierProjection(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("minStartCountdownMs")] long MinStartCountdownMs,
+    [property: JsonPropertyName("maxStartCountdownMs")] long? MaxStartCountdownMs,
+    [property: JsonPropertyName("steps")] IReadOnlyList<JobPlanOpenerCountdownStepProjection> Steps);
+
+/// <summary>起手进战前 N 步单步投影（用于 Studio 正轴渲染）。</summary>
+public sealed record JobPlanOpenerCombatStepProjection(
+    [property: JsonPropertyName("index")] int Index,
+    [property: JsonPropertyName("stepId")] string StepId,
+    [property: JsonPropertyName("actionLabel")] string ActionLabel,
+    [property: JsonPropertyName("lane")] string Lane,
+    [property: JsonPropertyName("estimatedOffsetMs")] long EstimatedOffsetMs,
+    [property: JsonPropertyName("weave")] string Weave,
+    [property: JsonPropertyName("gcdAnchor")] int? GcdAnchor);
+
+/// <summary>声明式/脚本起手投影（与 Studio Gantt 共享的 <c>projection.opener</c> 契约）。</summary>
+public sealed record JobPlanOpenerProjection(
+    [property: JsonPropertyName("mode")] string Mode,
+    [property: JsonPropertyName("presetId")] string? PresetId,
+    [property: JsonPropertyName("optionKey")] string? OptionKey,
+    [property: JsonPropertyName("maxCountdownMs")] long MaxCountdownMs,
+    [property: JsonPropertyName("estimatedCombatOpeningMs")] long EstimatedCombatOpeningMs,
+    [property: JsonPropertyName("countdownTiers")] IReadOnlyList<JobPlanOpenerCountdownTierProjection> CountdownTiers,
+    [property: JsonPropertyName("combatOpeningSteps")] IReadOnlyList<JobPlanOpenerCombatStepProjection> CombatOpeningSteps,
+    [property: JsonPropertyName("sourceSpan")] JobPlanSourceSpan? SourceSpan);
+
 /// <summary>
 /// 从已编译职业脚本计划（<see cref="TimelineCompiledJobPlan"/>）投影出的可序列化只读计划模型，
 /// 供 <c>parse-job</c> CLI、Timeline Studio 前端面板与 <see cref="TimelineInspector"/> 消费。
@@ -238,6 +276,10 @@ public sealed record JobPlanProjection
     [JsonPropertyName("positionalGuidance")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TimelinePositionalPlanSummary? PositionalGuidance { get; init; }
+
+    [JsonPropertyName("opener")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JobPlanOpenerProjection? Opener { get; init; }
 }
 
 /// <summary><c>parse-job</c> 诊断条目投影。</summary>
@@ -258,19 +300,22 @@ public sealed record ParseJobOutputDocument(
 /// <summary>将 <see cref="TimelineCompiledJobPlan"/> 投影为 <see cref="JobPlanProjection"/>。</summary>
 public static class JobPlanProjector
 {
-    /// <summary>构建完整的 <see cref="JobPlanProjection"/>。</summary>
+    /// <summary>构建完整的 <see cref="JobPlanProjection"/>（支持仅含 JSON <c>"opener"</c> 而无脚本的纯声明时间轴）。</summary>
     public static JobPlanProjection Project(
         TimelineSchedule? schedule,
-        TimelineCompiledJobPlan plan,
+        TimelineCompiledJobPlan? plan,
         AcrCapabilityManifest? manifest,
         JobProfileDocument? profile,
         CompiledTimelineScript? compiled = null,
         string? encounterId = null,
         string? encounterHash = null,
         string? acrId = null,
-        TimelinePositionalScriptPlan? positionalPlan = null)
+        TimelinePositionalScriptPlan? positionalPlan = null,
+        TimelineOpenerOverrideSpec? openerOverride = null)
     {
-        ArgumentNullException.ThrowIfNull(plan);
+        var effectiveOpener = plan?.OpenerOverride ?? openerOverride;
+        if (plan is null && effectiveOpener is null)
+            throw new ArgumentNullException(nameof(plan));
 
         var resolvedHash = !string.IsNullOrWhiteSpace(encounterHash)
             ? encounterHash!
@@ -287,50 +332,60 @@ public static class JobPlanProjector
             : null;
 
         var eventById = BuildEncounterEventLookup(schedule);
-        var scripts = ProjectScripts(plan, compiled);
+        var scripts = plan is not null ? ProjectScripts(plan, compiled) : [];
 
-        var flags = plan.Flags
-            .Select(static f => new JobPlanFlagProjection(
-                f.Name,
-                f.DefaultValue,
-                ToSpan(f.SourceSpan)))
-            .ToArray();
+        var flags = plan is not null
+            ? plan.Flags
+                .Select(static f => new JobPlanFlagProjection(
+                    f.Name,
+                    f.DefaultValue,
+                    ToSpan(f.SourceSpan)))
+                .ToArray()
+            : [];
 
-        var ints = plan.Ints
-            .Select(static i => new JobPlanIntProjection(
-                i.Name,
-                i.DefaultValue,
-                ToSpan(i.SourceSpan)))
-            .ToArray();
+        var ints = plan is not null
+            ? plan.Ints
+                .Select(static i => new JobPlanIntProjection(
+                    i.Name,
+                    i.DefaultValue,
+                    ToSpan(i.SourceSpan)))
+                .ToArray()
+            : [];
 
-        var options = plan.Options
-            .Select(static o => new JobPlanOptionProjection(
-                o.Key,
-                o.Label,
-                o.DefaultValue,
-                o.AllowedValues,
-                ToSpan(o.SourceSpan),
-                o.Description))
-            .ToArray();
+        var options = plan is not null
+            ? plan.Options
+                .Select(static o => new JobPlanOptionProjection(
+                    o.Key,
+                    o.Label,
+                    o.DefaultValue,
+                    o.AllowedValues,
+                    ToSpan(o.SourceSpan),
+                    o.Description))
+                .ToArray()
+            : [];
 
-        var burstWindows = new List<JobPlanBurstWindowProjection>(plan.PhaseBurstWindows.Count);
-        foreach (var bw in plan.PhaseBurstWindows)
+        var burstWindows = new List<JobPlanBurstWindowProjection>(plan?.PhaseBurstWindows.Count ?? 0);
+        if (plan is not null)
         {
-            var baseStart = ResolvePhaseStart(phaseStarts, bw.PhaseId);
-            burstWindows.Add(new JobPlanBurstWindowProjection(
-                bw.PhaseId,
-                bw.StartMs,
-                bw.EndMs,
-                baseStart + bw.StartMs,
-                baseStart + bw.EndMs,
-                bw.Mode == TimelineBurstMode.Forbidden ? "forbidden" : "allowed",
-                ToSpan(bw.SourceSpan)));
+            foreach (var bw in plan.PhaseBurstWindows)
+            {
+                var baseStart = ResolvePhaseStart(phaseStarts, bw.PhaseId);
+                burstWindows.Add(new JobPlanBurstWindowProjection(
+                    bw.PhaseId,
+                    bw.StartMs,
+                    bw.EndMs,
+                    baseStart + bw.StartMs,
+                    baseStart + bw.EndMs,
+                    bw.Mode == TimelineBurstMode.Forbidden ? "forbidden" : "allowed",
+                    ToSpan(bw.SourceSpan)));
+            }
         }
 
         var mechanicWatches = new List<JobPlanMechanicWatchProjection>();
         var reactiveWatches = new List<JobPlanReactiveWatchProjection>();
         var coveredEventIds = new HashSet<string>(StringComparer.Ordinal);
 
+        if (plan is not null)
         foreach (var watch in plan.Watches)
         {
             var isConditional = watch.ActionKind is TimelineWatchActionKind.Run or TimelineWatchActionKind.Poll;
@@ -440,6 +495,7 @@ public static class JobPlanProjector
 
         var uncoveredEvents = CollectUncoveredEvents(schedule, coveredEventIds);
         var positionalGuidance = TimelinePositionalScriptAnalyzer.BuildSummary(schedule, positionalPlan);
+        var openerProjection = ProjectOpener(effectiveOpener, plan?.OpenerSourceSpans, manifest);
 
         return new JobPlanProjection
         {
@@ -456,7 +512,302 @@ public static class JobPlanProjector
             ReactiveWatches = reactiveWatches,
             UncoveredEvents = uncoveredEvents,
             PositionalGuidance = positionalGuidance,
+            Opener = openerProjection,
         };
+    }
+
+    internal static JobPlanOpenerProjection? ProjectOpener(
+        TimelineOpenerOverrideSpec? spec,
+        IReadOnlyList<TimelineSourceSpan>? openerSourceSpans,
+        AcrCapabilityManifest? manifest)
+    {
+        if (spec is null)
+            return null;
+
+        var modeText = spec.Mode switch
+        {
+            TimelineOpenerOverrideMode.ReplaceAll => "custom",
+            TimelineOpenerOverrideMode.OverrideParts => "override_parts",
+            TimelineOpenerOverrideMode.SelectPreset => "preset",
+            TimelineOpenerOverrideMode.Inherit => "inherit",
+            TimelineOpenerOverrideMode.None => "none",
+            _ => "inherit",
+        };
+
+        var actionMetaByKey = manifest is { ActionMetadata.Count: > 0 }
+            ? manifest.ActionMetadata.ToDictionary(static m => m.Key, StringComparer.Ordinal)
+            : null;
+
+        var tiers = new List<JobPlanOpenerCountdownTierProjection>();
+        long maxCountdownMs = 0;
+
+        if (spec.Countdown is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } countdown })
+        {
+            foreach (var track in countdown.Tracks)
+            {
+                if (track.MinStartCountdownMs > maxCountdownMs)
+                    maxCountdownMs = track.MinStartCountdownMs;
+                if (track.MaxStartCountdownMs is { } maxStart && maxStart > maxCountdownMs)
+                    maxCountdownMs = maxStart;
+
+                var projectedSteps = new List<JobPlanOpenerCountdownStepProjection>(track.Steps.Count);
+                long prevOffsetMs = -Math.Max(track.MinStartCountdownMs, 15_000L);
+
+                for (var i = 0; i < track.Steps.Count; i++)
+                {
+                    var step = track.Steps[i];
+                    var offsetMs = EstimateCountdownStepOffsetMs(step, prevOffsetMs, actionMetaByKey);
+                    if (offsetMs > 0)
+                        offsetMs = 0;
+                    prevOffsetMs = offsetMs;
+                    if (-offsetMs > maxCountdownMs)
+                        maxCountdownMs = -offsetMs;
+
+                    long? expireOffsetMs = step.ExpireBelowRemainingMs > 0
+                        ? Math.Max(offsetMs, -step.ExpireBelowRemainingMs)
+                        : null;
+
+                    projectedSteps.Add(new JobPlanOpenerCountdownStepProjection(
+                        step.StepId,
+                        FormatOpenerActionLabel(step.Action),
+                        FormatCountdownTriggerKind(step.TriggerKind),
+                        offsetMs,
+                        expireOffsetMs,
+                        step.IsPullInitiator));
+                }
+
+                tiers.Add(new JobPlanOpenerCountdownTierProjection(
+                    track.TrackId,
+                    track.MinStartCountdownMs,
+                    track.MaxStartCountdownMs,
+                    projectedSteps));
+            }
+        }
+        else if (spec.Mode == TimelineOpenerOverrideMode.SelectPreset
+                 || spec.Countdown is { Mode: TimelineOpenerPartMode.Preset })
+        {
+            var presetId = spec.Countdown?.PresetId ?? spec.PresetId;
+            if (!string.IsNullOrWhiteSpace(presetId) && manifest is { OpenerPresets.Count: > 0 })
+            {
+                var preset = manifest.OpenerPresets.FirstOrDefault(p => string.Equals(p.Id, presetId, StringComparison.Ordinal));
+                if (preset is not null)
+                {
+                    foreach (var trackId in preset.CountdownTracks)
+                    {
+                        var inferredMs = InferTrackCountdownMs(trackId);
+                        if (inferredMs > maxCountdownMs)
+                            maxCountdownMs = inferredMs;
+                    }
+                }
+            }
+        }
+
+        var openingSteps = new List<JobPlanOpenerCombatStepProjection>();
+        long estimatedCombatOpeningMs = 0;
+
+        if (spec.CombatOpening is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } opening })
+        {
+            const long NominalGcdMs = 2_500;
+            const long NominalWeaveMs = 700;
+            long cursorMs = 0;
+            int gcdIndex = 0;
+            int ogcdsSinceLastGcd = 0;
+
+            for (var i = 0; i < opening.Steps.Count; i++)
+            {
+                var step = opening.Steps[i];
+                var lane = ResolveOpeningStepLane(step, actionMetaByKey);
+                long stepOffsetMs;
+
+                if (step.GcdAnchor is { } anchor && anchor >= 0)
+                {
+                    var anchorStartMs = anchor * NominalGcdMs;
+                    if (lane == "gcd")
+                    {
+                        stepOffsetMs = anchorStartMs;
+                        gcdIndex = anchor + 1;
+                        ogcdsSinceLastGcd = 0;
+                        cursorMs = Math.Max(cursorMs, stepOffsetMs);
+                    }
+                    else
+                    {
+                        ogcdsSinceLastGcd++;
+                        var weaveDelay = step.Weave == WeaveTiming.SecondHalf
+                            ? 1_400L
+                            : ogcdsSinceLastGcd * NominalWeaveMs;
+                        stepOffsetMs = anchorStartMs + weaveDelay;
+                        cursorMs = Math.Max(cursorMs, stepOffsetMs);
+                    }
+                }
+                else if (lane == "gcd")
+                {
+                    stepOffsetMs = gcdIndex * NominalGcdMs;
+                    gcdIndex++;
+                    ogcdsSinceLastGcd = 0;
+                    cursorMs = Math.Max(cursorMs, stepOffsetMs);
+                }
+                else
+                {
+                    var baseGcdStart = Math.Max(0, gcdIndex - 1) * NominalGcdMs;
+                    ogcdsSinceLastGcd++;
+                    var weaveDelay = step.Weave == WeaveTiming.SecondHalf
+                        ? 1_400L
+                        : ogcdsSinceLastGcd * NominalWeaveMs;
+                    stepOffsetMs = baseGcdStart + weaveDelay;
+                    cursorMs = Math.Max(cursorMs, stepOffsetMs);
+                }
+
+                if (stepOffsetMs < 0)
+                    stepOffsetMs = 0;
+
+                openingSteps.Add(new JobPlanOpenerCombatStepProjection(
+                    i,
+                    step.StepId,
+                    FormatOpenerActionLabel(step.Action),
+                    lane,
+                    stepOffsetMs,
+                    FormatWeaveTiming(step.Weave),
+                    step.GcdAnchor));
+
+                var stepEndMs = lane == "gcd" ? stepOffsetMs + NominalGcdMs : stepOffsetMs + NominalWeaveMs;
+                if (stepEndMs > estimatedCombatOpeningMs)
+                    estimatedCombatOpeningMs = stepEndMs;
+            }
+        }
+
+        var sourceSpan = openerSourceSpans is { Count: > 0 } ? ToSpan(openerSourceSpans[0]) : null;
+        var resolvedPresetId = spec.PresetId ?? spec.Countdown?.PresetId ?? spec.CombatOpening?.PresetId;
+
+        return new JobPlanOpenerProjection(
+            modeText,
+            resolvedPresetId,
+            spec.OptionKey,
+            maxCountdownMs,
+            estimatedCombatOpeningMs,
+            tiers,
+            openingSteps,
+            sourceSpan);
+    }
+
+    internal static long EstimateCountdownStepOffsetMs(
+        CountdownStep step,
+        long prevOffsetMs,
+        Dictionary<string, ActionCatalogManifestEntry>? actionMetaByKey)
+    {
+        return step.TriggerKind switch
+        {
+            CountdownTriggerKind.FixedWindow => -Math.Max(0L, step.TriggerAtRemainingMs),
+            CountdownTriggerKind.AtPull => -Math.Max(0L, step.TriggerAtRemainingMs),
+            CountdownTriggerKind.AfterPreviousStep => Math.Min(0L, prevOffsetMs + Math.Max(700L, step.TriggerAtRemainingMs)),
+            CountdownTriggerKind.DynamicPrecast => -(ResolveEstimatedCastMs(step.Action, actionMetaByKey) + Math.Max(0L, step.SafetyMarginMs) + Math.Max(0L, step.TriggerAtRemainingMs)),
+            _ => -Math.Max(0L, step.TriggerAtRemainingMs),
+        };
+    }
+
+    internal static long ResolveEstimatedCastMs(
+        OpenerActionRef action,
+        Dictionary<string, ActionCatalogManifestEntry>? actionMetaByKey)
+    {
+        uint actionId = 0;
+        if (action.Kind == OpenerActionRefKind.RawActionId)
+            actionId = action.RawActionId;
+        else if (action.Kind == OpenerActionRefKind.ActionCatalogKey
+                 && actionMetaByKey is not null
+                 && !string.IsNullOrWhiteSpace(action.ActionKey.Value)
+                 && actionMetaByKey.TryGetValue(action.ActionKey.Value, out var entry))
+            actionId = entry.CanonicalId;
+
+        if (actionId != 0 && TimelineL2Validator.TryLookupJobActionSpec(actionId, out var spec) && spec.CastMs > 0)
+            return spec.CastMs;
+
+        return 1_500L;
+    }
+
+    internal static string ResolveOpeningStepLane(
+        OpeningStep step,
+        Dictionary<string, ActionCatalogManifestEntry>? actionMetaByKey)
+    {
+        switch (step.Action.Kind)
+        {
+            case OpenerActionRefKind.Potion:
+                return "potion";
+            case OpenerActionRefKind.Command:
+                return string.Equals(step.Action.CommandName, FrameworkHostCommands.Potion, StringComparison.OrdinalIgnoreCase)
+                    ? "potion"
+                    : "ogcd";
+            case OpenerActionRefKind.ActionCatalogKey:
+                if (actionMetaByKey is not null
+                    && !string.IsNullOrWhiteSpace(step.Action.ActionKey.Value)
+                    && actionMetaByKey.TryGetValue(step.Action.ActionKey.Value, out var meta))
+                {
+                    return meta.Kind switch
+                    {
+                        ActionKind.Gcd => "gcd",
+                        ActionKind.Potion => "potion",
+                        ActionKind.Item => "item",
+                        _ => "ogcd",
+                    };
+                }
+                return step.Weave != WeaveTiming.Asap || step.DelayUntilGcdRemainingMs.HasValue ? "ogcd" : "gcd";
+            case OpenerActionRefKind.RawActionId:
+                if (TimelineL2Validator.TryLookupJobActionSpec(step.Action.RawActionId, out var spec))
+                {
+                    return spec.Kind switch
+                    {
+                        SimulatedActionKind.Gcd => "gcd",
+                        SimulatedActionKind.Potion => "potion",
+                        SimulatedActionKind.Item => "item",
+                        _ => "ogcd",
+                    };
+                }
+                return step.Weave != WeaveTiming.Asap || step.DelayUntilGcdRemainingMs.HasValue ? "ogcd" : "gcd";
+            default:
+                return "gcd";
+        }
+    }
+
+    private static string FormatOpenerActionLabel(OpenerActionRef action) =>
+        action.Kind switch
+        {
+            OpenerActionRefKind.ActionCatalogKey => action.ActionKey.Value,
+            OpenerActionRefKind.Command => action.CommandName ?? "command",
+            OpenerActionRefKind.Potion => "Potion",
+            OpenerActionRefKind.RawActionId => string.Create(CultureInfo.InvariantCulture, $"action:{action.RawActionId}"),
+            _ => "action",
+        };
+
+    private static string FormatCountdownTriggerKind(CountdownTriggerKind kind) =>
+        kind switch
+        {
+            CountdownTriggerKind.FixedWindow => "fixed_window",
+            CountdownTriggerKind.DynamicPrecast => "dynamic_precast",
+            CountdownTriggerKind.AfterPreviousStep => "after_previous_step",
+            CountdownTriggerKind.AtPull => "at_pull",
+            _ => "fixed_window",
+        };
+
+    private static string FormatWeaveTiming(WeaveTiming weave) =>
+        weave switch
+        {
+            WeaveTiming.SecondHalf => "second_half",
+            _ => "asap",
+        };
+
+    internal static long InferTrackCountdownMs(string trackId)
+    {
+        if (string.IsNullOrWhiteSpace(trackId))
+            return 0;
+        var digits = new System.Text.StringBuilder();
+        foreach (var ch in trackId)
+        {
+            if (char.IsAsciiDigit(ch))
+                digits.Append(ch);
+            else if (digits.Length > 0)
+                break;
+        }
+        return digits.Length > 0 && long.TryParse(digits.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var secs)
+            ? secs * 1_000L
+            : 0L;
     }
 
     private static IReadOnlyList<JobPlanScriptProjection> ProjectScripts(
@@ -764,6 +1115,54 @@ public static class JobPlanProjector
         public ITimelineWatchBuilder OnBossCast(string phaseId, uint actionId, TimelineCastStage stage = TimelineCastStage.Start, int occurrence = 0) => Dummy;
         public ITimelineWatchBuilder OnCombatEvent(string phaseId, CombatEventKind kind, uint actionId = 0, uint? actorDataId = null, int occurrence = 0) => Dummy;
         public ITimelineWatchBuilder OnPhaseFrame(string phaseId) => Dummy;
+        public ITimelineOpenerBuilder Opener() => DummyOpener;
+        public ITimelineJobPlan Opener(Action<ITimelineOpenerBuilder> configure)
+        {
+            configure?.Invoke(DummyOpener);
+            return this;
+        }
+
+        private static readonly DummyOpenerBuilder DummyOpener = new();
+
+        private sealed class DummyOpenerBuilder : ITimelineOpenerBuilder, ITimelineCountdownBuilder, ITimelineCountdownTrackBuilder, ITimelineCombatOpeningBuilder
+        {
+            public ITimelineOpenerBuilder ForOption(string optionKey, string optionValue) => this;
+            public ITimelineOpenerBuilder UsePreset(string presetId) => this;
+            public ITimelineOpenerBuilder Inherit() => this;
+            public ITimelineOpenerBuilder Disable() => this;
+            public ITimelineOpenerBuilder CountdownPreset(string presetId) => this;
+            public ITimelineOpenerBuilder CountdownInherit() => this;
+            public ITimelineOpenerBuilder CountdownDisable() => this;
+            public ITimelineOpenerBuilder Countdown(Action<ITimelineCountdownBuilder> configure) => this;
+            public ITimelineCountdownBuilder Countdown() => this;
+            public ITimelineOpenerBuilder CombatOpeningPreset(string presetId) => this;
+            public ITimelineOpenerBuilder CombatOpeningInherit() => this;
+            public ITimelineOpenerBuilder CombatOpeningDisable() => this;
+            public ITimelineOpenerBuilder CombatOpening(Action<ITimelineCombatOpeningBuilder> configure) => this;
+            public ITimelineCombatOpeningBuilder CombatOpening() => this;
+
+            public ITimelineCountdownTrackBuilder Track(string trackId, long minStartCountdownMs, long? maxStartCountdownMs = null) => this;
+            public ITimelineCountdownBuilder Track(string trackId, long minStartCountdownMs, long? maxStartCountdownMs, Action<ITimelineCountdownTrackBuilder> configure) => this;
+            public ITimelineOpenerBuilder Done() => this;
+
+            public ITimelineCountdownTrackBuilder Step(CountdownStep step) => this;
+            public ITimelineCountdownTrackBuilder Step(string stepId, OpenerActionRef action, CountdownTriggerKind triggerKind, long triggerAtRemainingMs = 0, long expireBelowRemainingMs = 0, long safetyMarginMs = 100, OpenerTargetSpec target = default, OpenerCondition condition = default, bool isPullInitiator = false, OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip, int maxRetries = 1, OpenerStepHook? hook = null) => this;
+            public ITimelineCountdownTrackBuilder ActionStep(string stepId, string actionKey, CountdownTriggerKind triggerKind, long triggerAtRemainingMs = 0, long expireBelowRemainingMs = 0, long safetyMarginMs = 100, OpenerTargetSpec target = default, OpenerCondition condition = default, bool isPullInitiator = false, OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip, int maxRetries = 1, OpenerStepHook? hook = null) => this;
+            public ITimelineCountdownTrackBuilder CommandStep(string stepId, string commandName, CountdownTriggerKind triggerKind, long triggerAtRemainingMs = 0, long expireBelowRemainingMs = 0, OpenerCondition condition = default, OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip, int maxRetries = 1) => this;
+            public ITimelineCountdownTrackBuilder PotionStep(string stepId, CountdownTriggerKind triggerKind, long triggerAtRemainingMs = 0, long expireBelowRemainingMs = 0, OpenerCondition condition = default, OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip, int maxRetries = 1) => this;
+            public ITimelineCountdownBuilder EndTrack() => this;
+
+            public ITimelineCombatOpeningBuilder FallbackMode(OpeningFallbackMode mode) => this;
+            public ITimelineCombatOpeningBuilder DefaultManualDeviation(ManualDeviationPolicy policy) => this;
+            public ITimelineCombatOpeningBuilder MaxDurationMs(long maxDurationMs) => this;
+            public ITimelineCombatOpeningBuilder EarlyPullEntryStepIndex(int stepIndex) => this;
+            public ITimelineCombatOpeningBuilder MaxMechanicsYieldMs(long maxYieldMs) => this;
+            public ITimelineCombatOpeningBuilder MaxPauseInsertedGcds(int maxInsertedGcds) => this;
+            public ITimelineCombatOpeningBuilder Step(OpeningStep step) => this;
+            public ITimelineCombatOpeningBuilder ActionStep(string stepId, string actionKey, WeaveTiming weave = WeaveTiming.Asap, OpenerTargetSpec target = default, int? gcdAnchor = null, bool holdGcdCycle = false, OpenerCondition condition = default, MechanicsYieldPolicy? mechanicsYield = null, ManualDeviationPolicy? manualDeviation = null, OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Retry, int maxRetries = 2, long stepTimeoutMs = 2_500, OpenerStepHook? hook = null) => this;
+            public ITimelineCombatOpeningBuilder CommandStep(string stepId, string commandName, WeaveTiming weave = WeaveTiming.Asap, int? gcdAnchor = null, OpenerCondition condition = default, MechanicsYieldPolicy? mechanicsYield = null, OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Retry, int maxRetries = 2, long stepTimeoutMs = 2_500) => this;
+            public ITimelineCombatOpeningBuilder PotionStep(string stepId, WeaveTiming weave = WeaveTiming.Asap, int? gcdAnchor = null, OpenerCondition condition = default, OpenerStepFailurePolicy failurePolicy = OpenerStepFailurePolicy.Skip, int maxRetries = 1, long stepTimeoutMs = 2_500) => this;
+        }
 
         private sealed class DummyBuilder : ITimelineWatchBuilder, ITimelineCommandConfirmBuilder
         {

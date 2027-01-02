@@ -12,15 +12,15 @@
 
 ## 倒计时起手与开窗
 
-- 倒计时（`PrePullOpenMs > 0`）由 `PrePullGuard` 拦截战歌、爆发与伤害能力技；GCD 仅在最后 800ms 提交 `PrePull` 首发射击（优先 `狂风蚀箭`，禁 DoT 或黑名单退回 `爆发射击`）；oGCD 在开启 `auto_potion` 且非禁爆发、首领/高难目标在场时于最后 1500ms（或显式触发 `bard.potion` 时）提交 `PrePull` 爆发药。
-- 进战按 `AcrTimelineView` 的 `BurstWindows` 与起手设置 `opener`（`1g100` / `2g100` / `3g100` [默认] / `4g100`；开场前 15s 即使时间轴声明了 `AllowBurstWindow` 仍尊重起手延迟，除非切换至 `compress_1g` 或 `bard.set_opener`）开启爆发头；常规顺序为 `猛者强击 → 战斗之声 → 光明神的最终乐章 → 纷乱箭`，`1g100` / `compress_1g` 模式先发 `战斗之声 + 光明神的最终乐章` 再紧接 `猛者强击 + 纷乱箭`，`strict_wm` 模式等待放浪神激活再起爆发。爆发药支持无主目标停手期显式 `bard.potion`，自动模式在双团辅剩余 ≥ 10s、或猛者剩余 ≥ 16s 且 `战斗之声` CD ≤ 3s、`compress_1g` 模式下不抢先于就绪的 `猛者强击`，并在终战 `<= 32s` 且已无下一轮爆发（`TimeToNextBurstMs > FightRemainingMs`）时支持 4:45–5:15 收尾药，均按 `BurstPotionGuard.HasWeaveRoom`（800ms 动画锁）与 2000ms 防重交护栏饮用。
+- 倒计时起手经 v4 `BardOpener`（`Rotation.Openers(...)`）声明为双轨道 `CountdownModule`（`CombatOpening = null`，开怪当帧零空档交还常规循环）：`2s+` 轨道于 `-1.5s`（过期阈 `900ms`）在开启 `auto_potion`、非禁爆发且首领/高难目标在场时提交爆发药，于 `-0.8s` 提交首发射击（100 级且开启 DoT 优先 `狂风蚀箭`，否则退回 `爆发射击` / `强力射击`）；`0s` 轨道直接交还常规循环。
+- 进战按 `AcrTimelineView` 的 `BurstWindows` 与爆发落点设置 `burst_timing`（`1g100` / `2g100` / `3g100` [默认] / `4g100`；开场前 15s 即使时间轴声明了 `AllowBurstWindow` 仍尊重起手延迟，除非切换至 `compress_1g` 或 `bard.set_opener`）开启爆发头；常规顺序为 `猛者强击 → 战斗之声 → 光明神的最终乐章 → 纷乱箭`，`1g100` / `compress_1g` 模式先发 `战斗之声 + 光明神的最终乐章` 再紧接 `猛者强击 + 纷乱箭`，`strict_wm` 模式等待放浪神激活再起爆发。爆发药支持无主目标停手期显式 `bard.potion`，自动模式在双团辅剩余 ≥ 10s、或猛者剩余 ≥ 16s 且 `战斗之声` CD ≤ 3s、`compress_1g` 模式下不抢先于就绪的 `猛者强击`，并在终战 `<= 32s` 且已无下一轮爆发（`TimeToNextBurstMs > FightRemainingMs`）时支持 4:45–5:15 收尾药，均按 `BurstPotionGuard.HasWeaveRoom`（800ms 动画锁）与 2000ms 防重交护栏饮用。
 - 猛者尾段对齐快照：主目标与第二焦点目标双 DoT 施加于开窗前（`DoT 剩余 < 45s − 20s + 猛者剩余`）时，在猛者剩余 `<= 4s` 且战斗剩余 `>= 15s` 以 `伶牙俐齿` 强制续期。
 
 ## 核心纯优先级循环
 
 ### GCD 优先级链（`BardGcdRules`）
 
-1. **倒计时预拉守卫**：拦截提前拉怪，尾窗（`<= 800ms`）提交 `PrePull` 首发射击。
+1. **倒计时守卫**：倒计时期间（未进战）由 `BardOpener` 驱动，常规 GCD 链拦截提前拉怪。
 2. **紧急 DoT 安全续期**：优先响应显式 `bard.force_iron_jaws`；主/副目标双 DoT 临期（`<= max(iron_jaws_safety, 3s)`）、猛者尾段快照或军神期临期（`<= 3s`）强制 `伶牙俐齿`；常规路径战斗 `< 8s` 或停手 `< 6s` 跳过。
 3. **临期预备抢救**：`爆裂箭`、`纷乱箭`、`光明神的返场余音`、`共鸣箭` 剩余 `<= 4.5s` 优先兑现。
 4. **纷乱箭强化**：优先于终结技与绝峰箭，≥ 3 目标用 `影噬箭`，否则打三段 `辉煌箭`。
@@ -31,7 +31,7 @@
 
 ### oGCD 优先级链（`BardOgcdRules`）
 
-1. **倒计时预拉守卫**：`PrePullOpenMs > 0` 仅放行显式或尾窗（`<= 1500ms`）自动 `PrePull` 爆发药，其余能力技返回 `StopLane`。
+1. **倒计时守卫**：倒计时期间由 `BardOpener` 驱动，常规 oGCD 链拦截战歌、爆发与伤害能力技，仅放行显式 `bard.potion`。
 2. **爆发药**：响应手动/时间轴 `bard.potion`（允许停手期无主目标且支持空闲能力技窗），或自动对齐双团辅/起手猛者（`BurstPotionGuard.HasWeaveRoom` + 2000ms 防重交）。
 3. **切歌前完美音调泄栈**：放浪神临近切歌/到期（`<= 3s` 或切点前 800ms）、停手/终战 `<= 2.5s` 或强切命令时，`>= 1` 层诗心先打 `完美音调`。
 4. **战歌循环**：默认 `放浪神（43s）→ 贤者（43s）→ 军神（34s）`（`BardRuntimeState.ResyncThresholdMs = 3000ms`，长停手移位爆发时重锚实际放浪神起点，避免提前切断放浪神），支持 `bard.set_song_durations` 按阶段覆写切点与 `bard.set_song_mode("hold")` 暂停自动开唱/切歌；终战 `<= 3s` 跳过 0 威力自动起歌/切歌；无主目标或处于时间轴停手窗时自动循环暂停，仅响应显式 `bard.cut_song`（允许空闲能力技窗）。终战剩余 `> 12s` 且爆发已开或 `<= 3s` 将开时，可从军神提前切入放浪神。默认循环中，若军神起唱偏晚、复唱剩余超过放浪神与贤者的计划总时长（86s），且战斗还将持续超过 86s，则保留军神至复唱剩余 `<= 86s` 或已唱满 34s。放浪神因原周期锚点提前切入贤者时，若军神复唱还剩超过 43s、战斗剩余超过 43s，则等到贤者能覆盖军神剩余冷却或放浪神已唱满 43s。`strict_wm` 模式下，仅当等待会错过当前时间轴的允许爆发窗，且提前切放浪神后猛者强击能在窗尾至少还剩 8s 时插入，才提前切歌。按猛者强击冷却、动画锁预算、延迟和剩余插槽估算最早插入时间，安全余量只在最后一插预留一次。首选歌尚未就绪且当前歌剩余 `<= 1.5s` 时回退其余战歌。
@@ -46,7 +46,7 @@
 - **三大浮窗（`BardAiSettings` + `AcrStandardUiBuilder`）**：
   - `hotkeys`：5 项单技能热键（`mit.party.troubadour`、`util.anti_kb`、`mit.party.natures_minne`、`util.cleanse.wardens_paean`、`bard.potion`）与 3 项宏热键（`bard.emergency_ceasefire`、`bard.cut_song`、`bard.restore_defaults`），保留 `ai.burst.*` / `ai.dot.*` 键盘热键。
   - `controls`：除宿主框架开关（含框架 `auto-interrupt`）外，诗人自有 `dot`、`auto_potion`、`auto_mitigation`、`hold_apex` 胶囊开关，提供对称变更键（含 `auto_mitigation.off`、`hold_apex.on`）。
-  - **ACR 总览与 `BardDebugPanel`**：含 `Changelog`、分段设置（`opener` 含 `1g100`~`4g100`、`dungeon-save-burst`、`ban`、`lock_seconds`、`iron_jaws_safety`，`BurstShot` 不可禁用）、三预设（`preset.restore`、`preset.high_end`、`preset.dungeon`）及 `BardDebugPanel`（战歌、爆发/CD、量谱、双目标 DoT、轨迹与采集开关）。
+  - **ACR 总览与 `BardDebugPanel`**：含 `Changelog`、分段设置（`burst_timing` 含 `1g100`~`4g100`、`dungeon-save-burst`、`ban`、`lock_seconds`、`iron_jaws_safety`，`BurstShot` 不可禁用）、三预设（`preset.restore`、`preset.high_end`、`preset.dungeon`）及 `BardDebugPanel`（战歌、爆发/CD、量谱、双目标 DoT、轨迹与采集开关）。
 - **时间轴、命令与事实（`AcrTimelineView` / `BardAiCommands` / `BardAiRotationEntry`）**：每帧引用对比零分配同步 `ICombatTimeline.Current`，消费 `BurstWindows`、`DotBlacklist` 与不可选中窗口；注册参数化命令（`bard.cut_song`、`bard.set_song_mode`、`bard.set_song_durations`、`bard.hold_action`、`bard.use_buff`、`bard.set_burst_mode`、`bard.force_iron_jaws`、`bard.dump_apex`、`bard.pool_heartbreak`、`bard.set_opener`、`bard.suppress_burst`、`bard.suppress_dot`、`bard.set_dot_mode`、`bard.hold_apex`、`bard.emergency_ceasefire`、`bard.restore_defaults`、`bard.potion`、`util.cleanse.wardens_paean`（支持 `target`/`slot`）、`mit.party.*`、`util.anti_kb`、`util.interrupt`）并发布 6 项事实：`bard.active_song`、`bard.song_remaining_ms`、`bard.soul_voice`、`bard.repertoire`、`bard.in_burst`、`bard.coda_count`。
 - **死亡恢复（`BardRuntimeState`）**：死前已开爆发或进入长 CD 时，复活后锁定爆发直至下一轮 120s 周期或新爆发窗。
 

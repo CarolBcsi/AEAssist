@@ -1122,7 +1122,7 @@ public sealed class TimelineFiveLevelValidationTests
             var jobPath = Path.Combine(dir, "long-confirm.job.json");
             File.WriteAllText(jobPath, $$"""
                 {
-                  "schemaVersion": 4,
+                  "schemaVersion": 5,
                   "kind": "job",
                   "acrId": "ai.bard",
                   "id": "bard-long-confirm",
@@ -1301,7 +1301,7 @@ public sealed class TimelineFiveLevelValidationTests
             var jobPath = Path.Combine(tempDir, "fastkill-cd.job.json");
             File.WriteAllText(jobPath, $$"""
                 {
-                  "schemaVersion": 4,
+                  "schemaVersion": 5,
                   "kind": "job",
                   "acrId": "ai.bard",
                   "id": "bard-fastkill-cd",
@@ -1388,7 +1388,7 @@ public sealed class TimelineFiveLevelValidationTests
                 """);
             var warJobJson = $$"""
                 {
-                  "schemaVersion": 4,
+                  "schemaVersion": 5,
                   "kind": "job",
                   "acrId": "ai.war",
                   "id": "war-branch-reg",
@@ -1755,7 +1755,7 @@ public sealed class TimelineFiveLevelValidationTests
 
     // 只要作用域带 phaseBound，它的可满足性完全取决于配套副本轴是否真有阶段图。
     private static string PhaseBoundJobJson(string encounterId, string encounterHash, string scriptPath) => $$"""
-        {"schemaVersion":4,"kind":"job","acrId":"ai.bard","id":"bard-phase-bound","encounterId":"{{encounterId}}",
+        {"schemaVersion":5,"kind":"job","acrId":"ai.bard","id":"bard-phase-bound","encounterId":"{{encounterId}}",
          "encounterHash":"{{encounterHash}}","scripts":["{{scriptPath}}"]}
         """;
 

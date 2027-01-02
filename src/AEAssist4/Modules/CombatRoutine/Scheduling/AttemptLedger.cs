@@ -1,6 +1,9 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Log;
 using IActionEffectTargetSource = AEAssist4.Framework.MemApi.IActionEffectTargetSource;
+using IMemApiCombatEventCapture = AEAssist4.Framework.MemApi.IMemApiCombatEventCapture;
+using ItemIdResolver = AEAssist4.Framework.MemApi.ItemIdResolver;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine;
@@ -8,6 +11,15 @@ namespace AEAssist4.CombatRoutine;
 // attempt 状态变化回调：ledger 更新完 attempt 状态后调用（index 指向刚更新的 attempt）。
 // 宿主编排层在此挂优先级请求绑定结算、警告日志、执行历史与事件投递。
 internal delegate void AttemptTransitioned(int index, ActionAttemptState state, ContractErrorCode evidence);
+
+// 未匹配本地玩家原生施法或药水复唱边沿确认的回调（经规范键归一后进入手动介入状态机与起手收据环）。
+internal delegate void ExternalManualConfirmed(
+    ActionCatalogKey canonicalKey,
+    uint actualId,
+    ActionLane lane,
+    ulong? targetObjectId,
+    Vector3? location,
+    long occurredAtMs);
 
 // attempt 各事件源序号的提交水位边界（避免 SourceOrdinal=1 的大序号遮蔽 SourceOrdinal=2 的小序号）。
 internal readonly record struct AttemptSequenceBoundaries(
@@ -21,6 +33,8 @@ internal readonly record struct AttemptSequenceBoundaries(
 {
     internal bool IsHostileTarget { get; init; }
     internal bool IsResolverAttempt { get; init; }
+    internal bool ServerEffectEchoConsumed { get; init; }
+    internal bool ConfirmedViaItemRecast { get; init; }
 
     public static AttemptSequenceBoundaries FromFallback(long boundary)
         => new(false, 0, 0, 0, 0, 0, boundary > 0 ? (ulong)boundary : 0UL);
@@ -54,11 +68,18 @@ internal sealed class AttemptLedger
     private readonly Action<uint>? _externalLog;
     private readonly int _historyCapacity;
     private long _attemptSequence;
+    private long _externalSequence;
     private long _submitted;
     private long _historySequence;
     // 截断窗口（ExecutionHistory.CutoffMs）：被挤出容量的最旧记录时刻；0 表示还没有裁剪过。
     // 只在 `Record` 且容量已满时推进。
     private long _historyCutoffMs;
+    // 道具/药水复唱边沿基线与跨通道短窗去重（1500ms，防止 ConfirmItems 与延迟抵达的 ActionType.Item 回包双记 HostManualExternal）。
+    private const long ItemDedupWindowMs = 1_500L;
+    private readonly Dictionary<uint, long> _itemCooldownBaselines = new(8);
+    private readonly Dictionary<uint, long> _recentConfirmedItemIds = new(8);
+    private long _lastConfirmedItemRecastAtMs = long.MinValue;
+    private long _lastConfirmedItemEffectAtMs = long.MinValue;
 
     public AttemptLedger(int attemptCapacity, int historyCapacity, Action<string>? log = null)
     {
@@ -205,7 +226,8 @@ internal sealed class AttemptLedger
     }
 
     // 消费事件批：先校验 epoch、分来源提交边界、actor 与动作身份，再按目标证据推进 Submitted attempt；
-    // 一个事件最多完成一个 attempt，重复 batch event 不产生第二次状态变化；未匹配事件记录 External。
+    // 一个事件最多完成一个 attempt，重复 batch event 不产生第二次状态变化；
+    // 未匹配且属本地玩家的有效 ActionEffect（排除自动攻击 7/8）经规范键归一记为 HostManualExternal。
     public void Correlate(
         CombatEventBatch batch,
         long epoch,
@@ -213,7 +235,20 @@ internal sealed class AttemptLedger
         bool serverActionEffectAvailable = true,
         Action<ActionAttempt, long>? onLocallyDispatched = null,
         IActionEffectTargetSource? actionEffectTargetSource = null)
+        => Correlate(default, batch, epoch, onTransitioned, serverActionEffectAvailable, onLocallyDispatched, actionEffectTargetSource, null, null);
+
+    public void Correlate(
+        in CombatFrame frame,
+        CombatEventBatch batch,
+        long epoch,
+        AttemptTransitioned onTransitioned,
+        bool serverActionEffectAvailable,
+        Action<ActionAttempt, long>? onLocallyDispatched,
+        IActionEffectTargetSource? actionEffectTargetSource,
+        CanonicalActionKeyResolver? keyResolver,
+        ExternalManualConfirmed? onExternalConfirmed)
     {
+        var localPlayerId = frame.Player.ObjectId;
         foreach (var item in batch.Events.Span)
         {
             if (item.Kind is not (CombatEventKind.RequestAccepted or CombatEventKind.ActionEffect or CombatEventKind.ActionRejected or CombatEventKind.CastCancelled))
@@ -231,7 +266,7 @@ internal sealed class AttemptLedger
             if (animationTargetId != 0 && !hitTargets.Contains(animationTargetId))
                 animationTargetId = 0;
 
-            var index = FindMatchingAttempt(item, batch.Events.Span, epoch, hitTargets, animationTargetId);
+            var index = FindMatchingAttempt(item, batch.Events.Span, epoch, hitTargets, animationTargetId, out var matchedAmbiguousInFlight);
             if (index < 0)
             {
 #if DEBUG
@@ -244,6 +279,38 @@ internal sealed class AttemptLedger
                 // 自动攻击（7/8）由游戏原生周期触发，不记为未关联外部动作噪声。
                 if (item.Kind == CombatEventKind.ActionEffect && item.ActionId is 7 or 8)
                     continue;
+                // LocalDispatch / FireAndForget 或经 ConfirmItems 提前确认的宿主尝试：随后抵达的同动作服务端 ActionEffect 回包属于既有宿主尝试，绝不能误记为 HostManualExternal。
+                if (item.Kind == CombatEventKind.ActionEffect
+                    && item.ErrorCode == ContractErrorCode.None
+                    && item.ActionId != 0u
+                    && TryConsumeLocalDispatchEcho(in item, epoch, batch.WindowEndMs))
+                    continue;
+                if (!matchedAmbiguousInFlight
+                    && item.Kind == CombatEventKind.ActionEffect
+                    && item.ErrorCode == ContractErrorCode.None
+                    && item.ActionId != 0u
+                    && localPlayerId != 0UL
+                    && item.ActorObjectId == localPlayerId)
+                {
+                    var isItemEffect = IsItemActionEffect(in item);
+                    var isItemOrPotion = isItemEffect || IsCatalogItemOrPotion(in frame, item.ActionId, keyResolver);
+                    if (!isItemOrPotion || !IsRecentlyConfirmedItemForCorrelate(item.ActionId, isItemEffect, batch.WindowEndMs))
+                    {
+                        RecordExternalManualConfirmation(
+                            in frame,
+                            epoch,
+                            item.ActionId,
+                            item.ActorObjectId,
+                            item.TargetObjectId,
+                            item.EffectPositionYalms,
+                            batch.WindowEndMs,
+                            isItemOrPotion: isItemOrPotion,
+                            keyResolver,
+                            onExternalConfirmed);
+                        if (isItemOrPotion)
+                            RecordRecentConfirmedItem(item.ActionId, batch.WindowEndMs, fromRecast: false);
+                    }
+                }
                 if (_externalLog is not null)
                     _externalLog(item.ActionId);
                 else if (_log is not null)
@@ -304,6 +371,12 @@ internal sealed class AttemptLedger
                 continue;
             }
 
+            var confirmedAttempt = _attempts[index];
+            if (confirmedAttempt.ActionKind is ActionKind.Item or ActionKind.Potion)
+            {
+                _boundaries[index] = _boundaries[index] with { ServerEffectEchoConsumed = true };
+                RecordRecentConfirmedItem(confirmedAttempt.ActualId, batch.WindowEndMs, fromRecast: false);
+            }
             Transition(
                 index,
                 ActionAttemptState.Confirmed,
@@ -315,9 +388,14 @@ internal sealed class AttemptLedger
         }
     }
 
-    // 道具/药水的确认通道：物品不进动作事件批，"喝下去了"的唯一证据是道具自己的复唱起转。
-    // 提交前刚确认过它不在复唱，所以看到复唱在转就是这一口的确认，不必等服务器。
-    public void ConfirmItems(CombatFrame frame, AttemptTransitioned onTransitioned)
+    // 道具/药水的确认通道：优先匹配宿主在途物品/药水 attempt；无在途尝试时，以复唱 0 -> >0 边沿兜底记录未拦截手动喝药（HostManualExternal）。
+    public void ConfirmItems(
+        CombatFrame frame,
+        AttemptTransitioned onTransitioned,
+        long epoch = 0,
+        ActionCatalog? catalog = null,
+        CanonicalActionKeyResolver? keyResolver = null,
+        ExternalManualConfirmed? onExternalConfirmed = null)
     {
         for (var index = 0; index < _attempts.Count; index++)
         {
@@ -325,8 +403,209 @@ internal sealed class AttemptLedger
             if (attempt.State != ActionAttemptState.Submitted || attempt.ActionKind is not (ActionKind.Item or ActionKind.Potion))
                 continue;
             if (FrameQuery.Action(frame, attempt.ActionKey) is { CooldownRemainingMs: > 0 })
+            {
+                _boundaries[index] = _boundaries[index] with { ConfirmedViaItemRecast = true };
+                if (attempt.ActualId != 0u)
+                    RecordRecentConfirmedItem(attempt.ActualId, frame.Header.SampledAtMs, fromRecast: true);
                 Transition(index, ActionAttemptState.Confirmed, ContractErrorCode.None, frame.Header.SampledAtMs, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+            }
         }
+
+        if (catalog is null || frame.Player.ObjectId == 0UL || epoch <= 0)
+            return;
+
+        var states = frame.ActionStates.Span;
+        for (var i = 0; i < states.Length; i++)
+        {
+            ref readonly var st = ref states[i];
+            if (!catalog.TryGetEntry(st.ActionKey, out var entry) || entry.Kind is not (ActionKind.Item or ActionKind.Potion))
+                continue;
+            var itemId = st.ResolvedId ?? entry.CanonicalId;
+            if (itemId == 0u || st.CooldownRemainingMs is not { } cdMs)
+                continue;
+
+            var hadBaseline = _itemCooldownBaselines.TryGetValue(itemId, out var prevCdMs);
+            _itemCooldownBaselines[itemId] = cdMs;
+
+            if (hadBaseline && prevCdMs <= 0L && cdMs > 0L && !IsRecentlyConfirmedItemForRecast(itemId, frame.Header.SampledAtMs))
+            {
+                RecordExternalManualConfirmation(
+                    in frame,
+                    epoch,
+                    itemId,
+                    frame.Player.ObjectId,
+                    frame.Player.ObjectId,
+                    null,
+                    frame.Header.SampledAtMs,
+                    isItemOrPotion: true,
+                    keyResolver,
+                    onExternalConfirmed);
+                RecordRecentConfirmedItem(itemId, frame.Header.SampledAtMs, fromRecast: true);
+            }
+        }
+    }
+
+    // 吸收 LocalDispatch / FireAndForget 与 ConfirmItems 提前确认的宿主尝试随后抵达的服务端 ActionEffect 回包（每条尝试至多吸收一次），避免双记 HostManualExternal。
+    private bool TryConsumeLocalDispatchEcho(in CombatEvent item, long epoch, long windowEndMs)
+    {
+        var isItemEffect = IsItemActionEffect(in item);
+        for (var index = 0; index < _attempts.Count; index++)
+        {
+            var attempt = _attempts[index];
+            var isItemRecastEcho = attempt.ActionKind is ActionKind.Item or ActionKind.Potion
+                && _boundaries[index].ConfirmedViaItemRecast;
+            var isEligible = attempt.ConfirmPolicy is ConfirmPolicy.LocalDispatch or ConfirmPolicy.FireAndForget
+                || isItemRecastEcho;
+            if (attempt.State != ActionAttemptState.Confirmed
+                || attempt.Id.Epoch != epoch
+                || !isEligible
+                || _boundaries[index].ServerEffectEchoConsumed
+                || attempt.ActorId != item.ActorObjectId
+                || item.SourceSequence <= _boundaries[index].For(item.SourceOrdinal)
+                || windowEndMs > attempt.DeadlineMs)
+            {
+                continue;
+            }
+
+            var idMatches = isItemRecastEcho
+                ? (isItemEffect || MatchesItemId(attempt.ActualId, item.ActionId))
+                : ActionConfirmationRules.MatchesActionEffectId(attempt.ActualId, item.ActionId);
+            if (!idMatches)
+                continue;
+
+            _boundaries[index] = _boundaries[index] with { ServerEffectEchoConsumed = true };
+            if (isItemRecastEcho)
+                RecordRecentConfirmedItem(attempt.ActualId, windowEndMs, fromRecast: false);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsItemActionEffect(in CombatEvent item)
+        => item.Param2 == IMemApiCombatEventCapture.ActionEffectItemMarker;
+
+    private static bool MatchesItemId(uint attemptActualId, uint eventActionId)
+        => attemptActualId == eventActionId
+            || ItemIdResolver.BaseItemId(attemptActualId) == ItemIdResolver.BaseItemId(eventActionId);
+
+    private static bool IsWithinItemDedupWindow(long recordedAtMs, long nowMs)
+        => recordedAtMs != long.MinValue && nowMs >= recordedAtMs && nowMs - recordedAtMs <= ItemDedupWindowMs;
+
+    private static bool IsCatalogItemOrPotion(in CombatFrame frame, uint actionId, CanonicalActionKeyResolver? keyResolver)
+    {
+        if (keyResolver is null || actionId == 0u)
+            return false;
+        if (keyResolver.TryResolveLane(in frame, default, actionId, out _, out var kind)
+            && kind is ActionKind.Item or ActionKind.Potion)
+        {
+            return true;
+        }
+        if (actionId >= ItemIdResolver.HqOffset)
+        {
+            var baseId = ItemIdResolver.BaseItemId(actionId);
+            if (keyResolver.TryResolveLane(in frame, default, baseId, out _, out var baseKind)
+                && baseKind is ActionKind.Item or ActionKind.Potion)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void RecordRecentConfirmedItem(uint itemId, long atMs, bool fromRecast)
+    {
+        var baseId = ItemIdResolver.BaseItemId(itemId);
+        if (baseId != 0u)
+        {
+            if (_recentConfirmedItemIds.Count >= 16)
+                PruneExpiredConfirmedItems(atMs);
+            _recentConfirmedItemIds[baseId] = atMs;
+        }
+        if (fromRecast)
+            _lastConfirmedItemRecastAtMs = atMs;
+        else
+            _lastConfirmedItemEffectAtMs = atMs;
+    }
+
+    private void PruneExpiredConfirmedItems(long nowMs)
+    {
+        if (_recentConfirmedItemIds.Count == 0)
+            return;
+        Span<uint> expired = stackalloc uint[16];
+        var count = 0;
+        foreach (var kv in _recentConfirmedItemIds)
+        {
+            if (!IsWithinItemDedupWindow(kv.Value, nowMs) && count < expired.Length)
+                expired[count++] = kv.Key;
+        }
+        for (var i = 0; i < count; i++)
+            _recentConfirmedItemIds.Remove(expired[i]);
+    }
+
+    private bool IsRecentlyConfirmedItemForCorrelate(uint actionId, bool isItemEffect, long nowMs)
+    {
+        var baseId = ItemIdResolver.BaseItemId(actionId);
+        if (baseId != 0u
+            && _recentConfirmedItemIds.TryGetValue(baseId, out var recordedAtMs)
+            && IsWithinItemDedupWindow(recordedAtMs, nowMs))
+        {
+            return true;
+        }
+        // ActionType.Item 服务端回包可能携带 ItemAction 行 ID 而非 Item 行 ID：1500ms 内若已由 ConfirmItems 记账则去重。
+        return isItemEffect && IsWithinItemDedupWindow(_lastConfirmedItemRecastAtMs, nowMs);
+    }
+
+    private bool IsRecentlyConfirmedItemForRecast(uint itemId, long nowMs)
+    {
+        var baseId = ItemIdResolver.BaseItemId(itemId);
+        if (baseId != 0u
+            && _recentConfirmedItemIds.TryGetValue(baseId, out var recordedAtMs)
+            && IsWithinItemDedupWindow(recordedAtMs, nowMs))
+        {
+            return true;
+        }
+        return IsWithinItemDedupWindow(_lastConfirmedItemEffectAtMs, nowMs);
+    }
+
+    private void RecordExternalManualConfirmation(
+        in CombatFrame frame,
+        long epoch,
+        uint actualId,
+        ulong actorId,
+        ulong? targetId,
+        Vector3? location,
+        long occurredAtMs,
+        bool isItemOrPotion,
+        CanonicalActionKeyResolver? keyResolver,
+        ExternalManualConfirmed? onExternalConfirmed)
+    {
+        var baseId = isItemOrPotion ? ItemIdResolver.BaseItemId(actualId) : 0u;
+        var canonicalKey = keyResolver is not null
+            ? keyResolver.Resolve(in frame, actualId, baseActionId: baseId, isItemOrPotion: isItemOrPotion)
+            : default;
+        var lane = ActionLane.Ogcd;
+        if (keyResolver is not null && keyResolver.TryResolveLane(in frame, canonicalKey, actualId, out var resolvedLane, out _))
+            lane = resolvedLane;
+
+        var attemptId = new AttemptId(epoch, -++_externalSequence);
+        Record(new(
+            ++_historySequence,
+            attemptId,
+            null,
+            canonicalKey,
+            actualId,
+            actorId,
+            targetId,
+            location,
+            occurredAtMs,
+            ExecutionHistoryState.Confirmed,
+            ExecutionEvidenceKind.ActionEffect)
+        {
+            EffectiveAtMs = occurredAtMs,
+            Origin = ExecutionOrigin.HostManualExternal
+        });
+        onExternalConfirmed?.Invoke(canonicalKey, actualId, lane, targetId, location, occurredAtMs);
     }
 
     // 超时结算：deadline 已过仍 Submitted 的 attempt 恰好一次进入 TimedOut。
@@ -450,8 +729,15 @@ internal sealed class AttemptLedger
             && _gcdReadySinceMs is { } readySince
             && nowMs - Math.Max(readySince, attempt.SubmittedAtMs) >= GcdQueueMissGraceMs;
 
-    // publication 换 generation：只清事件消费集（执行历史与已结束的 attempt 保留，供跨 publication 诊断）。
-    public void Reset() => _consumedEvents.Clear();
+    // publication 换 generation：清事件消费集与物品复唱基线（执行历史与已结束的 attempt 保留，供跨 publication 诊断）。
+    public void Reset()
+    {
+        _consumedEvents.Clear();
+        _itemCooldownBaselines.Clear();
+        _recentConfirmedItemIds.Clear();
+        _lastConfirmedItemRecastAtMs = long.MinValue;
+        _lastConfirmedItemEffectAtMs = long.MinValue;
+    }
 
     private bool TryConsumeEvent(ushort sourceOrdinal, ulong sequence)
     {
@@ -636,8 +922,9 @@ internal sealed class AttemptLedger
 
     // 动画目标凭证优先；没有动画目标凭证时精确目标优先（均为 FIFO），再退到命中列表候选。
     // 动画目标与精确目标/缺目标通配并存、不同目标的命中列表候选并存时按歧义放弃。
-    private int FindMatchingAttempt(CombatEvent item, ReadOnlySpan<CombatEvent> batch, long epoch, ReadOnlySpan<ulong> hitTargets, ulong animationTargetId)
+    private int FindMatchingAttempt(CombatEvent item, ReadOnlySpan<CombatEvent> batch, long epoch, ReadOnlySpan<ulong> hitTargets, ulong animationTargetId, out bool matchedAmbiguousInFlight)
     {
+        matchedAmbiguousInFlight = false;
         var exact = -1;
         var animationMatch = -1;
         var areaMatch = -1;
@@ -657,7 +944,9 @@ internal sealed class AttemptLedger
             if (isDispatchEvent && attempt.IsLocallyDispatched)
                 continue;
             var actionMatches = isActionEffect
-                ? ActionConfirmationRules.MatchesActionEffectId(attempt.ActualId, item.ActionId)
+                ? (attempt.ActionKind is ActionKind.Item or ActionKind.Potion
+                    ? (IsItemActionEffect(in item) || MatchesItemId(attempt.ActualId, item.ActionId))
+                    : ActionConfirmationRules.MatchesActionEffectId(attempt.ActualId, item.ActionId))
                 : attempt.ActualId == item.ActionId;
             if (!actionMatches)
                 continue;
@@ -730,8 +1019,12 @@ internal sealed class AttemptLedger
             candidate = wildcardCount == 0 && !areaMatchDifferingTarget ? areaMatch : -1;
         else
             candidate = wildcardCount == 1 ? wildcard : -1;
+        var hadCandidateMatch = exact >= 0 || animationMatch >= 0 || areaMatch >= 0 || wildcardCount > 0;
         if (candidate < 0 || !IsUnambiguous(_attempts[candidate], _boundaries[candidate], item, batch))
+        {
+            matchedAmbiguousInFlight = hadCandidateMatch;
             return -1;
+        }
 #if DEBUG
         if ((candidate == animationMatch || candidate == areaMatch) && CombatLog.IsActive && CoreLogger.IsDebugEnabled)
         {

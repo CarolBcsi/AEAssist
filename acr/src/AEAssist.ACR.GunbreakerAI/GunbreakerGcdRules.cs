@@ -9,8 +9,6 @@ namespace AEAssist.ACR.GunbreakerAI;
 /// <summary>绝枪战士 GCD 分层优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class GunbreakerGcdRules
 {
-    private const long LightningShotLeadMs = 500;
-
     internal static readonly PriorityRule<GunbreakerGcdContext>[] GnashingAndReignRules =
     [
         new("gnb.gcd.ammo-combo-continue", GcdAmmoComboContinue),
@@ -35,7 +33,6 @@ internal static class GunbreakerGcdRules
 
     internal static readonly PriorityPhase<GunbreakerGcdContext>[] Phases =
     [
-        PriorityPhase<GunbreakerGcdContext>.Rule("gnb.gcd.countdown-pull", GcdCountdownPull, CanEvaluateCountdownPull),
         PriorityPhase<GunbreakerGcdContext>.Table(CanEvaluateGnashingOrReign, GnashingAndReignRules),
         PriorityPhase<GunbreakerGcdContext>.Table(CanEvaluateCartridgeSpender, CartridgeSpenderRules),
         PriorityPhase<GunbreakerGcdContext>.Table(null, ComboAndLightningShotRules),
@@ -45,26 +42,11 @@ internal static class GunbreakerGcdRules
     public static ResolverResult Evaluate(in GunbreakerGcdContext ctx, out string? matchedRuleId) =>
         PriorityChain.EvaluatePhases<GunbreakerGcdContext>(Phases, in ctx, out matchedRuleId);
 
-    private static bool CanEvaluateCountdownPull(in GunbreakerGcdContext ctx) =>
-        ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0;
-
     private static bool CanEvaluateGnashingOrReign(in GunbreakerGcdContext ctx) =>
         ctx.Ammo > 0 || ctx.AmmoStep > 0 || ctx.ReadyToBreakMs > 0 || ctx.ReadyToReignMs > 0;
 
     private static bool CanEvaluateCartridgeSpender(in GunbreakerGcdContext ctx) =>
         ctx.Ammo >= 1;
-
-    private static ResolverResult GcdCountdownPull(in GunbreakerGcdContext ctx)
-    {
-        if (ctx.Frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown))
-            return ResolverResult.NoDecision;
-
-        return countdown <= LightningShotLeadMs
-            && TargetQuery.IsBossOrHighEndTarget(ctx.Frame, ctx.Target)
-            && ReadyOnTarget(ctx.Frame, LightningShot, ctx.Target, ctx.WithinRangedReach)
-            ? IntentBuild.Gcd(LightningShot.Key, ctx.Hostile, prePull: true)
-            : ResolverResult.StopLane;
-    }
 
     // 1. 优先接续已进入的烈牙连击与狮心三连，避免被其他战技打断。
     private static ResolverResult GcdAmmoComboContinue(in GunbreakerGcdContext ctx)

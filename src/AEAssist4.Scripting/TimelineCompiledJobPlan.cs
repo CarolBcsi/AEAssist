@@ -240,6 +240,15 @@ public sealed class TimelineCompiledJobPlan
 
     /// <summary>来自编译期形状分析的静态元数据。</summary>
     public TimelineScriptStaticMetadata StaticMetadata { get; }
+
+    /// <summary>从职业时间轴脚本（及可选合并的 <c>.job.json</c> <c>"opener"</c> 块）提取的声明式起手覆写规格。</summary>
+    public TimelineOpenerOverrideSpec? OpenerOverride { get; init; }
+
+    /// <summary>从职业时间轴脚本提取的 <c>plan.Opener(...)</c> 声明源码范围集合。</summary>
+    public IReadOnlyList<TimelineSourceSpan> OpenerSourceSpans { get; init; } = [];
+
+    /// <summary>脚本起手中绑定的动态步骤钩子只读注册表（零分配按钩子键/步骤标识查询）。</summary>
+    public TimelineOpenerScriptHooks OpenerHooks { get; init; } = TimelineOpenerScriptHooks.Empty;
 }
 
 /// <summary>时间轴职业脚本计划提取与校验结果。</summary>

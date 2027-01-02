@@ -453,8 +453,9 @@ internal static class ReaperGcdRules
     // 9. 灵魂切割 / 灵魂钐割（+50 灵魂）：防溢出同时在 2 分钟爆发前短暂留 1 层；支持 3G 起手顺延 1 GCD 让 2G 先打切割；4 人本小怪双充能留 1 层。
     private static ResolverResult GcdSoulGenerator(in ReaperGcdContext ctx)
     {
+        var effectiveCombo = ReaperPolicy.CurrentCombo(ctx.Frame);
         var lastGcdSoulSliceDump = ctx.FightRemainingMs <= 2_600
-            && ctx.Frame.Player.Combo is not { RemainingMs: > 0, LastActionId: WaxingSliceId };
+            && effectiveCombo != WaxingSliceId;
         if (ctx.IsPostComboLocked || (ctx.Gauge.Soul > SoulCap - SoulActionGain && !lastGcdSoulSliceDump))
             return ResolverResult.NoDecision;
 
@@ -466,7 +467,7 @@ internal static class ReaperGcdRules
             && ctx.ArcaneCircleCd <= 0
             && ctx.DdRemaining > 0
             && ctx.Gauge.Soul < SoulCost
-            && ctx.Frame.Player.Combo is not { RemainingMs: > 0, LastActionId: SliceId })
+            && effectiveCombo != SliceId)
         {
             return ResolverResult.NoDecision;
         }
@@ -628,8 +629,7 @@ internal static class ReaperGcdRules
 
     private static ActionCatalogEntry? PickCombo(in ReaperGcdContext ctx)
     {
-        var combo = OpenerAndManualRecoveryPolicy.ComboAction(ctx.Frame,
-            [SliceId, WaxingSliceId, InfernalSlice.CanonicalId, SpinningScytheId, NightmareScythe.CanonicalId]);
+        var combo = ReaperPolicy.CurrentCombo(ctx.Frame);
         var geometricMidRange = !ctx.WithinMelee && ctx.Distance is > MeleeRange && !ctx.ApproachingMeleeSoon;
         var nightmareThreshold = geometricMidRange ? 2 : ctx.Level >= PotencyMastery3Level ? 3 : 2;
         if (!ctx.Frame.AoeDisabled && ctx.CircleHits >= nightmareThreshold

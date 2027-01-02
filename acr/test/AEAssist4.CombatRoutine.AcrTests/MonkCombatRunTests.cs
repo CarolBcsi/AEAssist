@@ -304,6 +304,11 @@ public sealed class MonkCombatRunTests
     {
         var world = World(100);
         world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 6_000 });
+        var idleEnemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            idleEnemy with { Snapshot = idleEnemy.Snapshot with { InCombat = false } },
+        ]);
 
         var attempts = Run(world, 6_500);
         Assert.Contains(attempts, a => a.ActualId == ForbiddenMeditationId && a.SubmittedAtMs < 6_000);
@@ -336,15 +341,16 @@ public sealed class MonkCombatRunTests
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 800 },
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800, CountdownState = CountdownLifecycleState.Active },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true },
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
 
         var pullWindowFrame = idleFrame with
         {
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+            Encounter = idleFrame.Encounter with { PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
         var decision = gcd(pullWindowFrame, noCountdownPullCtx);
@@ -353,8 +359,8 @@ public sealed class MonkCombatRunTests
 
         var zeroCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0, PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
         var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);
@@ -1193,18 +1199,22 @@ public sealed class MonkCombatRunTests
         var movingPullFrame = basePullFrame with
         {
             Player = basePullFrame.Player with { IsMoving = true },
-            ExecutionWindow = basePullFrame.ExecutionWindow with { PrePullOpenMs = 300 }
+            Encounter = basePullFrame.Encounter with { CountdownRemainingMs = 300, CountdownState = CountdownLifecycleState.Active }
         };
-        var pullHoldCtx = new ResolverContext(1, default);
+        var opener = Assert.Single(frozen.Openers);
+        var track5s = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "5s");
+        var pullStep = Assert.Single(track5s.Steps, s => s.StepId == "pull");
         frozen.Update?.Invoke(movingPullFrame, lifecycleCtx);
-        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Pull:monk-pull"](movingPullFrame, pullHoldCtx).Outcome);
+        var holdCtx = new OpenerStepContext(movingPullFrame, default, 2, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullStep.Hook!(in holdCtx).Outcome);
 
-        var pullAllowCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        var allowSettings = new DecisionSettingsRead(new Dictionary<string, SettingValue>(StringComparer.Ordinal)
         {
             ["hold-thunderclap-moving"] = SettingValue.FromBool(false)
         });
-        var dashDecision = frozen.ResolverHandlers["Pull:monk-pull"](movingPullFrame, pullAllowCtx);
-        Assert.Equal(ResolverOutcome.Execute, dashDecision.Outcome);
+        var allowCtx = new OpenerStepContext(movingPullFrame, allowSettings, 2, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var dashDecision = pullStep.Hook!(in allowCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, dashDecision.Outcome);
         Assert.Equal("thunderclap", dashDecision.Intent.ActionKey.Value);
     }
 

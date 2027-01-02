@@ -767,7 +767,10 @@ public sealed class AcrSystemicFixesTests
             Viper = new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
         };
 
-        // 1. 倒计时剩余 300ms、近战圈内（净距 2.0y）：禁止用低威力飞蛇之牙开怪。
+        // 1. 倒计时剩余 300ms、近战圈内（净距 2.0y）：v4 起手轨道绝不用低威力飞蛇之牙开怪（改用咬噬或等待）。
+        var opener = Assert.Single(loaded.Frozen.Openers);
+        var pullTrack = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "1s");
+        var pullStep = Assert.Single(pullTrack.Steps, s => s.StepId == "pull");
         var nearCountdownFrame = BuildFrame(
             JobId.Viper,
             100,
@@ -780,21 +783,31 @@ public sealed class AcrSystemicFixesTests
         nearCountdownFrame = nearCountdownFrame with
         {
             Player = nearCountdownFrame.Player with { InCombat = false },
-            Encounter = nearCountdownFrame.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 300 },
-            ExecutionWindow = nearCountdownFrame.ExecutionWindow with { PrePullOpenMs = 300 },
+            Encounter = nearCountdownFrame.Encounter with
+            {
+                InCombat = false,
+                CombatElapsedMs = null,
+                CountdownRemainingMs = 400,
+                CountdownState = CountdownLifecycleState.Active,
+            },
+            Entities = new[] { HostileEntity(EnemyId, new Vector3(0f, 0f, 3.0f), isBoss: true) with { InCombat = false } },
+            EntityIndex = default,
         };
         Assert.Equal(ResolverOutcome.NoDecision, EvaluateLane(loaded.Frozen, ResolverLane.Gcd, nearCountdownFrame).Outcome);
+        var nearEarlyCtx = new OpenerStepContext(nearCountdownFrame, default, 1, "pull", 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullStep.Hook!(in nearEarlyCtx).Outcome);
 
         // 2. 倒计时剩余 300ms、近战圈外（净距 10.0y）：允许飞蛇之牙预拉开怪。
         var farCountdownFrame = nearCountdownFrame with
         {
+            Encounter = nearCountdownFrame.Encounter with { CountdownRemainingMs = 300 },
             Entities = new[] { HostileEntity(EnemyId, new Vector3(0f, 0f, 11.0f), isBoss: true) with { InCombat = false } },
             EntityIndex = default,
         };
-        var farPull = EvaluateLane(loaded.Frozen, ResolverLane.Gcd, farCountdownFrame);
-        Assert.Equal(ResolverOutcome.Execute, farPull.Outcome);
+        var farPullCtx = new OpenerStepContext(farCountdownFrame, default, 1, "pull", 0, OpenerPhase.Countdown, 1, default);
+        var farPull = pullStep.Hook!(in farPullCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, farPull.Outcome);
         Assert.Equal(ViperActions.WrithingSnap.Key, farPull.Intent.ActionKey);
-        Assert.True(farPull.Intent.PrePull);
 
         // 3. 祖灵传承待插窗内通过 MitigationTiming.CanDeferOneGcd 延后非致死牵制，临近命中时立即交出。
         var legacyGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null)

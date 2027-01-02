@@ -15,7 +15,7 @@
 - `StudioCombatLogParser` / `StarterMitigationPlanGenerator` / `TargetResolverExtensions` — 战斗日志导入解析、初始减伤计划生成与目标解析扩展。
 - `StudioServer.Replay` / `StudioReplayTape` — 已结束日志、脱敏夹具与 FFLogs 原始轨迹预览。
 - `StudioServer.Timeline` / `StudioTimelineAnalyzer` / `StudioTimelineDraft` / `StudioDraftPhase` / `StudioDraftEvent` — 导入、分阶段、伤害归因和时间点编辑。
-- `StudioTimelineComposer` / `StudioGeneratedPlan` / `StudioTimelineTools` — v4 副本轴、职业窗口偏移和独立校验器调用。HTTP 只收结构化编辑，职业模板和工具路径来自本机。
+- `StudioTimelineComposer` / `StudioGeneratedPlan` / `StudioTimelineTools` — v4 副本轴、v5 职业轴（含顶层 `"opener"` 与 Gantt 负轴倒计时 / `0:00 Pull` / Opener Lane 投影）、职业窗口偏移和独立校验器调用。HTTP 只收结构化编辑，职业模板和工具路径来自本机。
 
 ## 验证
 

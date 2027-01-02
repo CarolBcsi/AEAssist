@@ -112,7 +112,7 @@ internal sealed class ResolverGcdRejectionGuard
     // 未读取退避提示、直接返回固定意图的规则也不能持续重试。仅排除同一动作和目标。
     public bool ShouldSkip(FrameView frame, in ActionIntent intent)
     {
-        if (intent.Lane != ActionLane.Gcd || intent.PrePull)
+        if (intent.Lane != ActionLane.Gcd)
             return false;
         var target = intent.Target.Kind switch
         {

@@ -1192,8 +1192,7 @@ public sealed class SamuraiDisengageTests
                 OgcdQueueOpen: true,
                 CanSubmitOgcd: true,
                 SecondHalfOpen: false,
-                ClosedForCycle: false,
-                PrePullOpenMs: null),
+                ClosedForCycle: false),
         };
     }
 

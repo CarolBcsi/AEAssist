@@ -19,6 +19,8 @@
   "ai.blu.hotkey.diamondback": "Diamondback",
   "ai.blu.hotkey.exuviation": "Exuviation",
   "ai.blu.hotkey.surecast": "Surecast",
+  "ai.blu.opener.standard": "Standard Precast Opener",
+  "ai.blu.opener.standard_hint": "Precasts Whistle and Tingle during 5s+ countdowns when slotted in the spellbook.",
   "ai.blu.changelog.4_2_0.title": "Blue Mage Dungeon Awareness, Dual Presets & Pitfall Hardening",
   "ai.blu.changelog.4_2_0.dungeon": "Integrated DungeonTrashQuery with dungeon-save-burst toggle to save Moon Flute, 90s/120s primal bursts, Surpanakha, Phantom Flurry, and DoTs on dying dungeon trash while bypassing bosses, dummies, and high-end duties.",
   "ai.blu.changelog.4_2_0.presets": "Added preset.high_end and preset.dungeon presets via AddMutation/AddPreset without altering the existing mitigation hotkeys pane.",

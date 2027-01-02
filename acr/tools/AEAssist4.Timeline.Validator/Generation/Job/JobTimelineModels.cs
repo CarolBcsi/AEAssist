@@ -5,11 +5,11 @@ using AEAssist4.Timeline.Validator.Generation.Encounter;
 
 namespace AEAssist4.Timeline.Validator.Generation.Job;
 
-/// <summary>schema v4 职业时间轴脚本清单（<c>.job.json</c>）。</summary>
+/// <summary>schema v5 职业时间轴脚本清单（<c>.job.json</c>）。</summary>
 public sealed record JobTimelineDocument
 {
     [JsonPropertyName("schemaVersion")]
-    public int SchemaVersion { get; init; } = TimelineDocumentValidator.SupportedSchemaVersion;
+    public int SchemaVersion { get; init; } = TimelineDocumentValidator.SupportedJobSchemaVersion;
 
     [JsonPropertyName("kind")]
     public string Kind { get; init; } = "job";
@@ -36,6 +36,10 @@ public sealed record JobTimelineDocument
 
     [JsonPropertyName("encounterHash")]
     public string EncounterHash { get; init; } = string.Empty;
+
+    [JsonPropertyName("opener")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Opener { get; init; }
 
     [JsonPropertyName("scripts")]
     public IReadOnlyList<string> Scripts { get; init; } = [];

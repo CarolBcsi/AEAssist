@@ -13,10 +13,41 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
     internal const long FightEndDumpMs = 10_000;
     internal const long DowntimeDumpMs = 5_000;
     internal const long SerpentsIreGraceMs = 1_500;
+    internal const long ReawakenGraceMs = 1_200;
     internal const int AoeThreshold = 3;
     private const long TimelineBurstHoldMaxWaitMs = 35_000;
 
     internal static readonly uint[] ReawakenFollowUpIds = [Reawaken.CanonicalId];
+
+    internal static readonly uint[] ReawakenSpenderIds =
+    [
+        FirstGeneration.CanonicalId,
+        SecondGeneration.CanonicalId,
+        ThirdGeneration.CanonicalId,
+        FourthGeneration.CanonicalId,
+        Ouroboros.CanonicalId,
+    ];
+
+    private static readonly uint[] ComboLinkIds =
+    [
+        SteelFangs.CanonicalId,
+        ReavingFangs.CanonicalId,
+        HuntersSting.CanonicalId,
+        SwiftskinsSting.CanonicalId,
+        FlankstingStrike.CanonicalId,
+        FlanksbaneFang.CanonicalId,
+        HindstingStrike.CanonicalId,
+        HindsbaneFang.CanonicalId,
+        SteelMaw.CanonicalId,
+        ReavingMaw.CanonicalId,
+        HuntersBite.CanonicalId,
+        SwiftskinsBite.CanonicalId,
+        JaggedMaw.CanonicalId,
+        BloodiedMaw.CanonicalId,
+    ];
+
+    internal static uint CurrentCombo(ICombatFrame frame) =>
+        ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
 
     private readonly struct ForecastEvalState(ViperPolicy policy, ICallbackContext? context)
     {
@@ -122,7 +153,7 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
             ? (int)gauge.AnguineTribute
             : 0;
         var simDread = gauge.DreadCombo;
-        var simCombo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0u;
+        var simCombo = CurrentCombo(frame);
         var simHasHindVenom = HasStatus(frame, HindstungVenomStatus) || HasStatus(frame, HindsbaneVenomStatus);
         var simHasFlankVenom = HasStatus(frame, FlankstungVenomStatus) || HasStatus(frame, FlanksbaneVenomStatus);
         var burstCongested = ReadRaidBuffRemaining(frame, target.ObjectId) > 250

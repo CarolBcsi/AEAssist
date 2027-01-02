@@ -100,6 +100,7 @@ public static class TimelineL4Validator
                 cacheDir,
                 compiledOverride,
                 context.Schedule,
+                context.JsonOpenerOverride,
                 manifest,
                 commandSpecs,
                 origin,
@@ -276,6 +277,7 @@ public static class TimelineL4Validator
         string cacheDir,
         CompiledTimelineScript? compiledOverride,
         TimelineSchedule? schedule,
+        TimelineOpenerOverrideSpec? jsonOpener,
         AcrCapabilityManifest? manifest,
         IReadOnlyDictionary<string, CommandSpec>? commandSpecs,
         string origin,
@@ -310,7 +312,7 @@ public static class TimelineL4Validator
                 return alcWeakRef;
             }
 
-            var extraction = TimelineScriptPlanExtractor.Extract(compiled, schedule);
+            var extraction = TimelineScriptPlanExtractor.Extract(compiled, schedule, jsonOpener, origin);
             if (!extraction.Success || extraction.Plan is null)
             {
                 // Plan diagnostics are reported by L2; still surface a summary if L4 ran standalone.
@@ -417,8 +419,13 @@ public static class TimelineL4Validator
                     pollingCallbacks.Add(w.PollingCallback);
             }
 
+            var openerHooks = jobPlan.OpenerHooks.Bindings;
+            metrics["l4OpenerHookCount"] = openerHooks.Count;
+
             // 预热 JIT，防止冷启动编译影响单帧平均耗时门禁。
             ExecuteSyntheticBurst(host, WarmupFrames, phases, party, entities, statuses, actionCallbacks, pollingCallbacks, prePullActionCallbacks, prePullPollingCallbacks, sampleCountdownMs);
+            if (openerHooks.Count > 0)
+                ExecuteSyntheticOpenerHooks(openerHooks, party, entities, statuses, warmup: true, origin, findings);
             host.ClearBufferedOutputs();
             host.ResetRun();
             hostWarnings.Clear();
@@ -428,6 +435,29 @@ public static class TimelineL4Validator
             var elapsedTicks = Stopwatch.GetTimestamp() - startTicks;
             var avgFrameMs = (elapsedTicks * 1000.0 / Stopwatch.Frequency) / MeasuredFrames;
             metrics["l4AvgFrameMs"] = avgFrameMs;
+
+            if (openerHooks.Count > 0)
+            {
+                var openerStartTicks = Stopwatch.GetTimestamp();
+                var openerFrames = ExecuteSyntheticOpenerHooks(openerHooks, party, entities, statuses, warmup: false, origin, findings);
+                var openerElapsedTicks = Stopwatch.GetTimestamp() - openerStartTicks;
+                var openerAvgMs = (openerElapsedTicks * 1000.0 / Stopwatch.Frequency) / Math.Max(1, openerFrames);
+                metrics["l4OpenerAvgFrameMs"] = openerAvgMs;
+                if (openerAvgMs >= MaxAverageFrameMs)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L4,
+                        ValidationSeverity.Error,
+                        "L4-FRAME-TIME-EXCEEDED",
+                        $"Average opener hook frame time {openerAvgMs:F4}ms exceeds L4 gate (< {MaxAverageFrameMs:F2}ms).",
+                        origin,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["avgMs"] = openerAvgMs.ToString("F4", CultureInfo.InvariantCulture),
+                            ["budgetMs"] = MaxAverageFrameMs.ToString("F2", CultureInfo.InvariantCulture),
+                        }));
+                }
+            }
 
             if (host.IsTripped)
             {
@@ -564,6 +594,136 @@ public static class TimelineL4Validator
             host.EndFrame();
             host.ClearBufferedOutputs();
         }
+    }
+
+    /// <summary>
+    /// 在合成倒计时（-21s..0s）、拉怪衔接窗（PullWindow）与前 30s 战斗帧上压测所有脚本起手 <see cref="OpenerStepHook"/> 回调，
+    /// 断言零异常且不泄漏 ALC 强引用。
+    /// </summary>
+    private static int ExecuteSyntheticOpenerHooks(
+        IReadOnlyList<TimelineOpenerStepHookBinding> openerHooks,
+        PartyMemberSnapshot[] party,
+        EntitySnapshot[] entities,
+        StatusSnapshot[] statuses,
+        bool warmup,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        var baseFrame = default(CombatFrame) with
+        {
+            Player = new PlayerSnapshot(1, JobId.Bard, 100, Vector3.Zero, 0f, 95_000, 100_000, 10_000, 10_000, CurrentTargetObjectId: 10),
+            CurrentTarget = new CurrentTargetSnapshot(10),
+            Party = party,
+            Entities = entities,
+            Statuses = statuses,
+        };
+
+        var settings = new DecisionSettingsRead(null);
+        var reportedExceptions = warmup ? null : new HashSet<string>(StringComparer.Ordinal);
+        var frameCount = 0;
+
+        void InvokeHooksForPhase(in CombatFrame frame, OpenerPhase phase, int gcdElapsed, bool countdownOnly)
+        {
+            for (var h = 0; h < openerHooks.Count; h++)
+            {
+                var binding = openerHooks[h];
+                if (binding.IsCountdown != countdownOnly)
+                    continue;
+
+                var ctx = new OpenerStepContext(
+                    frame,
+                    settings,
+                    h,
+                    binding.StepId,
+                    gcdElapsed,
+                    phase,
+                    1,
+                    new InvocationIdentity(default, InvocationKind.OpenerHook, binding.StepId));
+                try
+                {
+                    _ = binding.Hook(in ctx);
+                }
+                catch (Exception ex)
+                {
+                    if (!warmup && reportedExceptions!.Add(binding.HookKey))
+                    {
+                        var loc = binding.HandlerSpan is { } sp
+                            ? $"{sp.RelativePath}:{Math.Max(1, sp.StartLine)}"
+                            : origin;
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L4,
+                            ValidationSeverity.Error,
+                            "L4-OPENER-HOOK-EXCEPTION",
+                            $"OpenerStepHook '{binding.HandlerKey}' (step '{binding.StepId}') threw {ex.GetType().Name}: {ex.Message}",
+                            loc));
+                    }
+                }
+            }
+        }
+
+        // 1. 倒计时合成轨迹（-21_000ms .. 0ms）。
+        var cdSteps = warmup ? 5 : 42;
+        for (var i = 0; i <= cdSteps; i++)
+        {
+            var remMs = Math.Max(0L, 21_000L - (i * 21_000L / Math.Max(1, cdSteps)));
+            var frame = baseFrame with
+            {
+                Header = new CombatFrameHeader(1_000 + (21_000L - remMs), 1, 1),
+                Encounter = new EncounterSnapshot(false, null, remMs, 1, 1, DutyState.InProgress, 1, false, true, false, 100)
+                {
+                    CountdownState = CountdownLifecycleState.Active,
+                    CountdownGeneration = 1,
+                    CountdownInitialMs = 21_000L,
+                    PullWindowOpen = false,
+                },
+                Opener = new OpenerRuntimeSnapshot(OpenerPhase.Countdown, OpenerSourceKind.Timeline, "timeline", "21s", 0, 1, false, null),
+            };
+            InvokeHooksForPhase(in frame, OpenerPhase.Countdown, 0, countdownOnly: true);
+            frameCount++;
+        }
+
+        // 2. 拉怪衔接窗（PullWindowOpen = true，0ms）。
+        var pullFrames = warmup ? 2 : 10;
+        for (var i = 0; i < pullFrames; i++)
+        {
+            var frame = baseFrame with
+            {
+                Header = new CombatFrameHeader(22_000 + i * 100L, 1, 1),
+                Encounter = new EncounterSnapshot(false, null, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100)
+                {
+                    CountdownState = CountdownLifecycleState.NaturalZero,
+                    CountdownGeneration = 1,
+                    CountdownInitialMs = 21_000L,
+                    PullWindowOpen = true,
+                },
+                Opener = new OpenerRuntimeSnapshot(OpenerPhase.Countdown, OpenerSourceKind.Timeline, "timeline", "21s", 0, 1, false, null),
+            };
+            InvokeHooksForPhase(in frame, OpenerPhase.Countdown, 0, countdownOnly: true);
+            frameCount++;
+        }
+
+        // 3. 进战前 30s 战斗帧（0ms .. 30_000ms）。
+        var combatSteps = warmup ? 5 : 150;
+        for (var i = 0; i < combatSteps; i++)
+        {
+            var elapsedMs = i * 200L;
+            var gcdElapsed = (int)(elapsedMs / 2_500L);
+            var frame = baseFrame with
+            {
+                Header = new CombatFrameHeader(25_000 + elapsedMs, 1, 1),
+                Encounter = new EncounterSnapshot(true, elapsedMs, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100)
+                {
+                    CountdownState = CountdownLifecycleState.Inactive,
+                    CountdownGeneration = 1,
+                    PullWindowOpen = false,
+                },
+                Opener = new OpenerRuntimeSnapshot(OpenerPhase.CombatOpening, OpenerSourceKind.Timeline, "timeline", null, 0, 1, false, null),
+            };
+            InvokeHooksForPhase(in frame, OpenerPhase.CombatOpening, gcdElapsed, countdownOnly: false);
+            frameCount++;
+        }
+
+        return frameCount;
     }
 
     private static void ValidateEncounterScripts(

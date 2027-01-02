@@ -90,22 +90,6 @@ public sealed class SettingsDrawerTests
         Assert.Null(SettingRows.DescribeDefault(order, Localize, "on", "off"));
     }
 
-    [Fact]
-    public void TheQuickPanelOpenerRowAppearsOnlyForADropdownNamedOpener()
-    {
-        var inSettings = new RotationUi([Burst], [Opener], []);
-        Assert.Same(Opener, SettingRows.FindOpener(inSettings, out var isSetting));
-        Assert.True(isSetting);
-
-        var inControls = new RotationUi([Opener], [], []);
-        Assert.Same(Opener, SettingRows.FindOpener(inControls, out isSetting));
-        Assert.False(isSetting);
-
-        // 同名但不是下拉项（比如一个开关）不算起手选择。
-        var toggleNamedOpener = new UiControl("opener", "loc.opener", UiControlKind.Toggle, SettingValue.FromBool(true));
-        Assert.Null(SettingRows.FindOpener(new RotationUi([Burst], [toggleNamedOpener], []), out _));
-    }
-
     // 设置面板贴着状态胶囊展开：先看游戏窗口里胶囊上下哪边放得下，左右放不下就换成右对齐，始终留在窗口里。
     [Fact]
     public void TheSettingsPanelOpensNextToTheCapsuleOnWhicheverSideHasRoom()

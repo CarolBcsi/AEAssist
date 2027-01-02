@@ -62,7 +62,7 @@ public sealed class PriorityRequestTests
 
         Assert.Equal("hotkey.wardens-paean", template.SourceKey);
         Assert.Equal(PriorityClass.Forced, template.PriorityClass);
-        Assert.Equal(PriorityInterruptionPolicy.InterruptPlan, template.InterruptionPolicy);
+        Assert.Equal(PriorityInterruptionPolicy.Preempt, template.InterruptionPolicy);
         Assert.True(template.TtlMs > 0);
         // 同来源互相替换：连按同一个热键不该在队列里堆一串。
         Assert.Equal(template.SourceKey, template.ReplacementKey);
@@ -112,15 +112,26 @@ public sealed class PriorityRequestTests
     }
 
     [Fact]
-    public void ForcedInterruptsPlanWhileHighRunsBeforeResolver()
+    public void ForcedInterruptsOpenerWhenRequestedWhilePreemptPreservesOpenerAndHighRunsBeforeResolver()
     {
-        var setup = Setup(plan: true);
-        Assert.Equal(PlanRequestResult.Accepted, setup.Scheduler.RequestPlan(new("plan", "test")));
-        Submit(setup, Template("one") with { InterruptionPolicy = PriorityInterruptionPolicy.InterruptPlan });
-        Execute(setup, 100);
-        Assert.Equal(PlanPreviousOutcome.Interrupted, setup.Scheduler.ActivePlanSnapshot!.Value.PreviousOutcome);
-        Assert.Equal(0, setup.Rotation.PlanCalls);
+        // InterruptOpener 显式中止活跃起手。
+        var interruptSetup = Setup(withOpener: true);
+        Execute(interruptSetup, 100);
+        Assert.Equal(OpenerPhase.CombatOpening, interruptSetup.Scheduler.OpenerSnapshot.Phase);
+        Submit(interruptSetup, Template("one") with { InterruptionPolicy = PriorityInterruptionPolicy.InterruptOpener });
+        Execute(interruptSetup, 110);
+        Assert.Equal(OpenerPhase.Aborted, interruptSetup.Scheduler.OpenerSnapshot.Phase);
 
+        // Preempt（默认策略）抢占当前帧但不中止活跃起手。
+        var preemptSetup = Setup(withOpener: true);
+        Execute(preemptSetup, 100);
+        Assert.Equal(OpenerPhase.CombatOpening, preemptSetup.Scheduler.OpenerSnapshot.Phase);
+        Submit(preemptSetup, Template("one") with { InterruptionPolicy = PriorityInterruptionPolicy.Preempt });
+        Execute(preemptSetup, 110);
+        Assert.Equal(OpenerPhase.CombatOpening, preemptSetup.Scheduler.OpenerSnapshot.Phase);
+        Assert.Equal(1u, preemptSetup.Host.LastActualId);
+
+        // High 优先于常规 Resolver。
         var high = Setup();
         Submit(high, Template("two") with { PriorityClass = PriorityClass.High });
         Execute(high, 100);
@@ -131,21 +142,19 @@ public sealed class PriorityRequestTests
     [Theory]
     [InlineData(true, PriorityRequestReason.BurstDisabled, ContractErrorCode.BurstDisabled)]
     [InlineData(false, PriorityRequestReason.AoeDisabled, ContractErrorCode.AoeDisabled)]
-    public void DisablingAnActionCategoryCancelsQueuedRequestsAndSkipsThePlanStepAndResolver(
+    public void DisablingAnActionCategoryCancelsQueuedRequestsAndSkipsMatchingResolver(
         bool disableBurst, PriorityRequestReason requestReason, ContractErrorCode error)
     {
         var settings = new CombatRoutineSettings();
-        var setup = Setup(plan: true, settings: settings, burstResolver: true);
-        var forced = Submit(setup, Template("two") with { InterruptionPolicy = PriorityInterruptionPolicy.InterruptPlan });
+        var setup = Setup(settings: settings, burstResolver: true);
+        var forced = Submit(setup, Template("two") with { InterruptionPolicy = PriorityInterruptionPolicy.InterruptOpener });
         Assert.Equal(PriorityRequestSubmitOutcome.Accepted, forced.Outcome);
-        Assert.Equal(PlanRequestResult.Accepted, setup.Scheduler.RequestPlan(new("plan", "test")));
 
         settings.BurstEnabled = !disableBurst;
         settings.AoeEnabled = disableBurst;
         Assert.Equal(requestReason, Submit(setup, Template("two")).Reason);
         Execute(setup, 100);
 
-        Assert.Equal(PlanPreviousOutcome.Skipped, setup.Scheduler.ActivePlanSnapshot!.Value.PreviousOutcome);
         Assert.Equal(1, setup.Host.Requests);
         Assert.Equal(1u, setup.Host.LastActualId);
         Assert.Single(setup.Scheduler.PriorityRequestHistory.Entries.ToArray(),
@@ -242,40 +251,41 @@ public sealed class PriorityRequestTests
     }
 
     [Fact]
-    public void ForeignConfirmedSubmissionDoesNotAdvanceOrFailTheActivePlan()
+    public void ForeignConfirmedSubmissionDoesNotAdvanceOrFailTheActiveOpener()
     {
-        // plan 等待帧中 High 优先请求提交并 Confirmed：外来 attempt 不得推进（更不得失败）激活中的 plan。
-        var setup = Setup(plan: true, idle: true);
-        Assert.Equal(PlanRequestResult.Accepted, setup.Scheduler.RequestPlan(new("plan", "test")));
-        Submit(setup, Template("one") with { PriorityClass = PriorityClass.High });
+        // 起手等待帧中 High 优先请求提交并 Confirmed：外来 attempt 不得推进或失败激活中的起手。
+        var setup = Setup(withOpener: true, idle: true);
         Execute(setup, 100);
+        Assert.Equal(OpenerPhase.CombatOpening, setup.Scheduler.OpenerSnapshot.Phase);
+        Submit(setup, Template("one") with { PriorityClass = PriorityClass.High });
+        Execute(setup, 110);
         Assert.Equal(1, setup.Host.Requests);
-        Assert.Equal(PlanState.Active, setup.Scheduler.PlanState);
-        // 外来 attempt 确认事件到达：plan 保持 Active 并继续等待自身步骤，不误触发 Bind→Confirmed→AdvanceStep。
-        Execute(setup, 110, [new(CombatEventKind.ActionEffect, 7, 1, 110, 1, 1)]);
-        Assert.Equal(PlanState.Active, setup.Scheduler.PlanState);
+        Assert.Equal(OpenerPhase.CombatOpening, setup.Scheduler.OpenerSnapshot.Phase);
+        // 外来 attempt 确认事件到达：起手保持 CombatOpening 且仍停留在步骤 0。
+        Execute(setup, 120, [new(CombatEventKind.ActionEffect, 7, 1, 120, 1, 1)]);
+        Assert.Equal(OpenerPhase.CombatOpening, setup.Scheduler.OpenerSnapshot.Phase);
+        Assert.Equal(0, setup.Scheduler.OpenerSnapshot.StepIndex);
     }
 
-    private static SetupState Setup(bool plan = false, bool idle = false, CombatRoutineSettings? settings = null, bool burstResolver = false,
+    private static SetupState Setup(bool withOpener = false, bool idle = false, CombatRoutineSettings? settings = null, bool burstResolver = false,
         IMemApiAction? actions = null)
     {
         var scheduler = settings is null && actions is null ? new CombatScheduler() : new CombatScheduler(settings ?? new(), aoeActions: null, actions: actions);
-        var rotation = new RequestRotation(plan, idle, burstResolver);
+        var rotation = new RequestRotation(withOpener, idle, burstResolver);
         scheduler.InstallPublication(rotation);
-        if (plan) scheduler.RegisterPlans(rotation.Plans);
         CombatFrame frame = default;
-        new CombatFramePublisher(new Source(100), new TargetMemory()).TryPublish(value => frame = value);
-        return new(scheduler, rotation, new Host(), frame);
+        new CombatFramePublisher(new Source(100, inCombat: withOpener), new TargetMemory()).TryPublish(value => frame = value);
+        return new(scheduler, rotation, new Host(), frame, withOpener);
     }
     private static PriorityRequestResult Submit(SetupState setup, PriorityRequestTemplate template) => setup.Scheduler.SubmitPriorityRequest(template, setup.Rotation.SessionKey, setup.Scheduler.Epoch, Invocation(setup.Rotation), setup.Frame, setup.Host, setup.Rotation);
-    private static void Execute(SetupState setup, long nowMs, bool casting = false) => new CombatFramePublisher(new Source(nowMs), new TargetMemory()).TryPublish(frame => setup.Scheduler.ExecuteFrame(frame, new(nowMs, 7, 1000, 2500, 0, casting), setup.Host, setup.Rotation, true, false));
-    private static void Execute(SetupState setup, long nowMs, CombatEvent[] events) => new CombatFramePublisher(new Source(nowMs, events), new TargetMemory()).TryPublish(frame => setup.Scheduler.ExecuteFrame(frame, new(nowMs, 7, 1000, 2500, 0, false), setup.Host, setup.Rotation, true, false));
+    private static void Execute(SetupState setup, long nowMs, bool casting = false) => new CombatFramePublisher(new Source(nowMs, inCombat: setup.InCombat), new TargetMemory()).TryPublish(frame => setup.Scheduler.ExecuteFrame(frame, new(nowMs, 7, 1000, 2500, 0, casting), setup.Host, setup.Rotation, true, false));
+    private static void Execute(SetupState setup, long nowMs, CombatEvent[] events) => new CombatFramePublisher(new Source(nowMs, events, inCombat: setup.InCombat), new TargetMemory()).TryPublish(frame => setup.Scheduler.ExecuteFrame(frame, new(nowMs, 7, 1000, 2500, 0, false), setup.Host, setup.Rotation, true, false));
     private static InvocationIdentity Invocation(RequestRotation rotation) => new(new(new("test.package"), new("test.rotation")), InvocationKind.NamedCommand, "request");
-    private static PriorityRequestTemplate Template(string key) => new("test", new(key), ActionLane.Ogcd, PriorityClass.Forced, 10, AEAssist4.CombatRoutine.Contracts.ActionTarget.Self, WeaveTiming.Asap, 1000, null, null, PriorityInterruptionPolicy.PreservePlan);
+    private static PriorityRequestTemplate Template(string key) => new("test", new(key), ActionLane.Ogcd, PriorityClass.Forced, 10, AEAssist4.CombatRoutine.Contracts.ActionTarget.Self, WeaveTiming.Asap, 1000, null, null, PriorityInterruptionPolicy.PreserveOpener);
     private static ActionIntent Intent(string key) => new(new(key), ActionKind.Ogcd, ActionLane.Ogcd, AEAssist4.CombatRoutine.Contracts.ActionTarget.Self, Source: "test");
 
-    private sealed record SetupState(CombatScheduler Scheduler, RequestRotation Rotation, Host Host, CombatFrame Frame);
-    private sealed class RequestRotation(bool plan = false, bool idle = false, bool burstResolver = false) : IRotationCallbackHost
+    private sealed record SetupState(CombatScheduler Scheduler, RequestRotation Rotation, Host Host, CombatFrame Frame, bool InCombat = false);
+    private sealed class RequestRotation(bool withOpener = false, bool idle = false, bool burstResolver = false) : IRotationCallbackHost
     {
         public PackageSessionKey SessionKey { get; } = PackageSessionKey.Create("request");
         public string Name => "request";
@@ -287,18 +297,20 @@ public sealed class PriorityRequestTests
         public IReadOnlyList<ResolverRegistration> ResolverRegistrations => burstResolver
             ? [new("burst", ResolverLane.Ogcd), new("resolver", ResolverLane.Ogcd)]
             : [new("resolver", ResolverLane.Ogcd)];
-        public IReadOnlyList<PlanDefinition> Plans => plan ? [PlanDefinition.Create("plan", PlanKind.Sequence, PlanActivationPolicy.Explicit).WithSteps([new("step")]).WithCallback((_, _) => PlanStepResult.Wait)] : [];
+        public IReadOnlyList<OpenerProgram> Openers => withOpener
+            ? [OpenerProgram.Create(
+                "opener",
+                "opener.std",
+                combatOpening: new CombatOpeningModule([
+                    new OpeningStep("step", OpenerActionRef.FromAction(new("two")), Target: OpenerTargetSpec.Self, DelayUntilGcdRemainingMs: 500)
+                ]), isDefault: true)]
+            : [];
         public int ResolverCalls { get; private set; }
-        public int PlanCalls { get; private set; }
         public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
         {
             ResolverCalls++;
             return idle ? ResolverResult.NoDecision : ResolverResult.Execute(Intent(resolverKey == "burst" ? "two" : "one"));
         }
-        // 形参必须是 `ICombatFrame`：接口成员收的是它，写成 `CombatFrame` 就不算实现，
-        // 于是这里的 PlanCalls 永远停在 0，`ForcedInterruptsPlanWhileHighRunsBeforeResolver` 里
-        // 那条"plan 一次都没被求值"的断言会变成恒真。
-        public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) { PlanCalls++; return PlanStepResult.Execute(Intent("two")); }
         public void Dispose() { }
     }
     private sealed class Host : IActionExecutionHost
@@ -314,11 +326,11 @@ public sealed class PriorityRequestTests
         public ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target) => ValidationError;
         public bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target) { Requests++; LastActualId = actualId; return true; }
     }
-    private sealed class Source(long nowMs, CombatEvent[]? events = null) : ICombatFrameSnapshotSource
+    private sealed class Source(long nowMs, CombatEvent[]? events = null, bool inCombat = false) : ICombatFrameSnapshotSource
     {
         public long MonotonicTimeMs => nowMs;
         public CombatFrameHeader ReadHeader(long sampledAtMs) => new(sampledAtMs, 1, 1);
-        public PlayerSnapshot? ReadPlayer() => new(7, null, null, default, 0, 100, 100, null, null);
+        public PlayerSnapshot? ReadPlayer() => new(7, null, null, default, 0, 100, 100, null, null, InCombat: inCombat);
         public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count) { count = 0; return true; }
         public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count) { count = 0; return true; }
         public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) { count = 0; return true; }
@@ -331,6 +343,11 @@ public sealed class PriorityRequestTests
             return events.Length;
         }
         public bool TryReadGauge(out JobGaugePayload gauge) { gauge = default; return false; }
-        
+        public bool TryReadEncounter(out EncounterSnapshot encounter)
+        {
+            if (!inCombat) { encounter = default; return false; }
+            encounter = new EncounterSnapshot(true, 100, null, 1, null, DutyState.InProgress, 0, false, false, false, null);
+            return true;
+        }
     }
 }

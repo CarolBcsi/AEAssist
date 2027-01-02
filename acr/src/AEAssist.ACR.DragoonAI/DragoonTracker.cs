@@ -84,7 +84,10 @@ internal sealed class DragoonTracker
             var ownBurstActive = hasLitany
                 ? DragoonPolicy.Remaining(frame, BattleLitanyStatus) > 0
                 : DragoonPolicy.HasStatus(frame, LanceChargeStatus);
-            _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+            if (hasLitany)
+                _burstCadence.ObserveOwnBurst(frame, ownBurstActive, in AEAssist4.Jobs.Dragoon.DragoonActions.BattleLitany);
+            else
+                _burstCadence.ObserveOwnBurst(frame, ownBurstActive, in AEAssist4.Jobs.Dragoon.DragoonActions.LanceCharge);
         }
         else
         {

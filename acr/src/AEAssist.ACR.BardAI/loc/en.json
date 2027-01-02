@@ -19,6 +19,7 @@
   "ai.bard.overlay.controls_title": "AI controls",
   "ai.bard.overlay.hotkeys_title": "AI hotkeys",
   "ai.bard.section.opener": "Opener",
+  "ai.bard.opener.standard": "Standard Countdown Opener (2s Potion & Pull / 0s)",
   "ai.bard.opener": "Party buff landing",
   "ai.bard.opener_hint": "Choose which GCD aligns your raid buffs; holds Raging Strikes and buffs until then.",
   "ai.bard.opener.1g100": "1G100 - compressed 1st-GCD party buffs (Battle Voice + Radiant Finale first, then Raging Strikes)",

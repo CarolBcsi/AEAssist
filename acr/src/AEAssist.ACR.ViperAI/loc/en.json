@@ -1,5 +1,7 @@
 {
   "ai.vpr.section.combat": "Combat Controls",
+  "ai.vpr.opener.standard": "Standard Viper Opener",
+  "ai.vpr.opener.standard_desc": "1s+ supports optional -1.5s pre-potion and Steel Fangs/Writhing Snap pull; 0s hands straight to priority rotation.",
   "ai.vpr.overlay.controls_title": "AI Controls",
   "ai.vpr.overlay.hotkeys_title": "AI Hotkeys",
   "ai.vpr.auto_ranged_filler": "Auto Writhing Snap",

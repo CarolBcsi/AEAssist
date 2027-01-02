@@ -53,7 +53,7 @@ public sealed class RotationManagerTestHarness : IDisposable
             .AddSingleton<IClock>(clock ?? new Clock())
             .BuildServiceProvider();
 
-        CombatRoutineService = CreateUninitializedService(snapshotSource ?? new EmptySnapshotSource());
+        CombatRoutineService = CreateUninitializedService(snapshotSource ?? new EmptySnapshotSource(), Configuration);
 
         var clientStub = client ?? DispatchProxyStub.Create<IMemApiClient>((method, _) => method.Name switch
         {
@@ -110,9 +110,10 @@ public sealed class RotationManagerTestHarness : IDisposable
             _ => DispatchProxyStub.Default(method.ReturnType),
         });
 
-    private static CombatRoutineService CreateUninitializedService(ICombatFrameSnapshotSource snapshotSource)
+    private static CombatRoutineService CreateUninitializedService(ICombatFrameSnapshotSource snapshotSource, Configuration configuration)
     {
         var service = (CombatRoutineService)RuntimeHelpers.GetUninitializedObject(typeof(CombatRoutineService));
+        SetPrivateField(service, "_configuration", configuration);
         SetPrivateField(service, "_execution", new CombatScheduler());
         SetPrivateField(service, "_frames", new CombatFramePublisher(snapshotSource, new TargetMemory()));
         SetPrivateField(service, "_rejections", new TargetRejectionMemory());

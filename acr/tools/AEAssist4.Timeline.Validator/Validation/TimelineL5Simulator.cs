@@ -112,25 +112,26 @@ public static class TimelineL5Simulator
             if (publication?.JobPlan is null && !context.ScriptCompileAttempted && context.ResolvedScriptSources.Count > 0)
             {
                 var standaloneCacheDir = TimelineValidatorRunner.ResolvePersistentScriptCacheDirectory("job");
-                effectiveContext = TimelineValidatorRunner.CompileAndExtractContext(context, standaloneCacheDir, compiledOverride: null);
+                effectiveContext = TimelineValidatorRunner.CompileAndExtractContext(context, standaloneCacheDir, compiledOverride: null, jobOrigin);
                 standaloneCompiled = effectiveContext.CompiledScript;
             }
 
             var jobPlan = publication?.JobPlan ?? effectiveContext.JobPlan;
-            if (jobPlan is null)
+            var effectiveOpener = publication?.OpenerOverride ?? jobPlan?.OpenerOverride ?? effectiveContext.JsonOpenerOverride;
+            if (jobPlan is null && effectiveOpener is null)
             {
                 findings.Add(new ValidationFinding(
                     ValidationLevel.L5,
                     ValidationSeverity.Error,
                     "L5-PLAN-EXTRACTION-FAILED",
-                    "Cannot run L5 simulation because no compiled job plan was extracted from scripts.",
+                    "Cannot run L5 simulation because no compiled job plan or opener override was extracted.",
                     origin));
                 return (findings, metrics);
             }
 
-            var expectedBurstWindows = BuildExpectedBurstWindows(jobPlan);
-            var expectedMitigations = BuildExpectedMitigations(jobPlan);
-            var prePullCountdownMs = ComputePrePullCountdownMs(jobPlan);
+            var expectedBurstWindows = jobPlan is not null ? BuildExpectedBurstWindows(jobPlan) : [];
+            var expectedMitigations = jobPlan is not null ? BuildExpectedMitigations(jobPlan) : [];
+            var prePullCountdownMs = ComputePrePullCountdownMs(jobPlan, effectiveOpener, pkg.Manifest);
             var encounterPositionalLocks = TimelinePositionalScriptAnalyzer.CountEncounterPositionalLocks(schedule);
             var positionalPlan = effectiveContext.PositionalScriptPlan
                 ?? (effectiveContext.ResolvedScriptSources.Count > 0
@@ -140,6 +141,7 @@ public static class TimelineL5Simulator
             var isMeleeJob = InferJobRole(pkg.PrimaryJob) == JobRole.MeleeDps;
             metrics["expectedMitigations"] = expectedMitigations.Count;
             metrics["expectedBurstWindows"] = expectedBurstWindows.Count;
+            metrics["prePullCountdownMs"] = prePullCountdownMs;
             if (hasPositionalMetadata)
             {
                 metrics["encounterPositionalLocks"] = encounterPositionalLocks;
@@ -314,6 +316,29 @@ public static class TimelineL5Simulator
                 }
             }
 
+            // 若时间轴声明了起手覆盖（非 None/Inherit），在非 fastMode 下补充多档倒计时（maxTierMs / 5s / 0s / 提前抢开 / 取消重开）仿真轨迹。
+            if (!fastMode && effectiveOpener is not null
+                && effectiveOpener.Mode is not (TimelineOpenerOverrideMode.None or TimelineOpenerOverrideMode.Inherit))
+            {
+                RunOpenerMultiTierTrajectories(
+                    normalTrajectory,
+                    schedule,
+                    pkg,
+                    resolvedAcrDir,
+                    encounterJson,
+                    jobJson,
+                    effectiveContext.EncounterId,
+                    effectiveContext.ResolvedScriptSources,
+                    effectiveContext.ResolvedEncounterScriptSources,
+                    jobOrigin,
+                    defaultPosition,
+                    prePullCountdownMs,
+                    expectedMitigations,
+                    origin,
+                    findings,
+                    metrics);
+            }
+
             return (findings, metrics);
         }
         finally
@@ -409,6 +434,139 @@ public static class TimelineL5Simulator
         }
     }
 
+    private enum OpenerScenarioMode : byte
+    {
+        Standard = 0,
+        Short5s = 1,
+        ZeroPull = 2,
+        EarlyPull = 3,
+        CancelAndRestart = 4,
+    }
+
+    private static void RunOpenerMultiTierTrajectories(
+        SimulationTrajectory normalTrajectory,
+        TimelineSchedule schedule,
+        ExportedAcrPackage pkg,
+        string resolvedAcrDir,
+        string? encounterJson,
+        string? jobJson,
+        string? encounterId,
+        IReadOnlyList<TimelineScriptSource> resolvedScriptSources,
+        IReadOnlyList<TimelineScriptSource> resolvedEncounterScriptSources,
+        string? jobOrigin,
+        PartyPosition defaultPosition,
+        long maxTierMs,
+        IReadOnlyList<ExpectedMitigation> expectedMitigations,
+        string origin,
+        List<ValidationFinding> findings,
+        Dictionary<string, double> metrics)
+    {
+        var openerSimLen = Math.Min(normalTrajectory.SimDurationMs, 45_000L);
+        var openerBaseTraj = normalTrajectory with { SimDurationMs = openerSimLen };
+        var effectiveMaxMs = Math.Max(maxTierMs, 15_000L);
+
+        var scenarios = new (string Name, OpenerScenarioMode Mode, long CountdownMs)[]
+        {
+            ($"opener-{effectiveMaxMs / 1_000}s", OpenerScenarioMode.Standard, effectiveMaxMs),
+            ("opener-5s", OpenerScenarioMode.Short5s, 5_000L),
+            ("opener-0s", OpenerScenarioMode.ZeroPull, 0L),
+            ("opener-early-pull", OpenerScenarioMode.EarlyPull, effectiveMaxMs),
+            ("opener-cancel-restart", OpenerScenarioMode.CancelAndRestart, effectiveMaxMs),
+        };
+
+        var earlyMitigations = expectedMitigations
+            .Where(static m => !m.IsCountdown && m.TriggerOffsetMs <= 30_000L)
+            .ToArray();
+
+        foreach (var (name, mode, cdMs) in scenarios)
+        {
+            var scenarioTraj = openerBaseTraj with { Name = name };
+            var res = ExecuteTrajectory(
+                scenarioTraj,
+                schedule,
+                pkg,
+                resolvedAcrDir,
+                encounterJson,
+                jobJson,
+                encounterId,
+                resolvedScriptSources,
+                resolvedEncounterScriptSources,
+                jobOrigin,
+                captureTimeline: true,
+                partyPositionOverride: defaultPosition,
+                prePullCountdownMs: cdMs,
+                openerMode: mode);
+
+            metrics[$"{name}.failedActions"] = res.FailedActions;
+            metrics[$"{name}.openerPhase"] = (double)res.FinalOpenerPhase;
+
+            if (!res.TimelineActivated)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L5,
+                    ValidationSeverity.Error,
+                    "L5-INTERPRETER-REJECTED",
+                    $"Opener trajectory '{name}': timeline was not activated ({res.ErrorDetail ?? "unknown reason"}).",
+                    origin));
+                continue;
+            }
+
+            if (res.FailedActions > 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L5,
+                    ValidationSeverity.Error,
+                    "L5-OPENER-FAILED-ACTIONS",
+                    $"Opener trajectory '{name}' recorded {res.FailedActions} failed/timed-out action attempt(s) (expected 0).",
+                    origin));
+            }
+
+            if (mode == OpenerScenarioMode.CancelAndRestart && res.CancelledWindowPhantomActions > 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L5,
+                    ValidationSeverity.Error,
+                    "L5-OPENER-PHANTOM-PULL",
+                    $"Opener trajectory '{name}' executed {res.CancelledWindowPhantomActions} phantom action(s) after countdown cancel.",
+                    origin));
+            }
+
+            if (mode == OpenerScenarioMode.Standard && res.FinalOpenerPhase == OpenerPhase.Aborted)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L5,
+                    ValidationSeverity.Error,
+                    "L5-OPENER-ABORTED",
+                    $"Opener trajectory '{name}' aborted unexpectedly during standard countdown/opening.",
+                    origin));
+            }
+
+            if (res.FinalOpenerPhase == OpenerPhase.CombatOpening)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L5,
+                    ValidationSeverity.Warning,
+                    "L5-OPENER-INCOMPLETE-HANDOFF",
+                    $"Opener trajectory '{name}' remained in CombatOpening after {openerSimLen}ms without completing handoff.",
+                    origin));
+            }
+
+            if (earlyMitigations.Length > 0)
+            {
+                VerifyScheduledMitigations(scenarioTraj, res, earlyMitigations, defaultPosition, origin, findings);
+                if (res.UnconfirmedCommands > 0)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-UNCONFIRMED-COMMAND",
+                        $"Opener trajectory '{name}': {res.UnconfirmedCommands} early combat mitigation confirmation(s) expired.",
+                        origin));
+                }
+            }
+        }
+    }
+
     private static TrajectoryRunResult ExecuteTrajectory(
         SimulationTrajectory traj,
         TimelineSchedule schedule,
@@ -422,7 +580,8 @@ public static class TimelineL5Simulator
         string? jobOrigin,
         bool captureTimeline,
         PartyPosition? partyPositionOverride = null,
-        long prePullCountdownMs = 0)
+        long prePullCountdownMs = 0,
+        OpenerScenarioMode openerMode = OpenerScenarioMode.Standard)
     {
         var tempConfigDir = Path.Combine(Path.GetTempPath(), "ae-l5-sim-" + Guid.NewGuid().ToString("N"));
         var tempRuntimeRoot = Path.Combine(Path.GetTempPath(), "ae-l5-rt-" + Guid.NewGuid().ToString("N"));
@@ -434,10 +593,11 @@ public static class TimelineL5Simulator
             if (captureTimeline && jobJson is not null)
                 StageTimelineFiles(tempRuntimeRoot, pkg.Info.RotationId.Value, encounterJson, jobJson, encounterId, resolvedScriptSources, resolvedEncounterScriptSources, jobOrigin);
 
+            var startsPrePull = captureTimeline && prePullCountdownMs > 0 && openerMode != OpenerScenarioMode.ZeroPull;
             var world = new SimulatedCombatWorld();
             var role = InferJobRole(pkg.PrimaryJob);
             world.SetPlayer(SimulatedPlayer.Default with { Job = pkg.PrimaryJob, Level = 100, Role = role });
-            world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress, IsHighEndDuty = true });
+            world.SetEncounter(world.Encounter with { InCombat = !startsPrePull, DutyState = DutyState.InProgress, IsHighEndDuty = true });
 
             var jobDefinition = JobCatalog.For(pkg.PrimaryJob);
             if (jobDefinition is not null)
@@ -465,7 +625,7 @@ public static class TimelineL5Simulator
                     break;
                 }
             }
-            var initialBoss = CreateBossSimEntity(driver, 0, BossMaxHp, 0, null, 0, bossTargetObjectId);
+            var initialBoss = CreateBossSimEntity(driver, 0, BossMaxHp, 0, null, 0, bossTargetObjectId, inCombat: !startsPrePull);
             world.SetParty(initialParty);
             world.SetEntities(BuildWorldEntities(world.Player, initialBoss, initialParty, driver, 0, null, 0));
             world.SetCurrentTarget(BossObjectId);
@@ -539,8 +699,48 @@ public static class TimelineL5Simulator
             ulong simSeq = 0;
             byte lastWeatherId = 1;
 
-            if (captureTimeline && prePullCountdownMs > 0)
+            var cancelledPhantomActions = 0;
+
+            if (captureTimeline && openerMode == OpenerScenarioMode.CancelAndRestart && prePullCountdownMs > 0)
             {
+                // 第一段：15s 倒计时在 -8s 取消，静默 2s 验证无幽灵动作。
+                const long initialCancelStartMs = 15_000L;
+                const long cancelAtRemainingMs = 8_000L;
+                world.SetEncounter(world.Encounter with
+                {
+                    InCombat = false,
+                    CombatElapsedMs = null,
+                    CountdownRemainingMs = initialCancelStartMs,
+                    WeatherId = lastWeatherId,
+                });
+                for (long pre = 0; pre < initialCancelStartMs - cancelAtRemainingMs; pre += StepMs)
+                {
+                    world.Advance(StepMs);
+                    host.MockFramework.TriggerFrame();
+                }
+
+                var usesBeforeCancel = world.UseLog.Count;
+                world.SetEncounter(world.Encounter with
+                {
+                    InCombat = false,
+                    CombatElapsedMs = null,
+                    CountdownRemainingMs = null,
+                    WeatherId = lastWeatherId,
+                });
+                for (long idle = 0; idle < 2_000L; idle += StepMs)
+                {
+                    world.Advance(StepMs);
+                    host.MockFramework.TriggerFrame();
+                }
+                cancelledPhantomActions = Math.Max(0, world.UseLog.Count - usesBeforeCancel);
+            }
+
+            if (captureTimeline && prePullCountdownMs > 0 && openerMode != OpenerScenarioMode.ZeroPull)
+            {
+                var effectiveRunMs = openerMode == OpenerScenarioMode.EarlyPull
+                    ? Math.Max(StepMs, prePullCountdownMs - 3_000L)
+                    : prePullCountdownMs;
+
                 world.SetEncounter(world.Encounter with
                 {
                     InCombat = false,
@@ -548,7 +748,7 @@ public static class TimelineL5Simulator
                     CountdownRemainingMs = prePullCountdownMs,
                     WeatherId = lastWeatherId,
                 });
-                for (long pre = 0; pre < prePullCountdownMs; pre += StepMs)
+                for (long pre = 0; pre < effectiveRunMs; pre += StepMs)
                 {
                     world.Advance(StepMs);
                     host.MockFramework.TriggerFrame();
@@ -688,6 +888,17 @@ public static class TimelineL5Simulator
                     trueNorthCasts++;
             }
 
+            var failedActions = 0;
+            if (world.LastFailureActionId != 0)
+                failedActions++;
+            foreach (var attempt in combat.Snapshot.Attempts)
+            {
+                if (attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut)
+                    failedActions++;
+            }
+
+            var finalOpenerPhase = combat.Snapshot.Opener.Phase;
+
             if (captureTimeline && combat.ActiveTimelineName is null)
             {
                 return new TrajectoryRunResult(
@@ -700,7 +911,10 @@ public static class TimelineL5Simulator
                     PositionalGuidanceFrames: positionalGuidanceFrames,
                     MaxPositionalLockWindows: maxPositionalLockWindows,
                     MaxTrueNorthReservations: maxTrueNorthReservations,
-                    TrueNorthCasts: trueNorthCasts);
+                    TrueNorthCasts: trueNorthCasts,
+                    FailedActions: failedActions,
+                    FinalOpenerPhase: finalOpenerPhase,
+                    CancelledWindowPhantomActions: cancelledPhantomActions);
             }
 
             return new TrajectoryRunResult(
@@ -719,7 +933,10 @@ public static class TimelineL5Simulator
                 positionalGuidanceFrames,
                 maxPositionalLockWindows,
                 maxTrueNorthReservations,
-                trueNorthCasts);
+                trueNorthCasts,
+                failedActions,
+                finalOpenerPhase,
+                cancelledPhantomActions);
         }
         finally
         {
@@ -815,28 +1032,85 @@ public static class TimelineL5Simulator
         return result;
     }
 
-    private static long ComputePrePullCountdownMs(TimelineCompiledJobPlan jobPlan)
+    private static long ComputePrePullCountdownMs(
+        TimelineCompiledJobPlan? jobPlan,
+        TimelineOpenerOverrideSpec? opener,
+        AcrCapabilityManifest? manifest)
     {
         var hasPrePull = false;
         long maxCountdownMs = 0;
-        foreach (var watch in jobPlan.Watches)
+
+        if (jobPlan is not null)
         {
-            if (watch.Kind == TimelineWatchKind.Countdown)
+            foreach (var watch in jobPlan.Watches)
             {
-                hasPrePull = true;
-                if (watch.CountdownRemainingMs > maxCountdownMs)
-                    maxCountdownMs = watch.CountdownRemainingMs;
-            }
-            else if (watch.Kind == TimelineWatchKind.PullInit)
-            {
-                hasPrePull = true;
+                if (watch.Kind == TimelineWatchKind.Countdown)
+                {
+                    hasPrePull = true;
+                    if (watch.CountdownRemainingMs > maxCountdownMs)
+                        maxCountdownMs = watch.CountdownRemainingMs;
+                }
+                else if (watch.Kind == TimelineWatchKind.PullInit)
+                {
+                    hasPrePull = true;
+                }
             }
         }
+
+        void InspectOpenerSpec(TimelineOpenerOverrideSpec? spec)
+        {
+            if (spec is null)
+                return;
+
+            if (spec.Countdown is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { Tracks.Count: > 0 } countdown })
+            {
+                hasPrePull = true;
+                foreach (var track in countdown.Tracks)
+                {
+                    if (track.MinStartCountdownMs > maxCountdownMs)
+                        maxCountdownMs = track.MinStartCountdownMs;
+                    if (track.MaxStartCountdownMs is { } maxStart && maxStart > maxCountdownMs)
+                        maxCountdownMs = maxStart;
+                    foreach (var step in track.Steps)
+                    {
+                        if (step.TriggerKind is CountdownTriggerKind.FixedWindow or CountdownTriggerKind.AtPull
+                            && step.TriggerAtRemainingMs > maxCountdownMs)
+                        {
+                            maxCountdownMs = step.TriggerAtRemainingMs;
+                        }
+                    }
+                }
+            }
+            else if (spec.Mode == TimelineOpenerOverrideMode.SelectPreset
+                     || spec.Countdown is { Mode: TimelineOpenerPartMode.Preset })
+            {
+                var presetId = spec.Countdown?.PresetId ?? spec.PresetId;
+                if (!string.IsNullOrWhiteSpace(presetId) && manifest is { OpenerPresets.Count: > 0 })
+                {
+                    var preset = manifest.OpenerPresets.FirstOrDefault(p => string.Equals(p.Id, presetId, StringComparison.Ordinal));
+                    if (preset is { CountdownTracks.Count: > 0 })
+                    {
+                        hasPrePull = true;
+                        foreach (var trackId in preset.CountdownTracks)
+                        {
+                            var inferredMs = Generation.Job.JobPlanProjector.InferTrackCountdownMs(trackId);
+                            if (inferredMs > maxCountdownMs)
+                                maxCountdownMs = inferredMs;
+                        }
+                    }
+                }
+            }
+
+            foreach (var v in spec.Variants)
+                InspectOpenerSpec(v.Spec);
+        }
+
+        InspectOpenerSpec(opener);
 
         if (!hasPrePull)
             return 0;
 
-        return Math.Clamp(maxCountdownMs + 500L, 1_000L, 15_000L);
+        return Math.Clamp(maxCountdownMs + 500L, 1_000L, 30_000L);
     }
 
     private static List<PartyPosition> CollectExtraPositions(IReadOnlyList<ExpectedMitigation> expected, PartyPosition defaultPosition)
@@ -1587,7 +1861,8 @@ public static class TimelineL5Simulator
         uint castId,
         string? phaseId,
         long phaseElapsed,
-        ulong currentTargetObjectId = PlayerObjectId)
+        ulong currentTargetObjectId = PlayerObjectId,
+        bool inCombat = true)
     {
         var targetable = driver.IsBossTargetable(elapsed, phaseId, phaseElapsed);
         return new SimEntity(new EntitySnapshot(
@@ -1604,7 +1879,7 @@ public static class TimelineL5Simulator
             IsTargetable: targetable,
             IsHostile: true,
             IsDead: false,
-            InCombat: true,
+            InCombat: inCombat,
             CurrentHp: bossHp,
             MaxHp: BossMaxHp,
             CurrentMp: null,
@@ -1785,7 +2060,10 @@ public static class TimelineL5Simulator
         int PositionalGuidanceFrames = 0,
         int MaxPositionalLockWindows = 0,
         int MaxTrueNorthReservations = 0,
-        int TrueNorthCasts = 0);
+        int TrueNorthCasts = 0,
+        int FailedActions = 0,
+        OpenerPhase FinalOpenerPhase = OpenerPhase.Inactive,
+        int CancelledWindowPhantomActions = 0);
 
     private sealed class PhaseTrajectoryDriver
     {

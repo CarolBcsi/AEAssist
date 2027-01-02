@@ -1,5 +1,7 @@
 {
   "ai.drg.section.combat": "战斗与爆发",
+  "ai.drg.opener.standard": "标准龙骑士起手",
+  "ai.drg.opener.standard_desc": "1秒及以上倒计时支持 -1.5 秒可选预吃爆发药与精准刺/贯穿尖开怪；0秒直接交还常规循环。",
   "ai.drg.overlay.controls_title": "AI 控制",
   "ai.drg.overlay.hotkeys_title": "热键",
   "ai.drg.hold_jump_moving": "移动时暂缓跳跃位移",

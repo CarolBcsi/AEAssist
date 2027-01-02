@@ -82,7 +82,7 @@ internal sealed class PriorityRequestQueue
         return -1;
     }
 
-    // 选择：lane 升序 → 类别内 priority 降序 → 创建序（FIFO）→ id；仅放行当前窗口允许的请求。
+    // 选择：lane 升序 → 类别内 priority 降序 → 创建序（FIFO）→ id；仅放行当前窗口允许的请求（支持用户 Forced GCD 热键覆盖排队 GCD）。
     public PendingPriorityRequest? Select(
         PriorityClass priorityClass,
         ExecutionWindow window,
@@ -90,14 +90,23 @@ internal sealed class PriorityRequestQueue
         CastSubmissionGate castGate = default,
         IActionExecutionHost? customHotkeyHost = null,
         long nowMs = 0,
-        IMemApiAction? actions = null)
+        IMemApiAction? actions = null,
+        bool canOverwriteQueuedGcd = false)
     {
         PendingPriorityRequest? selected = null;
         for (var index = 0; index < _requests.Count; index++)
         {
             var candidate = _requests[index];
-            if (candidate.Template.PriorityClass != priorityClass
-                || !ExecutionWindowGates.Allows(candidate.Intent, window, forced: priorityClass == PriorityClass.Forced))
+            if (candidate.Template.PriorityClass != priorityClass)
+                continue;
+
+            var isUserForcedGcdOverwrite = priorityClass == PriorityClass.Forced
+                && canOverwriteQueuedGcd
+                && !window.CanSubmitGcd
+                && candidate.Intent.Lane == ActionLane.Gcd
+                && (candidate.IsCustomHotkey || candidate.SourceKind == InvocationKind.Hotkey);
+            if (!isUserForcedGcdOverwrite
+                && !ExecutionWindowGates.Allows(candidate.Intent, window, forced: priorityClass == PriorityClass.Forced))
                 continue;
             if (candidate.IsCustomHotkey)
             {
@@ -114,7 +123,7 @@ internal sealed class PriorityRequestQueue
             }
             if (candidate.IsCustomHotkey && customHotkeyHost is not null && candidate.Frozen.Target is not null)
             {
-                var validation = customHotkeyHost.ValidateCustomHotkeyCandidate(candidate);
+                var validation = customHotkeyHost.ValidateCustomHotkeyCandidate(candidate, isUserForcedGcdOverwrite);
                 if (validation is ContractErrorCode.ActionUnavailable or ContractErrorCode.OutOfRange
                     or ContractErrorCode.LineOfSightBlocked or ContractErrorCode.WindowUnavailable)
                 {

@@ -405,7 +405,7 @@
           </div>
           <button id="axis-generate" class="primary" data-i18n="axis.generate">生成副本轴与职业轴</button>
           <button id="axis-validate" data-i18n="axis.validate">校验 L1–L5</button>
-          <button id="axis-export" data-i18n="axis.export">下载 v4 草稿包</button>
+          <button id="axis-export" data-i18n="axis.export">下载 v4/v5 草稿包</button>
           <div id="axis-status" role="status"></div>
           <small data-i18n="axis.draft">仅生成草稿。请核对阶段、高伤点与技能冷却。</small>
         </div>
@@ -413,7 +413,11 @@
       <section class="island">
         <div class="panel-header">
           <h2 data-i18n="axis.chart">战斗时间轴</h2>
-          <div class="btn-row">
+          <div class="btn-row axis-toolbar">
+            <label id="axis-tier-wrap" class="axis-tier-wrap" hidden>
+              <span data-i18n="axis.countdownTier">倒计时档位</span>
+              <select id="axis-tier" class="xs" aria-label="Countdown tier"></select>
+            </label>
             <button id="axis-add-phase" class="xs" data-i18n="axis.addPhase">＋阶段</button>
             <button id="axis-add-event" class="xs" data-i18n="axis.addEvent">＋机制</button>
             <select id="axis-zoom" class="xs" aria-label="Zoom">

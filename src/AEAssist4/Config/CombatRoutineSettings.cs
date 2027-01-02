@@ -136,6 +136,14 @@ public sealed class CombatRoutineSettings
         set => _timelineOptions = value is null ? new(StringComparer.Ordinal) : new(value, StringComparer.Ordinal);
     }
 
+    private Dictionary<string, OpenerPreferenceEntry> _openerPreferences = new(StringComparer.Ordinal);
+    // 按 "{packageId}:{rotationId}" 持久化的用户起手偏好（预设、倒计时档位、忽略时间轴、自定义起手 JSON）。
+    public Dictionary<string, OpenerPreferenceEntry> OpenerPreferences
+    {
+        get => _openerPreferences;
+        set => _openerPreferences = value is null ? new(StringComparer.Ordinal) : new(value, StringComparer.Ordinal);
+    }
+
     internal int EffectiveSecondWindHpThresholdPercent => Math.Clamp(
         SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
     internal int EffectiveBloodbathHpThresholdPercent => Math.Clamp(
@@ -342,5 +350,26 @@ public sealed class CombatRoutineSettings
             return false;
         map[optionKey] = value;
         return true;
+    }
+
+    internal static string MakeOpenerPreferenceKey(RotationIdentity identity)
+        => $"{identity.PackageId.Value}:{identity.RotationId.Value}";
+
+    internal OpenerPreferenceEntry? GetOpenerPreference(RotationIdentity identity)
+    {
+        if (string.IsNullOrWhiteSpace(identity.PackageId.Value) || string.IsNullOrWhiteSpace(identity.RotationId.Value))
+            return null;
+        return _openerPreferences.TryGetValue(MakeOpenerPreferenceKey(identity), out var entry) ? entry : null;
+    }
+
+    internal OpenerPreferenceEntry GetOrCreateOpenerPreference(RotationIdentity identity)
+    {
+        var key = MakeOpenerPreferenceKey(identity);
+        if (!_openerPreferences.TryGetValue(key, out var entry) || entry is null)
+        {
+            entry = new OpenerPreferenceEntry();
+            _openerPreferences[key] = entry;
+        }
+        return entry;
     }
 }

@@ -48,5 +48,6 @@
   "ai.ast.card.ewer": "The Ewer",
   "ai.ast.card.spire": "The Spire",
   "ai.ast.card.lord": "Lord of Crowns",
-  "ai.ast.card.lady": "Lady of Crowns"
+  "ai.ast.card.lady": "Lady of Crowns",
+  "ai.ast.opener.standard": "Standard (Draw + Star + Malefic Precast)"
 }

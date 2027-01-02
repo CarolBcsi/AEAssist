@@ -1,6 +1,8 @@
 {
   "ai.rpr.section.opener": "开怪与准备",
   "ai.rpr.section.combat": "战斗控制",
+  "ai.rpr.opener.standard": "标准勾刃预读起手",
+  "ai.rpr.opener.standard_desc": "5秒及以上倒计时缺失时自动补播魂种，并按实际咏唱时间与延迟动态预读勾刃开怪；0秒交还常规循环。",
   "ai.rpr.overlay.controls_title": "AI 控制",
   "ai.rpr.overlay.hotkeys_title": "AI 热键",
   "ai.rpr.auto_enshroud": "自动进入夜游魂衣",

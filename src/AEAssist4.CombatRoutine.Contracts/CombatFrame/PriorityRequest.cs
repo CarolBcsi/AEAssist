@@ -12,13 +12,15 @@ public enum PriorityClass : byte
     Forced
 }
 
-/// <summary>请求是否允许打断进行中的 plan。</summary>
+/// <summary>请求与进行中起手的交互策略。</summary>
 public enum PriorityInterruptionPolicy : byte
 {
-    /// <summary>保留当前 plan，请求排队等待。</summary>
-    PreservePlan,
-    /// <summary>打断当前 plan，请求立即执行。</summary>
-    InterruptPlan
+    /// <summary>保留当前起手，请求排队等待。</summary>
+    PreserveOpener = 0,
+    /// <summary>非破坏性单帧抢占：允许请求在当前帧优先提交并暂停起手步超时计时，不清除起手绑定、不中止起手。</summary>
+    Preempt = 1,
+    /// <summary>中止当前起手并立即执行请求。</summary>
+    InterruptOpener = 2
 }
 
 /// <summary>回调或命名流程提交的有界请求模板；宿主在接受时解析目标并签发 RequestId。</summary>

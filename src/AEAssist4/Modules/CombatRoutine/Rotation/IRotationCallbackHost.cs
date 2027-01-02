@@ -35,7 +35,7 @@ public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
     string Kind => "Combat";
     RotationContentKind ContentKind => RotationContentKind.Both;
     IReadOnlyList<ResolverRegistration> ResolverRegistrations => [];
-    IReadOnlyList<PlanDefinition> Plans => [];
+    IReadOnlyList<OpenerProgram> Openers => [];
     IReadOnlyList<Command> NamedCommands => [];
     PackageSessionKey SessionKey => default;
     ActionCatalog ActionCatalog => ActionCatalog.Empty;
@@ -58,7 +58,44 @@ public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
     /// <summary>故障详情，供 UI 显示。</summary>
     string? FaultDetail => null;
     ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch);
-    PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) => PlanStepResult.Wait;
+    /// <summary>调用起手步骤动态钩子（在包调用租约与异常边界内执行；未注册时回退直接委托）。</summary>
+    OpenerHookResult InvokeOpenerHook(
+        string openerId,
+        string stepId,
+        ICombatFrame frame,
+        int stepIndex,
+        int gcdElapsedCount,
+        OpenerPhase phase,
+        long epoch,
+        OpenerStepHook? directHook = null)
+    {
+        if (directHook is null)
+            return OpenerHookResult.Wait;
+        var context = new OpenerStepContext(
+            frame,
+            new DecisionSettingsRead(SettingsValues),
+            stepIndex,
+            stepId,
+            gcdElapsedCount,
+            phase,
+            epoch,
+            new InvocationIdentity(default, InvocationKind.OpenerHook, stepId));
+        return directHook(in context);
+    }
+
+    /// <summary>调用起手步骤动态钩子（携带来源归属、倒计时轨道与步骤标识，仅 ACR 内置步骤走注册回调表隔离路由）。</summary>
+    OpenerHookResult InvokeOpenerHook(
+        string openerId,
+        OpenerSourceKind sourceKind,
+        string trackId,
+        string stepId,
+        ICombatFrame frame,
+        int stepIndex,
+        int gcdElapsedCount,
+        OpenerPhase phase,
+        long epoch,
+        OpenerStepHook? directHook)
+        => InvokeOpenerHook(openerId, stepId, frame, stepIndex, gcdElapsedCount, phase, epoch, directHook);
     NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch) => NamedCommandResult.Rejected;
     /// <summary>调用命名命令并传入可选时间轴参数。</summary>
     NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch, IReadOnlyDictionary<string, TimelineValue>? arguments)

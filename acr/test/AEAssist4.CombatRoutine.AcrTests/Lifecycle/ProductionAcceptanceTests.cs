@@ -1151,7 +1151,7 @@ public sealed class ProductionAcceptanceTests
 
             var jobJson = $$"""
                 {
-                  "schemaVersion": 4,
+                  "schemaVersion": 5,
                   "kind": "job",
                   "id": "{{name}}-bard",
                   "acrId": "{{acrId}}",
@@ -1570,6 +1570,8 @@ public sealed class ProductionAcceptanceTests
                 .SetValue(service, new TargetRejectionMemory());
             typeof(CombatRoutineService).GetField("_targetAdmissionLog", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(service, new TargetSelectionLog());
+            typeof(CombatRoutineService).GetField("_configuration", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(service, new Configuration());
             return service;
         }
 

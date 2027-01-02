@@ -125,6 +125,21 @@ public interface ICombatRoutineService
     CombatActivitySnapshot ReadActivitySnapshot() => default;
     /// <summary>触发一条轮播示例提示，便于设置页预览与界面自动化校验。</summary>
     void TriggerActivityPreview() { }
+
+    /// <summary>读取当前生效起手与可选内置预设、倒计时档位、时间轴/自定义覆盖的只读快照。</summary>
+    OpenerSelectorSnapshot GetOpenerSelectorSnapshot() => OpenerSelectorSnapshot.Empty;
+    /// <summary>选择当前循环的 ACR 内置起手预设（null=自动默认，OpenerSelectorSnapshot.OffPresetId=显式关闭）。</summary>
+    void SetSelectedOpenerPreset(string? openerId) { }
+    /// <summary>设置倒计时起手轨道模式及可选显式倒计时长度（毫秒）。</summary>
+    void SetOpenerCountdownMode(OpenerCountdownMode mode, long? explicitCountdownMs = null) { }
+    /// <summary>设置是否忽略当前活跃时间轴覆盖的起手。</summary>
+    void SetIgnoreTimelineOpener(bool ignore) { }
+    /// <summary>导入或清除当前循环的用户自定义起手 JSON（与 .job.json v5 "opener" 同源）；传入 null 清除。</summary>
+    bool TrySetUserCustomOpenerJson(string? name, string? json, out string? error)
+    {
+        error = null;
+        return false;
+    }
 }
 
 // 调度服务反向调用的宿主接口（设置当前 rotation）。

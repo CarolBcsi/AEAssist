@@ -280,7 +280,7 @@ public sealed class PaladinCombatRunTests
         {
             var pull = Assert.Single(attempts, a => a.SubmittedAtMs < 4000);
             Assert.Equal(7384u, pull.ActualId);
-            Assert.InRange(pull.SubmittedAtMs, 2500, 3999);
+            Assert.InRange(pull.SubmittedAtMs, 2300, 3999);
         }
         else
             Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 4000);

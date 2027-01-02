@@ -145,11 +145,16 @@ internal readonly ref struct MachinistContext
 
     public bool Forecast => EvalMode != GcdEvalMode.Execute;
     public bool HasLevel => Level > 0;
-    public bool CanSubmitGcdWindow => !Tracker.IsCountdownCancelled && Frame.ExecutionWindow.PrePullOpenMs is not > 0 && Frame.ExecutionWindow.CanSubmitGcd;
+    private bool IsCountdownCancelledBlocked =>
+        Frame.Encounter.CountdownState == CountdownLifecycleState.Cancelled
+        && Frame.Encounter.InCombat != true
+        && !FrameQuery.IsCurrentTargetInCombat(Frame);
+
+    public bool CanSubmitGcdWindow => !IsCountdownCancelledBlocked && !OpenerStateQuery.WaitingForPull(Frame) && Frame.ExecutionWindow.CanSubmitGcd;
     public bool CanEvaluateAttackGcd => HasLevel && HasAttack && (Forecast || CanSubmitGcdWindow);
     public bool CanEvaluateCombatOgcd =>
-        !Tracker.IsCountdownCancelled
-        && Frame.ExecutionWindow.PrePullOpenMs is not > 0
+        !IsCountdownCancelledBlocked
+        && !OpenerStateQuery.WaitingForPull(Frame)
         && Frame.ExecutionWindow.CanSubmitOgcd
         && HasLevel
         && HasAttack;
@@ -329,14 +334,14 @@ internal readonly ref struct MachinistContext
     public bool ReassemblePending =>
         !Reassembled
         && !Tracker.IsReassembleTransitionSettled(Frame, TransitionGraceMs)
-        && PendingEffectQuery.IsTransitionPending(
-            Frame, MachinistActions.Reassemble.Key, TransitionGraceMs, ReassembleFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(
+            Frame, in MachinistActions.Reassemble, TransitionGraceMs, ReassembleFollowUpIds);
     public bool EffectiveReassembled => Reassembled || ReassemblePending;
 
     public bool HyperchargePending =>
         !IsOverheated
-        && PendingEffectQuery.IsTransitionPending(
-            Frame, MachinistActions.Hypercharge.Key, TransitionGraceMs, OverheatFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(
+            Frame, in MachinistActions.Hypercharge, TransitionGraceMs, OverheatFollowUpIds);
 
     public bool IsLastOverheatStackSpent => Tracker.IsLastOverheatStackSpent(Frame);
 
@@ -413,7 +418,7 @@ internal readonly ref struct MachinistContext
         HasGauge
         && Gauge is { IsOverheated: false } heat
         && !ProtectReassemble
-        && !PendingEffectQuery.IsActionOnDebounce(Frame, MachinistActions.Hypercharge.Key, TransitionGraceMs)
+        && !PendingEffectQuery.IsActionOnDebounce(Frame, in MachinistActions.Hypercharge, TransitionGraceMs)
         && (FreeHeat || heat.Heat >= MachinistJobFacts.HeatCost);
 
     public bool WildfireUp =>
@@ -435,7 +440,7 @@ internal readonly ref struct MachinistContext
 
             return !Tracker.HasSettledWildfireOn(target, now)
                 && Tracker.IsPendingWildfireAfterDeath(Frame, target, TransitionGraceMs)
-                && PendingEffectQuery.IsTransitionPending(Frame, MachinistActions.Wildfire.Key, TransitionGraceMs, HyperchargeFollowUpIds);
+                && FollowUpGuard.IsAwaitingStatus(Frame, in MachinistActions.Wildfire, TransitionGraceMs, HyperchargeFollowUpIds);
         }
     }
 

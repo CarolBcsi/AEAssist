@@ -5,47 +5,99 @@ using static AEAssist4.Jobs.Summoner.SummonerJobFacts;
 
 namespace AEAssist.ACR.SummonerAI;
 
-/// <summary>长倒计时补齐宝石兽同行，并在倒计时结束前按实际咏唱时间预读毁灭系起手。</summary>
+/// <summary>
+/// 召唤师 v4 多档起手方案：
+/// 5s 轨道在宝石兽缺失时先补召唤宝石兽，再按动态咏唱时间预读毁灭系起手；
+/// 0s 轨道直接交还常规循环。
+/// </summary>
 internal static class SummonerOpener
 {
-    private const string EnsureCarbuncle = "summon-carbuncle";
-    private const string PullWithRuin = "ruin-pull";
-    private const int CarbuncleLeadMs = 4500;
-    private const int PullLeadMs = 1750;
+    public const string StandardId = "standard";
 
-    public static PlanDefinition Build() => PlanDefinition.Create(
-            "summoner-countdown", PlanKind.Opener, PlanActivationPolicy.Countdown)
-        .WithSteps([
-            new(EnsureCarbuncle, CountdownOffsetMs: CarbuncleLeadMs),
-            new(PullWithRuin, CountdownOffsetMs: PullLeadMs)
-        ]).WithCallback(Advance);
-
-    private static PlanStepResult Advance(ICombatFrame frame, IPlanContext context)
+    /// <summary>构建召唤师内置 v4 起手方案集合。</summary>
+    public static OpenerProgram[] Build()
     {
-        if (!SummonerPolicy.TryState(frame, out _, out var gauge)
-            || OpenerAndManualRecoveryPolicy.PullAlreadyStarted(frame))
-            return PlanStepResult.Complete;
+        var countdown = new CountdownModule(
+        [
+            CommonOpenerBuilder.Track(
+                "5s",
+                minStartCountdownMs: 3_000,
+                maxStartCountdownMs: null,
+                CommonOpenerBuilder.FixedWindowStep(
+                    "summon-carbuncle",
+                    in SummonCarbuncle,
+                    triggerAtRemainingMs: 15_000,
+                    expireBelowRemainingMs: 2_500,
+                    target: OpenerTargetSpec.Self,
+                    hook: CarbuncleHook),
+                CommonOpenerBuilder.DynamicPrecastStep(
+                    "ruin-precast",
+                    in Ruin,
+                    targetImpactOffsetMs: 0,
+                    safetyMarginMs: 100,
+                    target: OpenerTargetSpec.CurrentTarget,
+                    isPullInitiator: true,
+                    hook: RuinPrecastHook)),
+            CommonOpenerBuilder.ZeroSecondTrack("0s", maxStartCountdownMs: 2_999),
+        ]);
 
-        if (context.StepKey == EnsureCarbuncle)
+        return
+        [
+            OpenerProgram.Create(
+                StandardId,
+                "ai.smn.opener.standard",
+                countdown,
+                combatOpening: null,
+                isDefault: true),
+        ];
+    }
+
+    private static OpenerHookResult CarbuncleHook(in OpenerStepContext context)
+    {
+        var frame = context.Frame;
+        if (!SummonerPolicy.TryState(frame, out _, out var gauge)
+            || OpenerStateQuery.PullAlreadyStarted(frame))
+            return OpenerHookResult.CompleteOpener;
+
+        if (gauge.HasCarbuncle
+            || gauge.SummonRemainingMs > 0
+            || FrameQuery.Action(frame, SummonCarbuncle.Key) is not { Availability: Availability.Available, IsUnlocked: true })
         {
-            if (gauge.HasCarbuncle || gauge.SummonRemainingMs > 0
-                || frame.Player.IsMoving == true || frame.Player.IsCasting == true
-                || FrameQuery.CannotHardcast(frame)
-                || !SummonerPolicy.Ready(frame, SummonCarbuncle))
-                return PlanStepResult.Skip;
-            return PlanStepResult.Execute(IntentBuild.Gcd(SummonCarbuncle.Key, ActionTarget.Self, prePull: true).Intent);
+            return OpenerHookResult.Skip;
         }
 
-        if (frame.Player.IsMoving == true || frame.Player.IsCasting == true
+        if (frame.Player.IsMoving == true
+            || frame.Player.IsCasting == true
+            || FrameQuery.CannotHardcast(frame)
+            || !SummonerPolicy.Ready(frame, SummonCarbuncle))
+        {
+            return OpenerHookResult.Wait;
+        }
+
+        return OpenerHookResult.Execute(IntentBuild.Gcd(SummonCarbuncle.Key, ActionTarget.Self).Intent);
+    }
+
+    private static OpenerHookResult RuinPrecastHook(in OpenerStepContext context)
+    {
+        var frame = context.Frame;
+        if (!SummonerPolicy.TryState(frame, out _, out _)
+            || OpenerStateQuery.PullAlreadyStarted(frame))
+            return OpenerHookResult.CompleteOpener;
+
+        var ruinState = FrameQuery.Action(frame, Ruin.Key);
+        if (ruinState is not { Availability: Availability.Available, IsUnlocked: true })
+            return OpenerHookResult.Skip;
+
+        if (frame.Player.IsMoving == true
+            || frame.Player.IsCasting == true
             || FrameQuery.CannotHardcast(frame)
             || !TargetQuery.TryAttackTarget(frame, out _, out var target, AttackRange)
-            || !ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, Ruin.Key), Ruin, frame.AoeDisabled, out _)
-            || !ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Ruin.Key), target))
-            return PlanStepResult.Skip;
+            || !ActionReadyQuery.TryReadyResolved(ruinState, Ruin, frame.AoeDisabled, out _)
+            || !ActionReadyQuery.AcceptsNativeTarget(ruinState, target))
+        {
+            return OpenerHookResult.Wait;
+        }
 
-        var castMs = FrameQuery.Action(frame, Ruin.Key)?.CastTimeMs ?? NormalCastMs;
-        if (OpenerAndManualRecoveryPolicy.ShouldDelayPrecast(frame, castMs, PullLeadMs))
-            return PlanStepResult.Wait;
-        return PlanStepResult.Execute(IntentBuild.Gcd(Ruin.Key, prePull: true).Intent);
+        return OpenerHookResult.Execute(IntentBuild.Gcd(Ruin.Key).Intent);
     }
 }

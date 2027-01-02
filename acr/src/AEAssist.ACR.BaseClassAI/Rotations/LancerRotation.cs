@@ -12,6 +12,14 @@ internal static class LancerRotation
     public const string RotationId = "ai.lnc";
     private const long PowerSurgeRefreshMs = 7_500;
 
+    private static readonly uint[] ComboLinks =
+    [
+        TrueThrustId,
+        VorpalThrustId,
+        FullThrust.CanonicalId,
+        Disembowel.CanonicalId,
+    ];
+
     private static readonly ActionCatalog Catalog = new([
         TrueThrust, VorpalThrust, LifeSurge, SecondWind, LegSweep, Bloodbath,
         PiercingTalon, Disembowel, Feint, FullThrust, LanceCharge, Potion,
@@ -56,7 +64,7 @@ internal static class LancerRotation
 
         if (TargetQuery.CanReach(frame, TrueThrust.Key, target, MeleeRange))
         {
-            var comboActionId = BaseClassSupport.ActiveCombo(frame);
+            var comboActionId = BaseClassSupport.ActiveCombo(frame, ComboLinks);
             if (comboActionId == VorpalThrustId
                 && level >= FullThrustLevel
                 && BaseClassSupport.ReadyHostile(frame, FullThrust, target, MeleeRange, native))
@@ -107,7 +115,7 @@ internal static class LancerRotation
             && !StatusQuery.HasActiveStatus(frame, frame.Player.ObjectId, LifeSurgeStatus)
             && BaseClassSupport.ReadySelf(frame, LifeSurge))
         {
-            var comboActionId = BaseClassSupport.ActiveCombo(frame);
+            var comboActionId = BaseClassSupport.ActiveCombo(frame, ComboLinks);
             var useNow = (level >= FullThrustLevel && comboActionId == VorpalThrustId)
                 || (level is < FullThrustLevel and >= VorpalThrustLevel && comboActionId == TrueThrustId)
                 || level < VorpalThrustLevel;

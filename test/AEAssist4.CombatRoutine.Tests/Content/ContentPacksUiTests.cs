@@ -64,7 +64,7 @@ public sealed class ContentPacksUiTests
         const string jobRel = "m10s/timeline/jobs/ai.bard/m10s.job.json";
         const string scriptRel = "m10s/timeline/jobs/ai.bard/P1.cs";
         const string encJson = "{\"schemaVersion\":4,\"id\":\"m10s\",\"territoryId\":1323,\"phases\":[{\"id\":\"p1\",\"name\":\"P1\"}]}";
-        const string jobJson = "{\"schemaVersion\":4,\"id\":\"bard-m10s\",\"encounterId\":\"m10s\",\"acrId\":\"ai.bard\",\"scripts\":[\"P1.cs\"]}";
+        const string jobJson = "{\"schemaVersion\":5,\"id\":\"bard-m10s\",\"encounterId\":\"m10s\",\"acrId\":\"ai.bard\",\"scripts\":[\"P1.cs\"]}";
         const string scriptCs = "public sealed class P1Script {}";
 
         var encSha = ContentPackTestFixtures.WriteFile(duties, encRel, encJson);

@@ -10,7 +10,6 @@ namespace AEAssist.ACR.BardAI.Rules;
 /// </summary>
 internal static class BardLevelSyncGcdRules
 {
-    private const long PrePullLeadWindowMs = 800;
     private const long NormalDotRefreshMs = 4_500;
     private const long MinDotApplyLifeMs = 12_000;
     private const long MinDotApplyBeforeDowntimeMs = 9_000;
@@ -22,10 +21,6 @@ internal static class BardLevelSyncGcdRules
     /// <summary>分层路由求值的静态 GCD 优先级阶段表。</summary>
     public static readonly PriorityPhase<BardContext>[] Phases =
     [
-        PriorityPhase<BardContext>.Rule(
-            "level.gcd.pre-pull-guard",
-            PrePullGuard,
-            guard: static (in BardContext ctx) => ctx.IsPrePull),
         PriorityPhase<BardContext>.Rule("level.gcd.barrage-empower", BarrageEmpower),
         PriorityPhase<BardContext>.Rule("level.gcd.blast-arrow", BlastArrow),
         PriorityPhase<BardContext>.Rule("level.gcd.resonant-arrow", ResonantArrow),
@@ -46,19 +41,6 @@ internal static class BardLevelSyncGcdRules
         }
 
         return PriorityChain.EvaluatePhases<BardContext>(Phases, in ctx, out matchedRuleId);
-    }
-
-    private static ResolverResult PrePullGuard(in BardContext ctx)
-    {
-        if (ctx.PrePullOpenMs is > PrePullLeadWindowMs)
-            return ResolverResult.StopLane;
-
-        var targetId = ctx.Targets.Primary.ObjectId;
-        if (ctx.IsReady(BardAction.BurstShot))
-            return ctx.Gcd(BardAction.BurstShot, targetId, prePull: true);
-        if (ctx.IsReady(BardAction.HeavyShot))
-            return ctx.Gcd(BardAction.HeavyShot, targetId, prePull: true);
-        return ResolverResult.StopLane;
     }
 
     // 纷乱箭生效时优先兑现强化后的单体/群攻战技，避免被普通填充吃掉。

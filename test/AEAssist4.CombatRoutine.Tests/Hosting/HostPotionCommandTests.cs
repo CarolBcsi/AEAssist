@@ -306,7 +306,7 @@ public sealed class HostPotionCommandTests
             """);
         File.WriteAllText(Path.Combine(jobDir, "countdown-potion.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "mch",
               "encounterId": "countdown-potion",
@@ -360,7 +360,7 @@ public sealed class HostPotionCommandTests
             """);
         File.WriteAllText(Path.Combine(jobDir, "hold-potion.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "mch",
               "encounterId": "hold-potion",

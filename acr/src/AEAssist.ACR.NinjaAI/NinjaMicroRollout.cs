@@ -286,8 +286,7 @@ internal static class NinjaMicroRollout
         if (NinjaPolicy.Remaining(ctx.Frame, PhantomKamaitachiReadyStatus) > 0 && ctx.InBurst)
             return (byte)(10 + bunshinBonus);
 
-        if (ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: var lastComboId }
-            && lastComboId == GustSlash.CanonicalId)
+        if (NinjaPolicy.CurrentCombo(ctx.Frame) == GustSlash.CanonicalId)
         {
             var finisher = ctx.Level >= 84 ? 15 : ctx.Level >= 78 ? 10 : 5;
             return (byte)(finisher + bunshinBonus);

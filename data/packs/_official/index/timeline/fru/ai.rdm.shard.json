@@ -12,7 +12,7 @@
       "variant": "ai.rdm",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.rdm/fru.job.json",
-      "sha256": "09cadf17d740810ab2b2f57f5f0a76387f967d4d4cf2d77baef78c44a42762b1",
+      "sha256": "ccf2cf0ca154dfde40659f21b7c2681cff41855a68898fcac8d21823bb6075f4",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

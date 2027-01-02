@@ -22,6 +22,8 @@
   "ai.bc.hk.radiant_aegis": "守护之光",
   "ai.bc.hk.swiftcast": "即刻咏唱",
   "ai.bc.hk.lucid": "醒梦",
+  "ai.bc.opener.standard": "标准起手",
+  "ai.bc.opener.standard_hint": "倒计时归零自动远程拉怪并交还常规循环。",
   "ai.bc.changelog.1_0_0.title": "1.0.0",
   "ai.bc.changelog.1_0_0.body": "独立实现九个基础职业的 1–30 级循环与常用职能热键，不依赖特职包。"
 }

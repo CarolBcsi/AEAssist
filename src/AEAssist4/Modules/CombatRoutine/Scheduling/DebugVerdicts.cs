@@ -76,36 +76,30 @@ public readonly record struct SubmitFailureVerdict(
     // 发生时刻（帧时间轴）。
     long AtMs);
 
-// 一次 plan 状态变化。
-public readonly record struct PlanTransitionVerdict(
-    // plan key。
-    string PlanKey,
-    // 这次激活的序号（单调、不重用）。
-    long ActivationId,
-    // 变化后的状态。
-    PlanState State,
-    // 中止原因（未中止为 None）。
-    PlanAbortReason Abort,
-    // 取消原因（未取消为 None）。
-    PlanCancellationReason Cancel,
-    // 当时所在步骤的 key。
-    string StepKey,
-    // 当时所在步骤的下标。
+// 一次起手运行时状态变化。
+public readonly record struct OpenerTransitionVerdict(
+    // 起手标识。
+    string OpenerId,
+    // 起手来源。
+    OpenerSourceKind Source,
+    // 变化后的阶段。
+    OpenerPhase Phase,
+    // 当前倒计时轨道标识（非倒计时阶段为 null）。
+    string? TrackId,
+    // 当前步骤下标。
     int StepIndex,
-    // 该步骤已重试次数。
-    int RetryCount,
-    // 进展序号（只在非 Waited 的状态变化上 +1）。
-    long Progress,
+    // 当前模块总步骤数。
+    int StepCount,
     // 发生时刻（帧时间轴）。
     long AtMs);
 
-// plan 停住不动的两种形态：步骤回调一直给 Wait，或给出了意图但提交门没放行。
-public readonly record struct PlanBlockVerdict(
-    // plan key。
-    string PlanKey,
-    // 卡住的那一步；与 ActionKey 成对读——有 ActionKey 就是卡在提交门，没有就是步骤一直给 Wait。
-    string StepKey,
-    // 那一步想要的动作；窗口被挡时才有值。
+// 起手步骤停住或被提交门挡住的裁决记录。
+public readonly record struct OpenerBlockVerdict(
+    // 起手标识。
+    string OpenerId,
+    // 卡住的步骤标识。
+    string StepId,
+    // 期望的动作键；窗口被挡时才有值。
     string ActionKey,
     // 发生时刻（帧时间轴）。
     long AtMs);
@@ -163,12 +157,12 @@ public sealed record DebugVerdictSnapshot(
     SubmitVerdict? LastSubmitOk,
     // 最近一次提交被拒。
     SubmitFailureVerdict? LastSubmitFailure,
-    // 最近一次 plan 状态变化。
-    PlanTransitionVerdict? LastPlanTransition,
-    // 最近一次 plan 等步骤回调。
-    PlanBlockVerdict? LastPlanWait,
-    // 最近一次 plan 被提交门挡住。
-    PlanBlockVerdict? LastPlanWindowBlock,
+    // 最近一次起手阶段变化。
+    OpenerTransitionVerdict? LastOpenerTransition,
+    // 最近一次起手等待。
+    OpenerBlockVerdict? LastOpenerWait,
+    // 最近一次起手被提交门挡住。
+    OpenerBlockVerdict? LastOpenerWindowBlock,
     // 最近一次"没人给意图"。
     NoDecisionVerdict? LastNoDecision,
     // 最近一次优先级请求被拒。
@@ -179,8 +173,8 @@ public sealed record DebugVerdictSnapshot(
     long SubmitOkCount,
     // 提交被拒次数。
     long SubmitFailureCount,
-    // plan 中止次数。
-    long PlanAbortCount)
+    // 起手异常中止次数。
+    long OpenerAbortCount)
 {
     internal CastBlockVerdict? LastCastBlock { get; init; }
     internal MitigationVerdict? LastMitigation { get; init; }
@@ -200,15 +194,15 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
     private long _lastFrameAtMs;
     private SubmitVerdict? _submitOk;
     private SubmitFailureVerdict? _submitFailure;
-    private PlanTransitionVerdict? _planTransition;
-    private PlanBlockVerdict? _planWait;
-    private PlanBlockVerdict? _planWindowBlock;
+    private OpenerTransitionVerdict? _openerTransition;
+    private OpenerBlockVerdict? _openerWait;
+    private OpenerBlockVerdict? _openerWindowBlock;
     private NoDecisionVerdict? _noDecision;
     private RequestRejectedVerdict? _requestRejected;
     private FaultVerdict? _fault;
     private long _submitOkCount;
     private long _submitFailureCount;
-    private long _planAbortCount;
+    private long _openerAbortCount;
 
     public FaultVerdict? LastFault => _fault;
     public SubmitFailureVerdict? LastSubmitFailure => _submitFailure;
@@ -254,27 +248,24 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
         Advance(atMs);
     }
 
-    public void NotePlanTransition(ActivePlan? plan, long atMs)
+    public void NoteOpenerTransition(in OpenerRuntimeSnapshot opener, long atMs)
     {
-        if (plan is null)
-            return;
-
-        _planTransition = new(plan.PlanKey, plan.ActivationId.Value, plan.State, plan.AbortReason, plan.CancellationReason,
-            plan.StepKey, plan.StepIndex, plan.RetryCount, plan.ProgressSequence, atMs);
-        if (plan.AbortReason != PlanAbortReason.None)
-            _planAbortCount++;
+        _openerTransition = new(opener.ActiveOpenerId ?? string.Empty, opener.Source, opener.Phase,
+            opener.ActiveTrackId, opener.StepIndex, opener.StepCount, atMs);
+        if (opener.Phase == OpenerPhase.Aborted)
+            _openerAbortCount++;
         Advance(atMs);
     }
 
-    public void NotePlanWait(string planKey, string stepKey, long atMs)
+    public void NoteOpenerWait(string openerId, string stepId, long atMs)
     {
-        _planWait = new(planKey, stepKey, string.Empty, atMs);
+        _openerWait = new(openerId, stepId, string.Empty, atMs);
         Advance(atMs);
     }
 
-    public void NotePlanWindowBlock(string planKey, string stepKey, string actionKey, long atMs)
+    public void NoteOpenerWindowBlock(string openerId, string stepId, string actionKey, long atMs)
     {
-        _planWindowBlock = new(planKey, stepKey, actionKey, atMs);
+        _openerWindowBlock = new(openerId, stepId, actionKey, atMs);
         Advance(atMs);
     }
 
@@ -298,8 +289,8 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
 
     public DebugVerdictSnapshot Capture() => new(
         _sequence, _atMs, diagnosticsEnabled, _frameSequence, _lastFrameAtMs,
-        _submitOk, _submitFailure, _planTransition, _planWait, _planWindowBlock, _noDecision, _requestRejected, _fault,
-        _submitOkCount, _submitFailureCount, _planAbortCount)
+        _submitOk, _submitFailure, _openerTransition, _openerWait, _openerWindowBlock, _noDecision, _requestRejected, _fault,
+        _submitOkCount, _submitFailureCount, _openerAbortCount)
     {
         LastCastBlock = _castBlock,
         LastCastCancel = _castCancel,

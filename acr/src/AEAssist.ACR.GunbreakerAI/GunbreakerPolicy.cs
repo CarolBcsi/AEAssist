@@ -12,6 +12,13 @@ internal sealed class GunbreakerPolicy
     internal const long ProcMarginMs = 250;
     internal const long TimelineBurstHoldLimitMs = 10_000;
 
+    private static readonly uint[] ComboLinkIds =
+    [
+        KeenEdge.CanonicalId,
+        BrutalShell.CanonicalId,
+        DemonSlice.CanonicalId
+    ];
+
     internal static readonly BurstWindowOptions BurstOptions = new(
         OpenerDelayMs: 5_000,
         CarryHorizonMs: 15_000,
@@ -74,10 +81,11 @@ internal sealed class GunbreakerPolicy
         else if (!inCombat)
             _combatStartSampledAtMs = long.MinValue;
 
-        var ownBurstActive = inCombat
-            && (HasStatus(frame, NoMercyStatus)
-                || FrameQuery.RecentlyUsedAction(frame, NoMercy.Key, 15_000));
-        _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+        _burstCadence.ObserveOwnBurst(
+            frame,
+            HasStatus(frame, NoMercyStatus),
+            in NoMercy,
+            actionDebounceMs: 15_000);
     }
 
     internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context, AcrTimelineView? timeline)
@@ -164,7 +172,7 @@ internal sealed class GunbreakerPolicy
         out string? matchedRuleId,
         EntitySnapshot? aimedAt = null)
     {
-        if (!TryLevel(frame, out var level))
+        if (!TryLevel(frame, out var level) || OpenerStateQuery.WaitingForPull(frame))
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
@@ -237,10 +245,13 @@ internal sealed class GunbreakerPolicy
         return null;
     }
 
+    internal static uint ActiveCombo(ICombatFrame frame) =>
+        ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
+
     internal static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, EntitySnapshot? target,
         bool withinMeleeRange, int hits)
     {
-        var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+        var combo = ActiveCombo(frame);
 
         var allowAreaComboContinue = hits >= 2
             || (hits > 0 && withinMeleeRange && target is { } enemy && !TargetQuery.IsBossOrHighEndTarget(frame, in enemy));

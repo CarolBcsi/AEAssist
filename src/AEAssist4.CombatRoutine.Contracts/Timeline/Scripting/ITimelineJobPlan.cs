@@ -28,6 +28,12 @@ public interface ITimelineJobPlan
     /// <summary>在指定阶段内声明一段禁止/暂缓自动爆发的阶段本地时间窗 <c>[startMs, endMs)</c>。</summary>
     ITimelineJobPlan HoldBurstWindow(string phaseId, long startMs, long endMs);
 
+    /// <summary>进入起手定制链式构建器（支持预设选择、禁用、分模块覆写或选项变体）。</summary>
+    ITimelineOpenerBuilder Opener();
+
+    /// <summary>通过具名静态方法组配置时间轴起手定制。</summary>
+    ITimelineJobPlan Opener(Action<ITimelineOpenerBuilder> configure);
+
     /// <summary>按副本事件 ID 监听机制响应，支持锚点（起始/命中）、提前量与触发窗口宽度。</summary>
     ITimelineWatchBuilder OnMechanic(
         string eventId,

@@ -50,6 +50,7 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
         return Rotation.Create()
             .ActionCatalog(DarkKnightActions.Catalog)
             .Ui(DarkKnightSettings.Ui)
+            .Openers(DarkKnightOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .Command(DarkKnightCommands.ShirkOtherTank, DarkKnightCommands.SpecShirkOtherTank)

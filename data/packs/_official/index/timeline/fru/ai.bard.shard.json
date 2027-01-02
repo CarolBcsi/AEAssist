@@ -12,7 +12,7 @@
       "variant": "ai.bard",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.bard/fru.job.json",
-      "sha256": "e57b2e5c38c1ad191a531ab271b27a35168170960a24a8e62c9c77233e068b25",
+      "sha256": "03abe2382f07d2de67c4f1e3093ed8e77cdc2ac2899a5ce9a5a081cc9a8c95fe",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

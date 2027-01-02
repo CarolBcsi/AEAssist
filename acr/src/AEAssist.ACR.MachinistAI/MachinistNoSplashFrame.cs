@@ -15,10 +15,16 @@ internal sealed class MachinistNoSplashFrame : ICombatFrame, IDisposable
 
     public bool BlocksCircle { get; private set; }
 
-    public MachinistNoSplashFrame? Bind(ICombatFrame source, ICallbackContext? context)
+    public MachinistNoSplashFrame? Bind(ICombatFrame source, ICallbackContext? context) =>
+        MachinistSettings.NoSplash(context) ? BindCore(source) : null;
+
+    public MachinistNoSplashFrame? Bind(ICombatFrame source, in DecisionSettingsRead settings) =>
+        settings.TryGetSetting(MachinistSettings.NoSplashKey, out var val) && val.Kind == SettingValueKind.Bool && val.Bool
+            ? BindCore(source)
+            : null;
+
+    private MachinistNoSplashFrame BindCore(ICombatFrame source)
     {
-        if (!MachinistSettings.NoSplash(context))
-            return null;
 
         var states = source.ActionStates.Span;
         if (_actions.Length < states.Length)
@@ -128,4 +134,6 @@ internal sealed class MachinistNoSplashFrame : ICombatFrame, IDisposable
     public TargetSignSnapshot TargetSigns => _source!.TargetSigns;
     public long? NextPartyRaidBuffInMs => _source!.NextPartyRaidBuffInMs;
     public bool AnyPartyInterruptReady => _source!.AnyPartyInterruptReady;
+    public OpenerRuntimeSnapshot Opener => _source!.Opener;
+    public ManualInterventionSnapshot ManualIntervention => _source!.ManualIntervention;
 }

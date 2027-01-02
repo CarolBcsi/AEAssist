@@ -104,10 +104,16 @@ public interface IActionExecutionHost
     // **窗口不归它判**——那件事的唯一回答者是 `ExecutionWindowGates.Allows`（`CombatScheduler.Submit` 调它）。
     // 这里若也判一次、用更窄的策略上限，计划的第三插会先被放行、再被拒。
     ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target);
+    /// <summary>提交前的实时复核；<paramref name="allowOverwriteQueuedGcd"/> 为 true 时允许覆盖预排队中的原生 GCD 队列。</summary>
+    ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target, bool allowOverwriteQueuedGcd)
+        => ValidateLive(intent, actualId, target);
     // 队列选择阶段对自定义热键的纯只读预检：默认回退 ValidateLive，宿主服务显式覆写为无副作用实现。
     internal ContractErrorCode ValidateCustomHotkeyCandidate(PendingPriorityRequest candidate)
+        => ValidateCustomHotkeyCandidate(candidate, allowOverwriteQueuedGcd: false);
+    /// <summary>队列选择阶段对自定义热键的纯只读预检，支持放行 Forced GCD 热键覆盖预排队 GCD。</summary>
+    internal ContractErrorCode ValidateCustomHotkeyCandidate(PendingPriorityRequest candidate, bool allowOverwriteQueuedGcd)
         => candidate.Frozen.Target is { } target
-            ? ValidateLive(candidate.Intent, candidate.Frozen.ActualId, target)
+            ? ValidateLive(candidate.Intent, candidate.Frozen.ActualId, target, allowOverwriteQueuedGcd)
             : ContractErrorCode.InvalidTarget;
     bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target);
     // Called only for accepted, journaled movements outside the mechanics queue.

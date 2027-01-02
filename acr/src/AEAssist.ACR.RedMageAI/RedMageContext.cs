@@ -13,12 +13,6 @@ internal readonly ref struct RedMageContext
 {
     private const long PendingGraceMs = 1_500;
 
-    private static readonly ActionCatalogKey[] InstantTriggerKeys =
-    [
-        Acceleration.Key,
-        Swiftcast.Key,
-    ];
-
     private static readonly uint[] InstantFollowUpIds =
     [
         VerthunderIII.CanonicalId,
@@ -97,8 +91,7 @@ internal readonly ref struct RedMageContext
     public bool InCombat => Frame.Encounter.InCombat == true;
     public bool IsProactiveAttack => Frame.IsProactiveAttack;
     public bool IsPrecombatGcd => !IsOgcd && !InCombat && !IsProactiveAttack;
-    public bool PullWindowFallback => Frame.ExecutionWindow.PullWindowOpen
-        && Frame.ExecutionWindow.PrePullOpenMs is not > 0;
+    public bool PullWindowFallback => OpenerStateQuery.CanPullAtZero(Frame, allowEarlyPull: false, leadMs: 0);
 
     public uint Mp => Frame.Player.CurrentMp ?? 0u;
     public bool Moving => Frame.Player.IsMoving == true;
@@ -237,20 +230,13 @@ internal readonly ref struct RedMageContext
         !Dualcast
         && !Swift
         && !Accel
-        && PendingEffectQuery.IsTransitionPending(
-            Frame,
-            InstantTriggerKeys,
-            PendingGraceMs,
-            InstantFollowUpIds);
+        && (FollowUpGuard.IsAwaitingStatus(Frame, in Acceleration, PendingGraceMs, InstantFollowUpIds)
+            || FollowUpGuard.IsAwaitingStatus(Frame, in Swiftcast, PendingGraceMs, InstantFollowUpIds));
 
     public bool ManaficationPending =>
         !ManaficationRange
         && Swordplay == 0
-        && PendingEffectQuery.IsTransitionPending(
-            Frame,
-            Manafication.Key,
-            PendingGraceMs,
-            ManaficationFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in Manafication, PendingGraceMs, ManaficationFollowUpIds);
 
     public bool HoldFinisherForMp =>
         !IsOgcd

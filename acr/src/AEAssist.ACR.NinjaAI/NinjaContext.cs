@@ -39,15 +39,9 @@ internal readonly ref struct NinjaGcdContext(
     public bool HasNearbyHostile => Policy.GetNearbyHostilesCached(Frame) > 0;
     public int TargetAoeHits => Policy.GetTargetAoeHitsCached(Frame, Target);
 
-    public long? PrePullCountdown =>
-        Frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown && Target is not { InCombat: true }
-            ? countdown
-            : null;
+    public bool IsPrePullWindow => OpenerStateQuery.WaitingForPull(Frame);
 
-    public bool IsPrePullWindow => PrePullCountdown is > 0;
-
-    public bool IsPullWindowEngage =>
-        Frame.ExecutionWindow.PullWindowOpen && Frame.ExecutionWindow.PrePullOpenMs is not > 0;
+    public bool IsPullWindowEngage => OpenerStateQuery.CanPullAtZero(Frame, allowEarlyPull: false, leadMs: 0);
 
     public bool IsPrecombatIdle =>
         !IsPrePullWindow
@@ -56,7 +50,6 @@ internal readonly ref struct NinjaGcdContext(
         && !Frame.IsProactiveAttack
         && !FrameQuery.IsCurrentTargetInCombat(Frame);
 
-    public bool IsPrePullOrPrecombat => IsPrePullWindow || IsPrecombatIdle;
     public bool IsCombatPhase => !IsPrePullWindow && (!IsPrecombatIdle || (!Forecast && Target is { InCombat: true }));
 
     public bool HasTenChiJin => NinjaPolicy.HasStatus(Frame, TenChiJinStatus);
@@ -201,9 +194,9 @@ internal readonly ref struct NinjaOgcdContext(
     public bool HasMeisui => NinjaPolicy.HasStatus(Frame, MeisuiStatus);
     public bool HasTenriReady => NinjaPolicy.HasStatus(Frame, TenriJindoReadyStatus);
     public bool IsTrickAttackPending =>
-        PendingEffectQuery.IsTransitionPending(Frame, TrickAttack.Key, NinjaPolicy.TransitionGraceMs);
+        FollowUpGuard.IsAwaitingStatus(Frame, in TrickAttack, NinjaPolicy.TransitionGraceMs, allowCooldown: false);
     public bool IsMeisuiPending =>
-        PendingEffectQuery.IsTransitionPending(Frame, Meisui.Key, NinjaPolicy.TransitionGraceMs);
+        FollowUpGuard.IsAwaitingStatus(Frame, in Meisui, NinjaPolicy.TransitionGraceMs, allowCooldown: false);
 
     public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, Tracker);
     public bool ExpectedSoon => !DumpBeforeFightEnd && BurstClock.ExpectedSoon(GcdMs);

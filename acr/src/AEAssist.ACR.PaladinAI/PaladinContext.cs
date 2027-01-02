@@ -72,12 +72,12 @@ internal readonly ref struct PaladinGcdContext
 
     public bool FightOrFlightPending =>
         FightOrFlightRemainingMs <= 0
-        && PendingEffectQuery.IsTransitionPending(Frame, FightOrFlight.Key, 1_500);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in FightOrFlight, 1_500);
 
     public bool RequiescatPending =>
         RequiescatStacks == 0
         && !HasStatus(Frame, ConfiteorReadyStatus)
-        && PendingEffectQuery.IsTransitionPending(Frame, Requiescat.Key, 1_500);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in Requiescat, 1_500, RequiescatFollowUpIds);
 
     public bool BurstTransitionPending => FightOrFlightPending || RequiescatPending;
 
@@ -163,12 +163,12 @@ internal readonly ref struct PaladinOgcdContext
 
     public bool FightOrFlightPending =>
         FightOrFlightRemainingMs <= 0
-        && PendingEffectQuery.IsTransitionPending(Frame, FightOrFlight.Key, 1_500);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in FightOrFlight, 1_500);
 
     public bool RequiescatPending =>
         RequiescatStacks == 0
         && !HasStatus(Frame, ConfiteorReadyStatus)
-        && PendingEffectQuery.IsTransitionPending(Frame, Requiescat.Key, 1_500);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in Requiescat, 1_500, RequiescatFollowUpIds);
 
     public bool BurstTransitionPending => FightOrFlightPending || RequiescatPending;
 

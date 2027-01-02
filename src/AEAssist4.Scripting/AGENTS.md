@@ -20,8 +20,8 @@
 
 - `CompiledTimelineScript.cs` / `TimelineScriptKind.cs` / `TimelineScriptDiagnostic.cs`
 - `TimelineScriptCompiler.cs` / `TimelineScriptLoadContext.cs` / `TimelineScriptMetadataReferences.cs`
-- `TimelineScriptEntryAnalyzer.cs` / `TimelineScriptShapeAnalyzer.cs` / `TimelineScriptStaticMetadata.cs`
-- `TimelineCompiledJobPlan.cs` / `TimelineScriptPlanExtractor.cs`
+- `TimelineScriptEntryAnalyzer.cs` / `TimelineScriptShapeAnalyzer.cs`（`shape-v7`，含 `plan.Opener(...)` 形状与 `TLSC003` `private static` 钩子/配置方法组检查）/ `TimelineScriptStaticMetadata.cs`
+- `TimelineCompiledJobPlan.cs` / `TimelineOpenerScriptHooks.cs` / `TimelineOpenerMerger.cs`（`.job.json` 与脚本起手合并与 `TLPL020+` 冲突检测）/ `TimelineScriptPlanExtractor.cs`
 - `TimelineCompiledEncounterPlan.cs` / `TimelineEncounterPlanExtractor.cs`
 
 ## 验证

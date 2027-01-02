@@ -58,6 +58,7 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
         return Rotation.Create()
             .ActionCatalog(NinjaActions.Catalog)
             .Ui(NinjaSettings.Ui)
+            .Openers(NinjaOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .ManagesAutoTrueNorth()

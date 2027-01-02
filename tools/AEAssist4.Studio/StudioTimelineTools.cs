@@ -77,6 +77,37 @@ internal sealed class StudioTimelineTools
             throw new InvalidDataException($"Timeline generation failed. {output}");
     }
 
+    public async Task<JsonElement?> TryParseJobProjectionAsync(
+        string root, string profile, string job, CancellationToken token)
+    {
+        if (_validator == null)
+            return null;
+
+        var args = new List<string>
+        {
+            "parse-job", "--encounter", "encounter.json", "--job", job,
+            "--profile", GetProfileFile(profile), "--out", "projection.json",
+        };
+        if (_acr != null)
+        {
+            args.Add("--acr-dir");
+            args.Add(_acr);
+        }
+
+        var (code, _) = await RunAsync(root, token, [.. args]).ConfigureAwait(false);
+        var path = Path.Combine(root, "projection.json");
+        if (code != 0 || !File.Exists(path))
+            return null;
+
+        using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path, token).ConfigureAwait(false));
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            return null;
+        if (doc.RootElement.TryGetProperty("projection", out var projection)
+            && projection.ValueKind == JsonValueKind.Object)
+            return projection.Clone();
+        return null;
+    }
+
     public async Task<JsonElement> ValidateAsync(string root, string profile, string job, CancellationToken token)
     {
         if (_acr == null)

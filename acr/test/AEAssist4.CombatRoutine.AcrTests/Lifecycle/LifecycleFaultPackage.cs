@@ -1,5 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 
+[assembly: CombatRoutinePackage("AEAssist4.Tests.LifecycleFaultPackage", ContractVersion = CombatRoutineContractVersion.Current)]
+
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 测试专用的「作者生命周期回调会抛」ACR 包入口：整个测试程序集按 `<目录名>.dll` 铺进 ACR 目录当入口

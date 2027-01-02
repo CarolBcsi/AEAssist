@@ -582,7 +582,6 @@ public sealed record AcrTimelineApiDocument(
         SettingValueKind.Text => value.Text ?? string.Empty,
         SettingValueKind.Int64 => value.Integer.ToString(CultureInfo.InvariantCulture),
         SettingValueKind.OrderedUniqueList => $"[{string.Join(", ", value.Items ?? [])}]",
-        SettingValueKind.CustomOpenerSteps => $"[{value.OpenerSteps?.Count ?? 0} steps]",
         _ => string.Empty,
     };
 

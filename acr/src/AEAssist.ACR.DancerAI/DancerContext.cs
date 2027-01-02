@@ -56,7 +56,7 @@ internal readonly ref struct DancerGcdContext
         Frame.Encounter.InCombat == true
         || Frame.IsProactiveAttack
         || FrameQuery.IsCurrentTargetInCombat(Frame)
-        || (Frame.ExecutionWindow.PullWindowOpen && Frame.ExecutionWindow.PrePullOpenMs is not > 0);
+        || OpenerStateQuery.CanPullAtZero(Frame, allowEarlyPull: false, leadMs: 0);
 
     public bool AutoPartner => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoPartner, true);
     public bool AutoPreDance => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoPreDance, false);
@@ -89,12 +89,14 @@ internal readonly ref struct DancerGcdContext
     public bool IsFlourishPending =>
         Level >= FinishingMoveLevel
         && FinishingMoveLeft <= GcdRemainingMs
-        && PendingEffectQuery.IsTransitionPending(Frame, DancerActions.Flourish.Key, TransitionGraceMs, FinishingMoveFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in DancerActions.Flourish, TransitionGraceMs, FinishingMoveFollowUpIds);
 
     public bool IsDevilmentStarfallPending =>
         Level >= StarfallDanceLevel
         && StarfallLeft <= GcdRemainingMs
-        && PendingEffectQuery.IsTransitionPending(Frame, DancerActions.Devilment.Key, TransitionGraceMs, StarfallFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in DancerActions.Devilment, TransitionGraceMs, StarfallFollowUpIds);
+
+    public bool IsDanceStartPending => DancerPolicy.IsDanceStartPending(Frame, in Gauge);
 
     public long TechCd => Policy.EffectiveTechnicalCooldown(TechnicalCooldown(Frame), NowMs, FightRemainingMs);
     public bool TargetInFinishRange => IsInFinishRange(Frame, in Target);

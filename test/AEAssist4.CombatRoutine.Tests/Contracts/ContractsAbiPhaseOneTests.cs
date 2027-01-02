@@ -19,8 +19,7 @@ public sealed class ContractsAbiPhaseOneTests
         {
             InvocationKind.Resolver,
             InvocationKind.NamedCommand,
-            InvocationKind.Plan,
-            InvocationKind.PlanStep,
+            InvocationKind.OpenerHook,
             InvocationKind.PriorityRequestSource,
             InvocationKind.Hotkey,
             InvocationKind.Timeline,
@@ -34,9 +33,9 @@ public sealed class ContractsAbiPhaseOneTests
 
         Assert.Equal(kinds.Length, identities.Distinct().Count());
         Assert.All(identities, identity => Assert.Equal(rotation, identity.Rotation));
-        // 既有枚举值不变，v3 只在末尾追加。
-        Assert.Equal(10, (int)InvocationKind.CandidateBuild);
-        Assert.Equal(11, (int)InvocationKind.Outlook);
+        Assert.Equal(2, (int)InvocationKind.OpenerHook);
+        Assert.Equal(9, (int)InvocationKind.CandidateBuild);
+        Assert.Equal(10, (int)InvocationKind.Outlook);
 
         var lifecycleId = identities[(int)InvocationKind.Lifecycle];
         var eventId = identities[(int)InvocationKind.ExecutionEvent];
@@ -162,7 +161,6 @@ public sealed class ContractsAbiPhaseOneTests
             ["text"] = SettingValue.FromText("hello"),
             ["option"] = SettingValue.FromOptionKey("a"),
             ["list"] = SettingValue.FromOrderedUniqueList(["a", "b"]),
-            ["steps"] = SettingValue.FromCustomOpenerSteps([new CustomOpenerStep("s1", "gcd-a", 100, WeaveTiming.Asap)]),
         };
         var read = new DecisionSettingsRead(settings);
         Assert.True(read.IsAvailable);
@@ -172,10 +170,6 @@ public sealed class ContractsAbiPhaseOneTests
         Assert.Equal("hello", read.ReadString("text"));
         Assert.Equal("a", read.ReadOption("option"));
         Assert.Equal(["a", "b"], read.ReadStringList("list"));
-        var step = Assert.Single(read.ReadSteps("steps"));
-        Assert.Equal("s1", step.StepKey);
-        Assert.Equal("gcd-a", step.ActionKey);
-        Assert.Equal(100L, step.CountdownOffsetMs);
         Assert.True(read.TryGetSetting("count", out var countValue));
         Assert.Equal(SettingValueKind.Int64, countValue.Kind);
         Assert.False(read.TryGetSetting("missing", out _));
@@ -727,9 +721,9 @@ public sealed class ContractsAbiPhaseOneTests
             Assert.Equal(1, manager.Snapshot.LoadedRotationCount);
             Assert.Equal(RotationLoadState.Loaded, Assert.Single(manager.Snapshot.Records, item => item.FolderName == folder).State);
             var loaded = Assert.Single(manager.Snapshot.LoadedRotations);
-            Assert.Equal(3, loaded.ContractVersion);
+            Assert.Equal(4, loaded.ContractVersion);
             var rotation = loaded.Rotation;
-            Assert.Equal(3, rotation.ContractVersion);
+            Assert.Equal(4, rotation.ContractVersion);
             Assert.True(rotation.SupportsCandidates("Gcd:main"));
             Assert.False(rotation.SupportsCandidates("Gcd:other"));
             Assert.True(rotation.SupportsOutlook);
@@ -765,7 +759,7 @@ public sealed class ContractsAbiPhaseOneTests
     }
 
     [Fact]
-    public void V1OrV2DeclaredPackageUsingCollaborationCapabilitiesIsRejectedAsInvalidDefinition()
+    public void LegacyV1ToV3PackagesAreRejectedByV4ContractHandshake()
     {
         using var root = new TemporaryDirectory();
         using var harness = new RotationManagerTestHarness(acrRootDirectory: root.Path);
@@ -774,6 +768,7 @@ public sealed class ContractsAbiPhaseOneTests
         {
             ("TestB04V1Caps", "", 1),
             ("TestB04V2Caps", ", ContractVersion = 2", 2),
+            ("TestB04V3CapsOld", ", ContractVersion = 3", 3),
         })
         {
             var dir = Path.Combine(root.Path, folder);
@@ -783,14 +778,13 @@ public sealed class ContractsAbiPhaseOneTests
 
             var record = Assert.Single(manager.Snapshot.Records, item => item.FolderName == folder);
             Assert.Equal(RotationLoadState.Failed, record.State);
-            Assert.Equal(PackageResultReason.InvalidDefinition, record.Reason);
-            Assert.Contains("require ContractVersion 3", record.Message, StringComparison.Ordinal);
-            Assert.Contains($"declared {declared}", record.Message, StringComparison.Ordinal);
+            Assert.Equal(PackageResultReason.IncompatibleContractVersion, record.Reason);
+            Assert.Contains($"Incompatible ContractVersion {declared}", record.Message, StringComparison.Ordinal);
             Assert.Equal(0, manager.Snapshot.LoadedRotationCount);
             Assert.NotNull(manager.LastFailedCandidateContext);
             var weak = manager.LastFailedCandidateContext!;
             CollectUntilUnloaded(weak);
-            Assert.False(weak.IsAlive, $"声明 v{declared} 却使用 v3 协作能力的候选 ALC 未被 GC 回收");
+            Assert.False(weak.IsAlive, $"声明 v{declared} 的旧版候选 ALC 未被 GC 回收");
         }
     }
 
@@ -882,7 +876,6 @@ public sealed class ContractsAbiPhaseOneTests
         {
             Resolvers = new(StringComparer.Ordinal) { ["Gcd:main"] = resolverId },
             Commands = new(StringComparer.Ordinal) { ["legacy.cmd"] = commandId },
-            Plans = new(StringComparer.Ordinal),
             CandidateBuilds = new(StringComparer.Ordinal) { ["Gcd:main"] = buildId },
             CandidateAccepted = new(StringComparer.Ordinal) { ["Gcd:main"] = acceptedId },
             Outlook = withOutlook ? registry.Register(session, PackageCallbackKind.Outlook, (OutlookCallback)probe.Outlook) : null,
@@ -914,7 +907,7 @@ public sealed class ContractsAbiPhaseOneTests
         using System.Collections.Generic;
         using AEAssist4.CombatRoutine.Contracts;
 
-        [assembly: CombatRoutinePackage("test.b04.v3caps", ContractVersion = 3)]
+        [assembly: CombatRoutinePackage("test.b04.v3caps", ContractVersion = 4)]
 
         namespace TestB04V3Caps;
 

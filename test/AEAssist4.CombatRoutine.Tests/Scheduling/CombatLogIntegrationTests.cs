@@ -391,7 +391,6 @@ public sealed class CombatLogIntegrationTests : IDisposable
                 ["Gcd:gcd"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, gcdResolver)
             },
             Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
             Mitigation = registry.Register(sessionKey, PackageCallbackKind.Mitigation, mitResolver)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));

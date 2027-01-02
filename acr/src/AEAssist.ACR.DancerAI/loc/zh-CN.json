@@ -1,5 +1,6 @@
 {
   "ai.dnc.section.opener": "开怪与起手",
+  "ai.dnc.opener.standard": "标准舞步起手（15s 预跳 / 5s 速开）",
   "ai.dnc.section.combat": "战斗与舞伴",
   "ai.dnc.overlay.controls_title": "AI 控制",
   "ai.dnc.overlay.hotkeys_title": "AI 热键",

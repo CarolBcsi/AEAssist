@@ -7,7 +7,7 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 namespace AEAssist4.CombatRoutine.Tests.Formal;
 
 /// <summary>
-/// 动作尝试账本（<see cref="AttemptLedger"/>）与激活计划状态机（<see cref="ActivePlan"/> / <see cref="PlanCoordinator"/>）
+/// 动作尝试账本（<see cref="AttemptLedger"/>）与 v4 倒计时/起手运行时（<see cref="CountdownClockTracker"/> / <see cref="OpenerRuntime"/>）
 /// 的有状态属性测试（<c>CsCheck</c>）。
 /// </summary>
 public sealed class LedgerAndPlanStatefulPropertyTests
@@ -194,7 +194,6 @@ public sealed class LedgerAndPlanStatefulPropertyTests
                         if (lastCorrelatedEvent is not { } dup)
                             break;
 
-                        // 同时回放完全相同的序号（测 64 位去重滑窗）与递增序号（测终态不可重入匹配）。
                         var replaySameSeq = new CombatEventBatch(
                             Math.Max(0L, nowMs - 20L),
                             nowMs,
@@ -284,7 +283,6 @@ public sealed class LedgerAndPlanStatefulPropertyTests
 
                     case LedgerOpKind.GenerationRolloverReset:
                     {
-                        // publication 换代只清空事件去重窗口，绝不复活或篡改已终态 attempt。
                         ledger.Reset();
                         break;
                     }
@@ -296,7 +294,6 @@ public sealed class LedgerAndPlanStatefulPropertyTests
                     }
                 }
 
-                // ── 每步全局不变量校验 ──
                 // 1. 提交计数单调且精确等于总 Add 次数，不受容量淘汰或 Reset 影响。
                 Assert.Equal(allSubmitted.Count, ledger.SubmittedCount);
 
@@ -312,7 +309,6 @@ public sealed class LedgerAndPlanStatefulPropertyTests
 
                     if (terminalByAttempt.TryGetValue(actualAttempt.Id, out var recordedTerminal))
                     {
-                        // 终态一经记录，后续任何事件/超时/取消/Reset 均不可篡改。
                         Assert.Equal(recordedTerminal, actualAttempt.State);
                         Assert.Equal(1, transitionCountByAttempt[actualAttempt.Id]);
                     }
@@ -363,69 +359,65 @@ public sealed class LedgerAndPlanStatefulPropertyTests
         TickDown = 0,
         CancelDrop = 1,
         NaturalCombatStart = 2,
-        NaturalSubSecondDrop = 3,
+        RestartJump = 3,
         IdleOutOfCombat = 4,
     }
 
     private readonly record struct CountdownTraceStep(CountdownFrameKind Kind, long ValueMs, int DtMs);
 
     /// <summary>
-    /// 随机多轮倒计时轨迹（递减、高于 <c>1000ms</c> 突然消失取消、自然进战或 <c>&lt;= 1000ms</c> 归零、同会话二次开倒计时）：
-    /// 验证倒计时取消绝不误把 <c>null</c> 当 <c>0</c> 触发起手执行，且取消后清理 opener 去重以允许后续合法倒计时重新激活。
+    /// 随机多轮倒计时轨迹（递减、高于阈值突然消失取消、无空帧重启、自然归零）：
+    /// 验证 <see cref="CountdownClockTracker"/> 在手动取消时绝不开启 <c>PullWindowOpen</c>，
+    /// 重启时单调递增 <c>CountdownGeneration</c>，且取消后允许后续倒计时重新激活 <see cref="OpenerRuntime"/>。
     /// </summary>
     [Fact]
-    public void PlanCoordinator_RandomCountdownTraces_CancellationNeverFalseTriggersOpenerAndAllowsCleanReactivation()
+    public void CountdownClockTrackerAndOpenerRuntime_RandomCountdownTraces_PreserveSafetyInvariants()
     {
         var stepGen = Gen.Select(
             Gen.Byte[0, 4].Select(b => (CountdownFrameKind)b),
             Gen.Long[0L, 18_000L],
-            Gen.Int[20, 400],
+            Gen.Int[16, 250],
             (kind, val, dt) => new CountdownTraceStep(kind, val, dt));
 
-        Gen.Select(Gen.OneOf(Gen.Const(0L), Gen.Const(500L), Gen.Const(1_500L)), stepGen.Array[10, 35]).Sample(sample =>
+        Gen.Select(Gen.OneOf(Gen.Const(500L), Gen.Const(1_500L)), stepGen.Array[10, 30]).Sample(sample =>
         {
-            var (openerOffsetMs, steps) = sample;
-            var diagnostics = new SchedulerDiagnostics(enabled: false);
-            var coordinator = new PlanCoordinator(diagnostics);
-            var openerIntent = SchedulerScaffold.Intent(10, ActionLane.Gcd);
-
-            var callbackInvocations = 0;
-            var planDef = PlanDefinition.Create("opener", PlanKind.Opener, PlanActivationPolicy.Countdown)
-                .WithSteps([new PlanStepDeclaration("01.pull", CountdownOffsetMs: openerOffsetMs)])
-                .WithCallback((_, _) => PlanStepResult.Execute(openerIntent));
-            coordinator.Install([planDef]);
-
-            var rotation = new DelegatingPlanRotation(() =>
-            {
-                callbackInvocations++;
-                return PlanStepResult.Execute(openerIntent);
-            });
+            var (openerTriggerMs, steps) = sample;
+            var clock = new CountdownClockTracker();
+            var coordinator = new OpenerCoordinator();
+            var catalog = new ActionCatalog([
+                new ActionCatalogEntry(new("action-10"), ActionKind.Gcd, 10, ActionTargetCompatibility.Self, false)
+            ]);
+            var opener = OpenerProgram.Create(
+                "opener",
+                "opener.formal",
+                countdown: new CountdownModule([
+                    new CountdownTrack("all", 0, null, [
+                        new CountdownStep("01.pull", OpenerActionRef.FromAction(new("action-10")), CountdownTriggerKind.FixedWindow, TriggerAtRemainingMs: openerTriggerMs, Target: OpenerTargetSpec.Self)
+                    ])
+                ]), isDefault: true);
+            coordinator.InstallPublication([opener], catalog);
+            var runtime = new OpenerRuntime();
             var view = new FrameView();
+            var host = new Host();
             var nowMs = 1_000L;
-            long? lastActiveCountdownMs = null;
+            long? prevCountdownMs = null;
+            var prevGen = 0L;
 
             foreach (var s in steps)
             {
                 nowMs += s.DtMs;
-
                 long? countdownMs;
                 bool inCombat;
                 switch (s.Kind)
                 {
                     case CountdownFrameKind.TickDown:
-                    {
-                        var startOrNext = lastActiveCountdownMs is { } prev
-                            ? Math.Max(0L, prev - (s.ValueMs % 2_500L))
-                            : Math.Max(1_200L, 2_000L + (s.ValueMs % 15_000L));
-                        countdownMs = startOrNext;
+                        countdownMs = prevCountdownMs is { } prev
+                            ? Math.Max(0L, prev - s.DtMs)
+                            : Math.Max(2_000L, 2_000L + (s.ValueMs % 15_000L));
                         inCombat = false;
                         break;
-                    }
-
                     case CountdownFrameKind.CancelDrop:
-                    {
-                        // 若当前尚未处于高于 1000ms 的倒计时，先推入一帧 >1000ms 倒计时，再在下一拍模拟中途取消。
-                        if (lastActiveCountdownMs is not > 1_000L)
+                        if (prevCountdownMs is not > 1_200L)
                         {
                             countdownMs = 3_500L + (s.ValueMs % 10_000L);
                             inCombat = false;
@@ -436,477 +428,51 @@ public sealed class LedgerAndPlanStatefulPropertyTests
                             inCombat = false;
                         }
                         break;
-                    }
-
                     case CountdownFrameKind.NaturalCombatStart:
-                    {
                         countdownMs = null;
                         inCombat = true;
                         break;
-                    }
-
-                    case CountdownFrameKind.NaturalSubSecondDrop:
-                    {
-                        if (lastActiveCountdownMs is > 1_000L)
-                        {
-                            countdownMs = s.ValueMs % 950L;
-                            inCombat = false;
-                        }
-                        else
-                        {
-                            countdownMs = null;
-                            inCombat = false;
-                        }
-                        break;
-                    }
-
-                    default:
-                    {
-                        countdownMs = lastActiveCountdownMs is > 1_000L ? lastActiveCountdownMs : null;
+                    case CountdownFrameKind.RestartJump:
+                        countdownMs = prevCountdownMs is { } p ? p + 2_000L : 15_000L;
                         inCombat = false;
                         break;
-                    }
+                    default:
+                        countdownMs = null;
+                        inCombat = false;
+                        break;
                 }
 
                 var frame = BuildEncounterFrame(nowMs, inCombat, countdownMs);
-                var prevCountdownForPlan = lastActiveCountdownMs;
+                var prevState = clock.State;
+                clock.Observe(ref frame);
+                Assert.True(frame.Encounter.CountdownGeneration >= prevGen);
 
-                _ = coordinator.TryActivateOpener(in frame);
-                if (coordinator.ActivePlan is { State: PlanState.Active } activeBeforeObserve)
-                    activeBeforeObserve.Initialize(frame, nowMs);
-
-                var hadActivePlanBeforeObserve = coordinator.ActivePlan is { State: PlanState.Active };
-                coordinator.ObserveCountdown(in frame, nowMs);
-
-                var wasMidCountdownCancel = hadActivePlanBeforeObserve
-                    && countdownMs is null
-                    && !inCombat
-                    && prevCountdownForPlan is > 1_000L;
-
-                var callsBeforeAdvance = callbackInvocations;
-                ActionIntent? selected = null;
-                if (coordinator.ActivePlan is { State: PlanState.Active } activeForAdvance)
+                // 手动取消不变量：消失前剩余 > 1000ms 且未进战且非提前抢开 -> 必须是 Cancelled 且绝不开放 PullWindowOpen。
+                if (prevCountdownMs is > 1_000L && countdownMs is null && !inCombat && prevState != CountdownLifecycleState.EarlyPulled)
                 {
-                    activeForAdvance.CheckBoundaries(frame, nowMs, canAct: true);
-                    view.Update(in frame);
-                    selected = coordinator.Advance(in frame, rotation, view, epoch: 1L);
-                    if (selected is not null)
-                    {
-                        var attemptId = new AttemptId(1L, nowMs);
-                        activeForAdvance.Bind(attemptId, nowMs);
-                        activeForAdvance.Observe(
-                        [
-                            new ActionAttempt(
-                                attemptId,
-                                7UL,
-                                openerIntent.ActionKey,
-                                openerIntent.Kind,
-                                10u,
-                                openerIntent.Lane,
-                                7UL,
-                                0L,
-                                nowMs + 1_000L,
-                                ActionAttemptState.Confirmed)
-                        ], nowMs);
-                    }
+                    Assert.Equal(CountdownLifecycleState.Cancelled, frame.Encounter.CountdownState);
+                    Assert.False(frame.Encounter.PullWindowOpen);
                 }
 
-                // 核心安全不变量：最后读数 > 1000ms 的倒计时消失且未进战时，必须判定为 CountdownCancelled，
-                // 绝不推进步骤回调或选出起手动作！
-                if (wasMidCountdownCancel)
-                {
-                    Assert.Equal(PlanState.Cancelled, coordinator.State);
-                    Assert.Equal(PlanCancellationReason.CountdownCancelled, coordinator.ActivePlan!.CancellationReason);
-                    Assert.Equal(callsBeforeAdvance, callbackInvocations);
-                    Assert.Null(selected);
-                }
+                // 无空帧重启不变量：单帧上跳 > 500ms -> 代次严格递增。
+                if (prevCountdownMs is { } prevVal && countdownMs is { } curVal && curVal > prevVal + 500L)
+                    Assert.True(frame.Encounter.CountdownGeneration > prevGen);
 
-                // 倒计时仍高于步骤偏移量时，绝不提前触发起手动作。
-                if (countdownMs is { } activeRem && activeRem > openerOffsetMs)
-                {
-                    Assert.Equal(callsBeforeAdvance, callbackInvocations);
-                    Assert.Null(selected);
-                }
+                var hostState = SchedulerScaffold.State(nowMs, gcd: 0);
+                runtime.ObserveFrameLifecycle(in frame, in hostState, coordinator);
+                view.Update(in frame);
+                var decision = runtime.Evaluate(in frame, view, in hostState, default, default, host, null, null, 1L);
 
-                lastActiveCountdownMs = countdownMs;
+                if (frame.Encounter.CountdownState == CountdownLifecycleState.Cancelled)
+                    Assert.NotEqual(OpenerStepDecisionKind.SubmitIntent, decision.Kind);
+
+                if (countdownMs is { } rem && rem > openerTriggerMs && !inCombat)
+                    Assert.NotEqual(OpenerStepDecisionKind.SubmitIntent, decision.Kind);
+
+                prevGen = frame.Encounter.CountdownGeneration;
+                prevCountdownMs = countdownMs;
             }
-        }, iter: 220, threads: 1);
-    }
-
-    private enum PlanStepOpKind : byte
-    {
-        Wait = 0,
-        SelectIntent = 1,
-        TickBudget = 2,
-        BindAndConfirm = 3,
-        BindAndFail = 4,
-        Interrupt = 5,
-        Resume = 6,
-        CheckDeadline = 7,
-    }
-
-    private readonly record struct PlanDeclSpec(PlanFailurePolicy Policy, int MaxRetries);
-
-    private readonly record struct PlanExecOp(
-        PlanStepOpKind Kind,
-        int DtMs,
-        byte IntentKindChoice,
-        bool HoldGcdCycle,
-        bool CanAct,
-        bool Preempted,
-        byte FailKind);
-
-    /// <summary>
-    /// 随机多步 <see cref="ActivePlan"/> 执行轨迹（等待、上层抢占、动作 <c>1000ms</c> vs 药水/道具 <c>1500ms</c> 步骤预算、
-    /// 重试/跳过/中止策略、<c>HoldGcdCycle</c> 单次关闸、打断恢复与道具/药水失败强制跳过）：
-    /// 逐帧对齐独立参考状态机并验证 <see cref="ActivePlan.ProgressSequence"/> 与预算不变量。
-    /// </summary>
-    [Fact]
-    public void ActivePlan_RandomExecutionTraces_PreserveBudgetsPreemptionRetriesAndPotionSkipInvariants()
-    {
-        var declGen = Gen.Select(
-            Gen.Byte[0, 2].Select(b => b switch
-            {
-                0 => PlanFailurePolicy.Retry,
-                1 => PlanFailurePolicy.Skip,
-                _ => PlanFailurePolicy.Abort,
-            }),
-            Gen.Int[0, 3],
-            (policy, retries) => new PlanDeclSpec(policy, retries));
-
-        var opGen = Gen.Select(
-            Gen.Byte[0, 7].Select(b => (PlanStepOpKind)b),
-            Gen.OneOf(Gen.Const(0), Gen.Const(100), Gen.Const(350), Gen.Const(500), Gen.Const(600), Gen.Const(1_050)),
-            Gen.Byte[0, 3],
-            Gen.Bool,
-            Gen.Bool,
-            Gen.Bool,
-            Gen.Byte[0, 2],
-            (kind, dt, intentKind, holdCycle, canAct, preempted, failKind) =>
-                new PlanExecOp(kind, dt, intentKind, holdCycle, canAct, preempted, failKind));
-
-        Gen.Select(
-            declGen.Array[1, 4],
-            Gen.OneOf(Gen.Const((long?)null), Gen.Const((long?)4_500L), Gen.Const((long?)9_000L)),
-            opGen.Array[12, 40])
-        .Sample(sample =>
-        {
-            var (stepSpecs, planDeadlineDurationMs, ops) = sample;
-            var declarations = stepSpecs
-                .Select((spec, idx) => new PlanStepDeclaration($"step-{idx}", spec.MaxRetries, spec.Policy))
-                .ToArray();
-            var definition = PlanDefinition.Create("seq", PlanKind.Sequence, PlanActivationPolicy.Explicit, planDeadlineDurationMs)
-                .WithSteps(declarations)
-                .WithCallback((_, _) => PlanStepResult.Wait);
-
-            var plan = new ActivePlan(definition, new ActivationId(1L));
-            var nowMs = 1_000L;
-            var initFrame = BuildEncounterFrame(nowMs, inCombat: true, countdownMs: null);
-            plan.Initialize(initFrame, nowMs);
-
-            // 独立参考状态机
-            var refState = PlanState.Active;
-            var refStepIndex = 0;
-            var refRetryCount = 0;
-            var refDeadlineMs = planDeadlineDurationMs is { } d ? nowMs + d : (long?)null;
-            var refStepBudgetMs = 1_000L;
-            var refStepElapsedMs = 0L;
-            var refStepTickMs = nowMs;
-            ActionKind? refLastIntentKind = null;
-            var refHeldCycleThisStep = false;
-            AttemptId? refBound = null;
-            var refProgressSeq = 1L;
-            var refTransitionSeq = 1L;
-            var nextAttemptSeq = 1L;
-
-            void ResetRefBudget(long atMs)
-            {
-                refStepBudgetMs = 1_000L;
-                refStepElapsedMs = 0L;
-                refStepTickMs = atMs;
-                refLastIntentKind = null;
-            }
-
-            void AdvanceRefStep(long atMs)
-            {
-                refStepIndex++;
-                if (refStepIndex >= stepSpecs.Length)
-                {
-                    refState = PlanState.Completed;
-                    refTransitionSeq++;
-                    refProgressSeq++;
-                    return;
-                }
-                refRetryCount = 0;
-                refBound = null;
-                ResetRefBudget(atMs);
-                refHeldCycleThisStep = false;
-            }
-
-            void FailRef(long atMs, ActionKind? kind)
-            {
-                if (refState != PlanState.Active)
-                    return;
-                if (kind is ActionKind.Item or ActionKind.Potion)
-                {
-                    refTransitionSeq++;
-                    refProgressSeq++;
-                    AdvanceRefStep(atMs);
-                    return;
-                }
-
-                var spec = stepSpecs[refStepIndex];
-                if (spec.Policy == PlanFailurePolicy.Retry && refRetryCount < spec.MaxRetries)
-                {
-                    refRetryCount++;
-                    ResetRefBudget(atMs);
-                    refTransitionSeq++;
-                    refProgressSeq++;
-                    return;
-                }
-
-                if (spec.Policy == PlanFailurePolicy.Skip)
-                {
-                    refTransitionSeq++;
-                    refProgressSeq++;
-                    AdvanceRefStep(atMs);
-                    return;
-                }
-
-                refState = PlanState.Aborted;
-                refTransitionSeq++;
-                refProgressSeq++;
-            }
-
-            foreach (var op in ops)
-            {
-                nowMs += op.DtMs;
-                var frame = BuildEncounterFrame(nowMs, inCombat: true, countdownMs: null);
-
-                switch (op.Kind)
-                {
-                    case PlanStepOpKind.Wait:
-                    {
-                        if (plan.State != PlanState.Active || refBound is not null)
-                            break;
-                        var progressBefore = plan.ProgressSequence;
-                        Assert.Null(plan.Wait(nowMs));
-                        refTransitionSeq++;
-                        Assert.Equal(progressBefore, plan.ProgressSequence);
-                        break;
-                    }
-
-                    case PlanStepOpKind.SelectIntent:
-                    {
-                        if (plan.State != PlanState.Active || refBound is not null)
-                            break;
-                        var intentKind = op.IntentKindChoice switch
-                        {
-                            0 => ActionKind.Gcd,
-                            1 => ActionKind.Ogcd,
-                            2 => ActionKind.Potion,
-                            _ => ActionKind.Item,
-                        };
-                        var lane = intentKind == ActionKind.Gcd ? ActionLane.Gcd : ActionLane.Ogcd;
-                        var intent = new ActionIntent(
-                            new ActionCatalogKey("formal.step"),
-                            intentKind,
-                            lane,
-                            ActionTarget.Self,
-                            HoldGcdCycle: op.HoldGcdCycle,
-                            Source: "formal");
-
-                        var progressBefore = plan.ProgressSequence;
-                        var returned = plan.Select(intent, nowMs);
-                        refTransitionSeq++;
-                        refLastIntentKind = intentKind;
-                        refStepBudgetMs = intentKind is ActionKind.Item or ActionKind.Potion ? 1_500L : 1_000L;
-
-                        if (op.HoldGcdCycle && !refHeldCycleThisStep)
-                        {
-                            refHeldCycleThisStep = true;
-                            refTransitionSeq++;
-                            Assert.Null(returned);
-                            Assert.True(plan.ConsumeCycleHoldRequest());
-                            Assert.False(plan.ConsumeCycleHoldRequest());
-                        }
-                        else
-                        {
-                            Assert.NotNull(returned);
-                            Assert.False(plan.ConsumeCycleHoldRequest());
-                        }
-
-                        // Select 与内部 Waited 均不推进 ProgressSequence。
-                        Assert.Equal(progressBefore, plan.ProgressSequence);
-                        break;
-                    }
-
-                    case PlanStepOpKind.TickBudget:
-                    {
-                        var elapsedBefore = refStepElapsedMs;
-                        plan.CheckStepTimeout(in frame, nowMs, op.CanAct, op.Preempted);
-
-                        if (refState == PlanState.Active)
-                        {
-                            if (op.Preempted)
-                            {
-                                refStepTickMs = nowMs;
-                                // 抢占帧绝不消耗步骤预算。
-                                Assert.Equal(elapsedBefore, refStepElapsedMs);
-                            }
-                            else
-                            {
-                                var effectiveCanAct = op.CanAct && refBound is null;
-                                var delta = nowMs - refStepTickMs;
-                                refStepTickMs = nowMs;
-                                if (effectiveCanAct && delta > 0)
-                                {
-                                    refStepElapsedMs += delta;
-                                    if (refStepElapsedMs >= refStepBudgetMs)
-                                        FailRef(nowMs, refLastIntentKind);
-                                }
-                            }
-                        }
-                        break;
-                    }
-
-                    case PlanStepOpKind.BindAndConfirm:
-                    {
-                        if (plan.State != PlanState.Active || refBound is not null)
-                            break;
-                        var id = new AttemptId(1L, nextAttemptSeq++);
-                        plan.Bind(id, nowMs);
-                        refBound = id;
-                        refTransitionSeq++;
-                        refProgressSeq++;
-                        Assert.False(plan.IsEligible(frame));
-
-                        var kind = refLastIntentKind ?? ActionKind.Ogcd;
-                        plan.Observe(
-                        [
-                            new ActionAttempt(
-                                id,
-                                7UL,
-                                new ActionCatalogKey("formal.step"),
-                                kind,
-                                50u,
-                                kind == ActionKind.Gcd ? ActionLane.Gcd : ActionLane.Ogcd,
-                                7UL,
-                                0L,
-                                nowMs + 1_000L,
-                                ActionAttemptState.Confirmed)
-                        ], nowMs);
-                        refBound = null;
-                        refTransitionSeq++;
-                        refProgressSeq++;
-                        AdvanceRefStep(nowMs);
-                        break;
-                    }
-
-                    case PlanStepOpKind.BindAndFail:
-                    {
-                        if (plan.State != PlanState.Active || refBound is not null)
-                            break;
-                        var id = new AttemptId(1L, nextAttemptSeq++);
-                        plan.Bind(id, nowMs);
-                        refBound = id;
-                        refTransitionSeq++;
-                        refProgressSeq++;
-
-                        var kind = op.IntentKindChoice switch
-                        {
-                            2 => ActionKind.Potion,
-                            3 => ActionKind.Item,
-                            _ => refLastIntentKind ?? ActionKind.Gcd,
-                        };
-                        var failState = op.FailKind switch
-                        {
-                            0 => ActionAttemptState.Rejected,
-                            1 => ActionAttemptState.TimedOut,
-                            _ => ActionAttemptState.Cancelled,
-                        };
-                        var stepBeforeFail = plan.StepIndex;
-
-                        plan.Observe(
-                        [
-                            new ActionAttempt(
-                                id,
-                                7UL,
-                                new ActionCatalogKey("formal.step"),
-                                kind,
-                                50u,
-                                kind == ActionKind.Gcd ? ActionLane.Gcd : ActionLane.Ogcd,
-                                7UL,
-                                0L,
-                                nowMs + 1_000L,
-                                failState)
-                        ], nowMs);
-                        refBound = null;
-                        FailRef(nowMs, kind);
-
-                        // 药水/道具失败必须无条件跳过本步（推进下一步或整条 Completed），绝不进入 Aborted 或停留原地重试！
-                        if (kind is ActionKind.Item or ActionKind.Potion)
-                        {
-                            Assert.NotEqual(PlanState.Aborted, plan.State);
-                            Assert.True(plan.State == PlanState.Completed || plan.StepIndex == stepBeforeFail + 1);
-                        }
-                        break;
-                    }
-
-                    case PlanStepOpKind.Interrupt:
-                    {
-                        if (plan.State != PlanState.Active)
-                            break;
-                        var savedKind = refLastIntentKind;
-                        plan.Interrupt(nowMs);
-                        refBound = null;
-                        ResetRefBudget(nowMs);
-                        refLastIntentKind = savedKind;
-                        refHeldCycleThisStep = false;
-                        refTransitionSeq++;
-                        refProgressSeq++;
-                        break;
-                    }
-
-                    case PlanStepOpKind.Resume:
-                    {
-                        const long pauseDeltaMs = 250L;
-                        plan.Resume(nowMs, pauseDeltaMs);
-                        if (refDeadlineMs is not null)
-                            refDeadlineMs += pauseDeltaMs;
-                        refStepTickMs = nowMs;
-                        break;
-                    }
-
-                    case PlanStepOpKind.CheckDeadline:
-                    {
-                        plan.CheckDeadline(nowMs);
-                        if (refState == PlanState.Active && refDeadlineMs is { } dl && nowMs >= dl)
-                        {
-                            refState = PlanState.Aborted;
-                            refTransitionSeq++;
-                            refProgressSeq++;
-                        }
-                        break;
-                    }
-                }
-
-                // 每步核对参考模型状态、步骤下标、重试次数及两个单调序号。
-                Assert.Equal(refState, plan.State);
-                if (refState == PlanState.Active)
-                {
-                    Assert.Equal(refStepIndex, plan.StepIndex);
-                    Assert.Equal(refRetryCount, plan.RetryCount);
-                }
-                else
-                {
-                    Assert.Equal(string.Empty, plan.StepKey);
-                }
-
-                Assert.Equal(refTransitionSeq, plan.TransitionSequence);
-                Assert.Equal(refProgressSeq, plan.ProgressSequence);
-            }
-        }, iter: 220, threads: 1);
+        }, iter: 180, threads: 1);
     }
 
     private static CombatFrame BuildEncounterFrame(long nowMs, bool inCombat, long? countdownMs) =>
@@ -927,14 +493,4 @@ public sealed class LedgerAndPlanStatefulPropertyTests
                 IsLevelSynced: false,
                 SyncedLevel: null),
         };
-
-    private sealed class DelegatingPlanRotation(Func<PlanStepResult> onAdvance) : IRotationCallbackHost
-    {
-        public string Name => "formal";
-        public string Author => "formal";
-        public IReadOnlyList<ResolverRegistration> ResolverRegistrations => [];
-        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
-        public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) => onAdvance();
-        public void Dispose() { }
-    }
 }

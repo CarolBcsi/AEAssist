@@ -206,7 +206,7 @@ public sealed class EncounterSensorRuntimeTests
         var jobPath = Path.Combine(jobDir, "dual-route.job.json");
         File.WriteAllText(jobPath, $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "dual-route",
@@ -522,7 +522,7 @@ public sealed class EncounterSensorRuntimeTests
 
         File.WriteAllText(Path.Combine(jobDir, "async-dual.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "async-dual",

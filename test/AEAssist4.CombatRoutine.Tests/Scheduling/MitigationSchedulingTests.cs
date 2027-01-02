@@ -621,7 +621,7 @@ public sealed class MitigationSchedulingTests
         var callback = registry.Register(session, PackageCallbackKind.Mitigation, Assert.IsType<MitigationCallback>(frozen.Mitigation));
         var identity = new RotationIdentity(new PackageId("pkg"), new RotationId("rot"));
         var metadata = new RotationMetadata(identity, "Test", "Author", [JobId.Bard], 1, 100, "Combat");
-        var callbacks = new PackageCallbackMap { Resolvers = [], Commands = [], Plans = [], Mitigation = callback };
+        var callbacks = new PackageCallbackMap { Resolvers = [], Commands = [], Mitigation = callback };
         using var proxy = new PackageRotationProxy(registry, session, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
 
         Assert.Equal(!throws, proxy.ResolveMitigation(Frame(100, []), request, 1).HasValue);
@@ -878,7 +878,7 @@ public sealed class MitigationSchedulingTests
             new("instant-tb", 15_000, 7002, "Instant Buster", 0, 0,
                 TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p1"),
             new("low-mech", 20_000, 7003, "Low Mechanic", 0, 0,
-                TimelineEncounterEventKind.Mechanic, TimelineDamageType.Unknown, TimelineEventSeverity.Low, "p1"),
+                TimelineEncounterEventKind.Mechanic, TimelineDamageType.Unknown, TimelineEventSeverity.Low, "p1")
         };
         var schedule = new TimelineSchedule(60_000, [], [], [], [], [], new TimelinePhaseGraph("p1",
         [

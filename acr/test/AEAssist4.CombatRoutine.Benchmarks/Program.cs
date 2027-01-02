@@ -74,7 +74,7 @@ var profiles = new[]
     Profile("frame publisher", static () => new PublisherScenario()),
     Profile("full Bard no-decision", static () => new Scenario(rotation: NoDecisionRotation(64))),
     Profile("AoE geometry", static () => new GeometryScenario()),
-    Profile("dynamic Plan wait/retry", static () => WaitingPlan()),
+    Profile("dynamic Plan wait/retry", static () => new WaitingOpenerScenario()),
     Profile("priority replacement", static () => new ReplacementScenario()),
     Profile("event correlation", static () => Correlation()),
     Profile("Submitted weave reservation", static () => Reservation()),
@@ -456,15 +456,6 @@ static List<string> Compare(
 static HarnessRotation NoDecisionRotation(int count) => new(
     Enumerable.Range(0, count).Select(index => new ResolverRegistration($"resolver-{index}", ResolverLane.Ogcd)).ToArray(),
     static _ => ResolverResult.NoDecision);
-static Scenario WaitingPlan()
-{
-    var scheduler = new CombatScheduler(false);
-    scheduler.RegisterPlans([PlanDefinition.Create("waiting", PlanKind.Sequence, PlanActivationPolicy.Explicit)
-        .WithSteps(Enumerable.Range(0, 30).Select(index => new PlanStepDeclaration($"wait-{index}")))
-        .WithCallback((_, _) => PlanStepResult.Wait)]);
-    scheduler.RequestPlan(new("waiting", "benchmark"));
-    return new(scheduler: scheduler);
-}
 static Scenario Correlation()
 {
     var scheduler = new CombatScheduler(false);
@@ -1800,6 +1791,110 @@ sealed class HighDensityRaidScenario : IFrameScenario, IScenarioReport, IScenari
     }
 }
 
+// v4 起手运行时等待/重试热路径：在同一零分配场景内周期切换倒计时（Countdown）与进战起手（CombatOpening）等待评估。
+sealed class WaitingOpenerScenario : IFrameScenario
+{
+    private readonly CombatScheduler _scheduler = new(false);
+    private readonly HeadlessCombatHarness _harness = new();
+    private readonly HarnessExecutionHost _host = new();
+    private readonly WaitingOpenerRotation _rotation = new();
+    private readonly Action<CombatFrame> _execute;
+    private int _cycleFrame;
+
+    public WaitingOpenerScenario()
+    {
+        _execute = Execute;
+        _harness.ConfigureActions([new ActionSamplerEntry(new("opener-action"), 10, (byte)ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false)]);
+        _scheduler.InstallPublication(_rotation);
+    }
+
+    public void Frame()
+    {
+        _harness.NowMs += 50;
+        var phase = _cycleFrame++;
+        if (_cycleFrame >= 200)
+            _cycleFrame = 0;
+
+        if (phase < 100)
+        {
+            var remainingMs = 15_000L - (phase * 50L);
+            _harness.Encounter = new EncounterSnapshot(false, null, remainingMs, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
+            if (_harness.Player is { } player && player.InCombat == true)
+                _harness.Player = player with { InCombat = false };
+        }
+        else
+        {
+            var combatMs = (phase - 100) * 50L;
+            _harness.Encounter = new EncounterSnapshot(true, combatMs, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
+            if (_harness.Player is { } player && player.InCombat != true)
+                _harness.Player = player with { InCombat = true };
+        }
+
+        _harness.Publish(_execute);
+    }
+
+    private void Execute(CombatFrame frame)
+        => _scheduler.ExecuteFrame(frame, _harness.OpenState(), _host, _rotation, true, false);
+
+    public void Dispose() => _scheduler.UnloadPublication();
+
+    private sealed class WaitingOpenerRotation : IRotationCallbackHost
+    {
+        private static readonly OpenerStepHook WaitHook = static (in OpenerStepContext _) => OpenerHookResult.Wait;
+        private static readonly ActionCatalogKey OpenerActionKey = new("opener-action");
+
+        public string Name => "waiting-opener";
+        public string Author => "benchmark";
+        public string Kind => "Combat";
+        public IReadOnlyList<JobId> SupportedJobs => [JobId.Bard];
+        public int MinLevel => 1;
+        public int MaxLevel => 100;
+        public IReadOnlyList<ResolverRegistration> ResolverRegistrations => [new("none", ResolverLane.Gcd)];
+        public IReadOnlyList<OpenerProgram> Openers { get; } =
+        [
+            OpenerProgram.Create(
+                "benchmark-wait",
+                "benchmark-wait",
+                new CountdownModule(
+                [
+                    new CountdownTrack(
+                        "15s",
+                        10_000,
+                        null,
+                        [
+                            new CountdownStep(
+                                "cd-wait",
+                                OpenerActionRef.FromAction(OpenerActionKey),
+                                CountdownTriggerKind.FixedWindow,
+                                TriggerAtRemainingMs: 15_000,
+                                ExpireBelowRemainingMs: 1_000,
+                                Hook: WaitHook),
+                        ]),
+                ]),
+                new CombatOpeningModule(
+                    [
+                        new OpeningStep(
+                            "open-wait",
+                            OpenerActionRef.FromAction(OpenerActionKey),
+                            FailurePolicy: OpenerStepFailurePolicy.Retry,
+                            MaxRetries: 3,
+                            StepTimeoutMs: 60_000,
+                            Hook: WaitHook),
+                    ],
+                    FallbackMode: OpeningFallbackMode.StrictWait,
+                    DefaultManualDeviation: ManualDeviationPolicy.HandBackToRotation,
+                    MaxDurationMs: 60_000),
+                isDefault: true),
+        ];
+        public IReadOnlyList<Command> NamedCommands => [];
+        public PackageSessionKey SessionKey { get; } = PackageSessionKey.Create("benchmark-opener");
+        public ActionCatalog ActionCatalog { get; } = new([new(OpenerActionKey, ActionKind.Gcd, 10, ActionTargetCompatibility.Hostile, false)]);
+        public IReadOnlyDictionary<string, SettingValue>? SettingsValues { get; set; }
+        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
+        public void Dispose() { }
+    }
+}
+
 // 优先级请求替换路径：同一模板每帧提交两次，测替换与合并的开销。
 sealed class ReplacementScenario : IFrameScenario
 {
@@ -1807,7 +1902,7 @@ sealed class ReplacementScenario : IFrameScenario
     private readonly HeadlessCombatHarness _harness = new();
     private readonly HarnessExecutionHost _host = new();
     private readonly ReplacementRotation _rotation = new();
-    private readonly PriorityRequestTemplate _template = new("benchmark", new("benchmark-action"), ActionLane.Ogcd, PriorityClass.High, 1, AEAssist4.CombatRoutine.Contracts.ActionTarget.Self, WeaveTiming.Asap, 1000, null, "replace", PriorityInterruptionPolicy.PreservePlan);
+    private readonly PriorityRequestTemplate _template = new("benchmark", new("benchmark-action"), ActionLane.Ogcd, PriorityClass.High, 1, AEAssist4.CombatRoutine.Contracts.ActionTarget.Self, WeaveTiming.Asap, 1000, null, "replace", PriorityInterruptionPolicy.PreserveOpener);
     public ReplacementScenario() => _scheduler.InstallPublication(_rotation);
     public void Frame()
     {
@@ -1830,7 +1925,7 @@ sealed class ReplacementScenario : IFrameScenario
         public int MinLevel => 1;
         public int MaxLevel => 100;
         public IReadOnlyList<ResolverRegistration> ResolverRegistrations => [new("none", ResolverLane.Always)];
-        public IReadOnlyList<PlanDefinition> Plans => [];
+        public IReadOnlyList<OpenerProgram> Openers => [];
         public IReadOnlyList<Command> NamedCommands => [];
         public PackageSessionKey SessionKey { get; } = PackageSessionKey.Create("benchmark");
         public RotationIdentity Identity { get; } = new(new("benchmark"), new("replacement"));

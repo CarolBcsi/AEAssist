@@ -29,7 +29,7 @@ internal sealed class BlmWindowFixture : IDisposable
 
     private readonly Assembly _assembly;
 
-    public BlmWindowFixture(int contractVersion = 3)
+    public BlmWindowFixture(int contractVersion = CombatRoutineContractVersion.Current)
     {
         var path = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, PackageAssembly);
         Assert.True(File.Exists(path), $"Built package assembly not found: {path}");
@@ -50,11 +50,35 @@ internal sealed class BlmWindowFixture : IDisposable
         var commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal);
         foreach (var kv in Frozen.CommandHandlers)
             commands[kv.Key] = Registry.Register(Session, PackageCallbackKind.NamedCommand, kv.Value);
-        var plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal);
-        foreach (var plan in Frozen.Plans)
+        Dictionary<(string OpenerId, bool IsCountdown, string TrackId, string StepId), CallbackId>? openerHooks = null;
+        foreach (var opener in Frozen.Openers)
         {
-            if (plan.Callback is { } callback)
-                plans[plan.Key] = Registry.Register(Session, PackageCallbackKind.PlanStep, callback);
+            if (opener.Countdown is { } cd)
+            {
+                foreach (var track in cd.Tracks)
+                {
+                    var trackId = track.TrackId ?? string.Empty;
+                    foreach (var step in track.Steps)
+                    {
+                        if (step.Hook is { } hook)
+                        {
+                            openerHooks ??= new();
+                            openerHooks[(opener.Id, true, trackId, step.StepId)] = Registry.Register(Session, PackageCallbackKind.OpenerHook, hook);
+                        }
+                    }
+                }
+            }
+            if (opener.CombatOpening is { } opening)
+            {
+                foreach (var step in opening.Steps)
+                {
+                    if (step.Hook is { } hook)
+                    {
+                        openerHooks ??= new();
+                        openerHooks[(opener.Id, false, string.Empty, step.StepId)] = Registry.Register(Session, PackageCallbackKind.OpenerHook, hook);
+                    }
+                }
+            }
         }
         CallbackId? enter = Frozen.Enter is null ? null : Registry.Register(Session, PackageCallbackKind.Enter, Frozen.Enter);
         CallbackId? exit = Frozen.Exit is null ? null : Registry.Register(Session, PackageCallbackKind.Exit, Frozen.Exit);
@@ -73,7 +97,7 @@ internal sealed class BlmWindowFixture : IDisposable
         {
             Resolvers = resolvers,
             Commands = commands,
-            Plans = plans,
+            OpenerHooks = openerHooks,
             Enter = enter,
             Exit = exit,
             Update = update,
@@ -91,7 +115,7 @@ internal sealed class BlmWindowFixture : IDisposable
             info.MaxLevel,
             info.Kind,
             Frozen.Resolvers,
-            Frozen.Plans,
+            Frozen.Openers,
             Frozen.Commands,
             Frozen.ActionCatalog)
         {

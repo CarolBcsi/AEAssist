@@ -22,7 +22,7 @@
   - `flow.json` — **76** 份 3D 流程（`DawnContent` 76/76，0 `Unbounded`，0 Error/Warning）。
   - `flow-script.cs` — **2** 份隔离脚本（`d01sastasha` `1036_sastasha`、`d26snowcloak` `1062_snowcloak`）。
   - `strategies.json` / `waymarks.json` — 各 **27** 份配置（各 81 条预设）。
-  - `timeline/` — **13** 高难：`encounter.json`（13，schema v4）、`forecast.json`（428 份，含 415 份纯脚本预报）、`jobs/<acrId>/<dutyKey>.job.json`（273）与平铺 `P*.cs`（1,576）。
+  - `timeline/` — **13** 高难：`encounter.json`（13，schema v4）、`forecast.json`（428 份，含 415 份纯脚本预报）、`jobs/<acrId>/<dutyKey>.job.json`（273，schema v5）与平铺 `P*.cs`（1,576）。
 
 ## 脚本编写关键不变量
 

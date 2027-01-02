@@ -1,16 +1,28 @@
 import { $, state, apiWrite, escapeHtml, formatMs, replaySource, showToast, MAX_REPLAY_UPLOAD_BYTES } from './studio-shared.js';
-import { caption as t, bounds, drawTimeline, snapAt } from './studio-timeline-gantt.js';
+import {
+  caption as t,
+  bounds,
+  drawTimeline,
+  snapAt,
+  formatSignedMs,
+  getSortedCountdownTiers,
+  tierCountdownDurationMs,
+} from './studio-timeline-gantt.js';
 
 const axis = {
   draft: null, selected: null, profiles: [], profile: '', canValidate: false,
-  windows: [], edits: {}, busy: false, status: '', error: '', validation: null, archive: null,
+  windows: [], projection: null, opener: null, selectedTierId: '',
+  edits: {}, busy: false, status: '', error: '', validation: null, archive: null,
 };
 
 function markEdited(resetJob = true) {
   if (resetJob) {
     axis.windows = [];
+    axis.projection = null;
+    axis.opener = null;
+    axis.selectedTierId = '';
     axis.edits = {};
-    if (axis.selected?.key) axis.selected = null;
+    if (axis.selected?.key || axis.selected?.openerGroup) axis.selected = null;
   }
   axis.status = 'edited';
   axis.error = '';
@@ -19,7 +31,7 @@ function markEdited(resetJob = true) {
 
 function selectAt(item, ms) {
   axis.selected = item;
-  if (ms !== item.atMs) {
+  if (!item.openerGroup && ms !== item.atMs) {
     markEdited(!item.key);
     item.atMs = ms;
     if (item.key) axis.edits[item.key] = ms;
@@ -41,7 +53,7 @@ function field(label, value, update, options = {}) {
     el.maxLength = 96;
   } else {
     el.type = 'number';
-    el.min = options.min ?? 0;
+    el.min = options.min ?? -60000;
     el.max = options.max ?? 999999;
     el.step = 1;
   }
@@ -57,6 +69,40 @@ function field(label, value, update, options = {}) {
   $('axis-edit').append(wrapper);
 }
 
+function renderOpenerInspector(edit, item) {
+  const title = document.createElement('strong');
+  title.textContent = [formatSignedMs(item.atMs), item.label].join(' · ');
+  edit.append(title);
+  const note = document.createElement('small');
+  const groupText = item.openerGroup === 'countdown'
+    ? t('openerCountdown')
+    : item.openerGroup === 'combat_opening'
+      ? t('openerCombatOpening')
+      : t('opener');
+  note.textContent = [groupText, item.tierId ? `[${item.tierId}]` : ''].filter(Boolean).join(' ');
+  edit.append(note);
+
+  if (item.openerGroup === 'countdown') {
+    if (item.stepId) field('openerStepId', item.stepId, null, { text: true });
+    field('openerTriggerKind', t('trigger.' + item.triggerKind) || item.triggerKind, null, { text: true });
+    field('openerOffsetMs', item.offsetMs, null, { min: -120000, max: 0 });
+    if (item.expireOffsetMs != null) field('openerExpireMs', item.expireOffsetMs, null, { min: -120000, max: 0 });
+    field('openerPullInitiator', item.isPullInitiator ? t('yes') : t('no'), null, { text: true });
+    return;
+  }
+  if (item.openerGroup === 'combat_opening') {
+    if (item.stepId) field('openerStepId', item.stepId, null, { text: true });
+    field('openerLane', t('lane.' + item.lane) || item.lane, null, { text: true });
+    field('openerOffsetMs', item.estimatedOffsetMs, null, { min: 0 });
+    if (item.weave) field('openerWeave', item.weave, null, { text: true });
+    if (item.gcdAnchor != null) field('openerGcdAnchor', item.gcdAnchor, null, { min: 0 });
+    return;
+  }
+  field('openerMode', t('openerMode.' + item.mode) || item.mode, null, { text: true });
+  if (item.presetId) field('openerPreset', item.presetId, null, { text: true });
+  if (item.optionKey) field('openerOptionKey', item.optionKey, null, { text: true });
+}
+
 function renderEditor() {
   const edit = $('axis-edit');
   const { draft, selected: item } = axis;
@@ -65,10 +111,14 @@ function renderEditor() {
     edit.textContent = t('select');
     return;
   }
+  if (item.openerGroup) {
+    renderOpenerInspector(edit, item);
+    return;
+  }
   const phase = draft.phases.indexOf(item);
   const [min, max] = bounds(draft, item);
   const title = document.createElement('strong');
-  title.textContent = [formatMs(item.atMs), phase >= 0 ? 'P' + (phase + 1) : item.name || item.command].join(' · ');
+  title.textContent = [formatSignedMs(item.atMs), phase >= 0 ? 'P' + (phase + 1) : item.name || item.command].join(' · ');
   edit.append(title);
   const note = document.createElement('small');
   note.textContent = t(item.evidence || item.kind);
@@ -91,8 +141,8 @@ function renderEditor() {
     field('kind', item.kind, change('kind'), { keys: ['Raidwide', 'TankBuster', 'MultiHit', 'Mechanic'] });
     field('severity', item.severity, change('severity'), { keys: ['Low', 'Medium', 'High', 'Lethal'] });
     const remaining = draft.durationMs - item.atMs;
-    field('castMs', item.castMs, change('castMs'), { max: remaining });
-    field('impactMs', item.impactOffsetMs, change('impactOffsetMs'), { max: remaining });
+    field('castMs', item.castMs, change('castMs'), { min: 0, max: remaining });
+    field('impactMs', item.impactOffsetMs, change('impactOffsetMs'), { min: 0, max: remaining });
     if (item.targets) field('targets', item.targets);
     if (item.peakDamage) field('peak', item.peakDamage);
   }
@@ -130,13 +180,46 @@ function renderValidation() {
   view.innerHTML = '<div class="btn-row">' + levels.join('') + '</div><ul>' + findings.join('') + '</ul>';
 }
 
+function syncCountdownTierSelector() {
+  const wrap = $('axis-tier-wrap');
+  const select = $('axis-tier');
+  if (!wrap || !select) return;
+  const opener = axis.opener ?? axis.projection?.opener ?? null;
+  const tiers = opener && opener.mode !== 'none' ? getSortedCountdownTiers(opener) : [];
+  if (tiers.length <= 1) {
+    wrap.hidden = true;
+    select.replaceChildren();
+    return;
+  }
+  if (!tiers.some(tier => tier.id === axis.selectedTierId)) {
+    axis.selectedTierId = tiers[0].id;
+  }
+  wrap.hidden = false;
+  select.replaceChildren(...tiers.map(tier => {
+    const secs = Math.round(tierCountdownDurationMs(tier) / 1000);
+    const suffix = secs > 0 ? ` (-${secs}s)` : ' (0s)';
+    const label = tier.id.includes(`${secs}s`) ? tier.id : `${tier.id}${suffix}`;
+    return new Option(label, tier.id);
+  }));
+  select.value = axis.selectedTierId;
+  select.disabled = axis.busy;
+}
+
 export function renderTimeline() {
   const { draft, busy, profiles, canValidate } = axis;
   const high = draft?.events.filter(e => ['High', 'Lethal'].includes(e.severity)).length;
-  $('axis-summary').textContent = draft ? [
-    formatMs(draft.durationMs), t('phases') + ' ' + draft.phases.length,
-    t('events') + ' ' + draft.events.length, t('high') + ' ' + high,
-  ].join(' · ') : '';
+  const opener = axis.opener ?? axis.projection?.opener ?? null;
+  const summaryParts = draft ? [
+    formatMs(draft.durationMs),
+    t('phases') + ' ' + draft.phases.length,
+    t('events') + ' ' + draft.events.length,
+    t('high') + ' ' + high,
+  ] : [];
+  if (draft && opener && opener.mode && opener.mode !== 'none') {
+    const openerLabel = opener.presetId || t('openerMode.' + opener.mode);
+    summaryParts.push(`${t('opener')} ${openerLabel}`);
+  }
+  $('axis-summary').textContent = summaryParts.join(' · ');
   const territory = $('axis-territory');
   territory.disabled = !draft || busy;
   territory.value = draft?.territoryId || '';
@@ -149,6 +232,7 @@ export function renderTimeline() {
   $('axis-generate').disabled = !draft || !draft.territoryId || busy || !job.value;
   $('axis-validate').disabled = $('axis-generate').disabled || !canValidate;
   $('axis-export').disabled = !axis.archive || busy;
+  syncCountdownTierSelector();
   const status = $('axis-status');
   status.textContent = axis.error || [
     axis.status && t(axis.status),
@@ -194,8 +278,15 @@ function generate(validate) {
   const { profile, draft, edits } = axis;
   axis.validation = axis.archive = null;
   return request('generate', { draft, profile, edits, validate }, validate ? 'checking' : 'building', data => {
-    axis.windows = data.windows;
-    if (axis.selected?.key) axis.selected = data.windows.find(e => e.key === axis.selected.key);
+    axis.windows = data.windows || [];
+    axis.projection = data.projection ?? null;
+    axis.opener = data.opener ?? data.projection?.opener ?? null;
+    const tiers = getSortedCountdownTiers(axis.opener);
+    if (!tiers.some(tier => tier.id === axis.selectedTierId)) {
+      axis.selectedTierId = tiers[0]?.id || '';
+    }
+    if (axis.selected?.key) axis.selected = axis.windows.find(e => e.key === axis.selected.key) || null;
+    else if (axis.selected?.openerGroup) axis.selected = null;
     axis.archive = data.archive;
     axis.validation = data.validation;
     axis.status = validate ? (data.validation?.passed ? 'passed' : 'failed') : 'generated';
@@ -213,7 +304,7 @@ function useReplay() {
 
 function addPhase() {
   const { draft, selected } = axis;
-  const at = selected?.atMs ?? 0;
+  const at = Math.max(0, selected?.atMs ?? 0);
   const index = draft.phases.findLastIndex(p => p.atMs <= at);
   const end = draft.phases[index + 1]?.atMs ?? draft.durationMs;
   const start = draft.phases[index].atMs;
@@ -253,6 +344,11 @@ export function bindTimeline(switchTab) {
   $('axis-generate').onclick = () => generate(false);
   $('axis-validate').onclick = () => generate(true);
   $('axis-zoom').onchange = renderTimeline;
+  $('axis-tier').onchange = e => {
+    axis.selectedTierId = e.target.value;
+    if (axis.selected?.openerGroup === 'countdown') axis.selected = null;
+    renderTimeline();
+  };
   $('axis-add-phase').onclick = addPhase;
   $('axis-add-event').onclick = addEvent;
   $('axis-territory').onchange = e => {

@@ -4,7 +4,7 @@
 
 ## 边界与 ABI
 
-- **版本握手**：包程序集必须标注 `[assembly: CombatRoutinePackage("PackageId")]`（可选命名参数 `ContractVersion`）。宿主按程序集自定义特性的命名参数解析版本：未显式声明 `ContractVersion = ...` 的程序集按 v1 加载（`CombatRoutinePackageAttribute.ContractVersion` 的属性初值虽等于 `Current`，不构成隐式声明）；显式声明须落在 `[CombatRoutineContractVersion.MinSupported, CombatRoutineContractVersion.Current]`（`[1, 3]`），不兼容则在实例化入口前拒载。新包应写 `[assembly: CombatRoutinePackage("PackageId", ContractVersion = CombatRoutineContractVersion.Current)]`；v1/v2 包沿用 `Resolve` 回调运行。
+- **版本握手**：包程序集必须标注 `[assembly: CombatRoutinePackage("PackageId", ContractVersion = CombatRoutineContractVersion.Current)]`。宿主按程序集自定义特性的命名参数解析版本：未显式声明 `ContractVersion = ...` 的程序集按 v1 判定并在 v4 宿主上拒载（`CombatRoutinePackageAttribute.ContractVersion` 的属性初值虽等于 `Current`，不构成隐式声明）；显式声明须落在 `[CombatRoutineContractVersion.MinSupported, CombatRoutineContractVersion.Current]`（`[4, 4]`），不兼容则在实例化入口前以 `IncompatibleContractVersion` 拒载。
 - **引用边界**：外部 ACR 通过 `<ProjectReference>` 直接引用开源仓库中的 `AEAssist4.CombatRoutine.Contracts`、`AEAssist4.Jobs`（均设 `Private=false`），可按需引用 `AEAssist4.ACR.Common`（`Private=true` 随包发布）与 `AEAssist4.ImGuiEx`（`Private=false`），并接入 `AEAssist4.Analyzers`；禁止引用 `AEAssist4` Core 或向包目录复制宿主契约 DLL。起步模板见 [templates/ExternalAcr/README.md](../templates/ExternalAcr/README.md)；内置职业引用与扩展方式见 [simulation-add-a-job.md](simulation-add-a-job.md)。职业定义由宿主提供，策略不能通过携带 DLL 增加或替换职业。
 - **外部 ACR 分发（`ACR/` 目录加载）**：把构建产物（`<Name>.dll`、`AEAssist4.ACR.Common.dll`、可选 `.pdb`）放进 `ACR/<Name>/` 目录即可被宿主加载——生产为 `pluginConfigs/AEAssist4/ACR/`，开发为 `Output/<Config>/ACR/`；在「战斗循环 → 开发者」点 **Reload All ACR** 热重载。
 - **信任与加载**：ACR 是同进程受信任内部 DLL，必须包含唯一 `IRoutinePackage`。宿主仅从 `ACR/{目录名}/{目录名}.dll` 加载，复用宿主的 Contracts、`AEAssist4.Jobs` 与 Dalamud/Lumina 程序集，其余依赖从包目录私有解析；目录内不得复制宿主契约 DLL。
@@ -12,14 +12,14 @@
 - **宿主时间轴早期策略**：副本轴 `schedule.earlyPolicies` 为仅声明、无回调的静态策略（输入限阶段/阶段时间窗/队内槽位/感知对象；输出限目标偏好/暂缓自动选敌/可撤销预站位），由宿主在选敌前求值；非法引用或输出在装载期停用该策略并记诊断（不拒整轴），不参与 `TimelineScheduleHash`。JSON 语法与拒绝原因见 [contracts/fight-schedule.md](contracts/fight-schedule.md#earlypolicies)。
 - **宿主时间轴预报伴随文件**：同目录 `forecast.json` / `<slug>.forecast.json` v1 为只读预报注解（`coverage`/`windows` 的 `move`/`disengage`/`station`），不携带回调、不是候选、不参与 `TimelineScheduleHash`；解析/哈希/阶段失配整份隔离而不拒绝 v4 轴，缺失按副本轴运行。可选 `liveCasts` 按脚本组校验版本，纯脚本副本由 `ScriptForecastSource` 按实测敌方读条投影，未分类技能仅报告时机。schema 与 L1 错误见 [contracts/fight-schedule.md](contracts/fight-schedule.md) 的「可选预报伴随文件」。
 
-### v3 协作 ABI（`WithCandidates` / `WithOutlook`）
+### 协作 ABI（`WithCandidates` / `WithOutlook`）
 
-`Contracts/Collaboration/` 是 v3 增量 ABI。`DecisionView`（`Forecast`、`Constraints`、`InvocationKey`、`ExecutionEpoch`、`SettingsRead`）、`ActionConstraintView`、`EncounterForecastView`（`ForecastWindow`/`ForecastWindowList`/`ForecastQuery`/`ForecastEvidence` 等）、`AcceptedCandidate`/`FrozenTarget`、`PlannedGcdPlan`/`OutlookPlan` 均为只读纯值，仅在当前回调内有效，不得跨帧保存；视图不提供切目标、提交动作、发布租约或写状态入口。回调栈上的 `DecisionView.Forecast`/`Constraints` 由 `IEncounterForecastSource` 按当帧观测与可选注解填充，并将当前运动约束（`MaxStationaryMs`、保守 `MaxCastTimeMs`、`HoldCasts`/硬阻塞）合并进 `Constraints`（只收紧不放宽、未知不伪造可用值）；实际提交仍由宿主 `CastSubmissionGate` 裁决。`Mobility/OutlookCastPreview.cs` 的 `OutlookCastPreview`/`IOutlookCastPreviewChannel` 是独立的只读停步预告通道。
+`Contracts/Collaboration/` 提供受控协作面。`DecisionView`（`Forecast`、`Constraints`、`InvocationKey`、`ExecutionEpoch`、`SettingsRead`）、`ActionConstraintView`、`EncounterForecastView`（`ForecastWindow`/`ForecastWindowList`/`ForecastQuery`/`ForecastEvidence` 等）、`AcceptedCandidate`/`FrozenTarget`、`PlannedGcdPlan`/`OutlookPlan` 均为只读纯值，仅在当前回调内有效，不得跨帧保存；视图不提供切目标、提交动作、发布租约或写状态入口。回调栈上的 `DecisionView.Forecast`/`Constraints` 由 `IEncounterForecastSource` 按当帧观测与可选注解填充，并将当前运动约束（`MaxStationaryMs`、保守 `MaxCastTimeMs`、`HoldCasts`/硬阻塞）合并进 `Constraints`（只收紧不放宽、未知不伪造可用值）；实际提交仍由宿主 `CastSubmissionGate` 裁决。`Mobility/OutlookCastPreview.cs` 的 `OutlookCastPreview`/`IOutlookCastPreviewChannel` 是独立的只读停步预告通道。
 
 - **候选**：`Rotation.WithCandidates(lane, name, build, accepted)` 附加到同键已声明的普通 `Gcd:<name>`/`Ogcd:<name>` resolver，每键一次；错误 lane、非法名称、空回调、悬空键或重复声明在 `Freeze` 时整批拒绝（`InvalidDefinition`）。`build` 经 `CandidateWriter.TryAdd` 写入：单次最多 3 项、同 lane、当次局部 `LocalId` 唯一、动作键须在动作目录内，可带 ≤8 步 `PlannedGcdPlan`；任一非法写入使整批无效，宿主拒绝整批且不返回部分结果。`accepted` 仅在游戏接受请求且宿主记账后、`Submitted` 事件前调用一次，`AcceptedCandidate` 携带 `LocalId`、`AttemptId`、`ActualId`、`FrozenTarget`、`SubmittedAtMs` 与可选 `Plan`；受理不等于效果已确认，命中、资源与位移由终态或后续实测确认。
-- **候选事务**：仅在普通战斗循环且无激活 Plan 时，注册了 `WithCandidates` 的键走候选路径；每键只调用一次 `BuildCandidates`，不并行调用 `Resolve`。`build` 返回 0 项按 `NoDecision` 继续扫描下一条规则；1–3 项按声明顺序经 `ResolverCandidateGate` 只读预检，仅明确的环境冲突跳过（已知读条/位置锁放不下、目标超距、视线阻挡、同源禁向/锁向 `FacingGateEvaluator`、当前帧明确的位移路径不安全），不切目标、不锁定目标、不占请求配额、不写拒绝记忆/射程反馈/计划或状态。资源、动画锁、窗口/排队等待、`HoldCasts`、用户禁令与实时校验失败不参与只读跳过：首个通过预检的候选进入唯一正式提交；校验失败即停，不试下一候选、不回退。合法非空批次全部被预检跳过时结束本帧新动作，仅当首选是唯一超距证据时经 `LatestRangeFeedback` 发布只读接敌需求。选中后若宿主替换为另一实际动作，仍按实际动作做 `ValidateLive` 与提交门复验。`NotifyCandidateAccepted` 抛异常或返回失败只记诊断，不回滚已发请求、不改 ledger 终态、不重试。
-- **纯前瞻**：`Rotation.WithOutlook(callback)` 声明纯前瞻回调，每次有效决策至多调用一次，返回 `OutlookPlan`（`HorizonMs` 在 `(0, 500]` ms，未来 GCD 前缀 ≤8 步，可选 `StationPreference` 驻留偏好），不产生动作、不写状态、不回写已完成求解；视界越界或步数超限时整份丢弃。调度器仅消费首步可信硬读条发布只读停步预告，不建冻结、不写承诺、不授滑步信用。
-- **版本限制**：v1/v2 包声明 `WithCandidates`/`WithOutlook` 以 `InvalidDefinition` 整目录拒绝；v3 包须显式注册才启用候选/前瞻，未附加候选的键走 `Resolve` 路径。
+- **候选事务**：在常规战斗循环，以及 `CombatOpeningModule` 因环境阻断按 `YieldToCandidateResolver` 让渡单帧时，注册了 `WithCandidates` 的键走候选路径；每键只调用一次 `BuildCandidates`，不并行调用 `Resolve`。`build` 返回 0 项按 `NoDecision` 继续扫描下一条规则；1–3 项按声明顺序经 `ResolverCandidateGate` 只读预检，仅明确的环境冲突跳过（已知读条/位置锁放不下、目标超距、视线阻挡、同源禁向/锁向 `FacingGateEvaluator`、当前帧明确的位移路径不安全），不切目标、不锁定目标、不占请求配额、不写拒绝记忆/射程反馈/计划或状态。资源、动画锁、窗口/排队等待、`HoldCasts`、用户禁令与实时校验失败不参与只读跳过：首个通过预检的候选进入唯一正式提交；校验失败即停，不试下一候选、不回退。合法非空批次全部被预检跳过时结束本帧新动作，仅当首选是唯一超距证据时经 `LatestRangeFeedback` 发布只读接敌需求。选中后若宿主替换为另一实际动作，仍按实际动作做 `ValidateLive` 与提交门复验。`NotifyCandidateAccepted` 抛异常或返回失败只记诊断，不回滚已发请求、不改 ledger 终态、不重试。
+- **纯前瞻**：`Rotation.WithOutlook(callback)` 声明纯前瞻回调，每次有效决策至多调用一次，返回 `OutlookPlan`（`HorizonMs` 在 `(0, 500]` ms，未来 GCD 前缀 ≤8 步，可选 `StationPreference` 驻留偏好），不产生动作、不写状态、不回写已完成求解；视界越界或步数超限时整份丢弃。调度器在常规循环消费其首步可信硬读条（在 `CombatOpening` 期间由 `OpenerRuntime` 合成下一读条步）发布只读停步预告，不建冻结、不写承诺、不授滑步信用。
+- **注册要求**：包须显式注册 `WithCandidates`/`WithOutlook` 才启用候选/前瞻，未附加候选的键走 `Resolve` 路径。
 
 ## 框架扩展回调与共通技能
 
@@ -36,7 +36,7 @@
 - **团伤减伤**：`rotation.Mitigation((frame, context, request) => action)`。开启宿主「自动减伤」后，框架按在线 `AoeActions.json`、已加载时间轴 `Events`（`Raidwide`/`MultiHit`/`Bleed`/`Stack`/`Spread`）识别副本敌方读条（3 秒前置窗），并按在线资源识别普通分摊、连续分摊（`MitigationRequest.MarkerKind == MultiHitStack`）与分散特效或世界机制提示预测。仅观察到特效时 `CasterObjectId` 与动作 ID 为 0，框架按观察时刻加 3 秒估算 `ImpactAtMs`。
   - 宿主在 `MitigationRequest.Forecast` 上附带本地玩家的存活预测（`PredictedDamage` / `EffectiveHp` / `Lethal`，致死判定含 5% 伤害浮动余量）。基线来自同动作历史实际受伤（按观测时减伤还原），再按当前覆盖命中时刻的玩家减伤、施法者伤害下降与护盾折算；没有同动作样本或非本地目标时为 `null`。
   - 回调返回 `new MitigationAction(key, ActionTarget.Self)` 或（`CasterObjectId` 有效时）`ActionTarget.ForObjectId(request.CasterObjectId)`；`key` 必须是当前目录已声明的 oGCD。不适用时返回 `null`。同一读条或同批标记成功提交后去重。
-  - 需要连续施放时，将前置动作的 `IsPreparation` 设为 `true`，并在包上显式声明 `ContractVersion >= 2`（当前 `Current = 3`）。宿主等待该动作确认，随后可针对仍在有效窗口内的同一机制重新调用回调。后续动作走常规插槽检查，成功提交后去重。
+  - 需要连续施放时，将前置动作的 `IsPreparation` 设为 `true`。宿主等待该动作确认，随后可针对仍在有效窗口内的同一机制重新调用回调。后续动作走常规插槽检查，成功提交后去重。
 - **死刑减伤**：坦克循环通过 `rotation.TankBusterMitigation(callback, includePartyTargets: false)` 在 4.5 秒前置窗内接收宿主匹配的 `TankDeathSentence.json` 读条、已加载时间轴 `TankBuster` 事件、周围 Boss 对坦克的非可打断单体读条兜底、`TankBusterVfx.json` 特效或世界机制提示预测，确认目标位于 `MitigationRequest.TargetObjectId`（命中时间轴事件时附带 `DamageType`、`Severity` 与 `IsMultiHit`）。`includePartyTargets: true` 时在自身死刑与团伤之后额外处理指向队友的死刑；仅靠特效标记或唯一读条反推的候选只保护坦克队友，非坦克队友需由死刑名单读条/时间轴或受击人位掩码明确点名才触发。
 - **循环内读取开关**：通过 `ICombatFrame.AutoMitigationEnabled` 读取本帧「自动减伤」状态；通过 `ICombatFrame.AutoPotionEnabled` 读取宿主「自动爆发药」（`CombatRoutineSettings.AutoPotion`，默认关闭，作为浮层第 5 个框架开关 `FrameworkCombatToggle.AutoPotion` 下发）状态；通过 `ICombatFrame.DungeonSaveBurstDisabled` 读取宿主「副本道中保留爆发」（`CombatRoutineSettings.DungeonSaveBurst`，默认开启）状态，全职业共用一份设置且不重复声明在各 ACR 中。
 - **停手状态**：ACR 处于运行或手动暂停时，命中以下任一条件即暂停动作提交与时间轴派发，并取消当前读条、原生队列动作与战斗动作（开启 `AutoAutos` 时同时抑制平 A），条件消失后恢复：
@@ -84,23 +84,27 @@ sequenceDiagram
 
 一帧内的阶段顺序见 [combat-routine-frame.svg](diagrams/combat-routine-frame.svg)。核心约束：**每帧至多一次动作提交**；请求被接受仅表示 `Submitted`，同一 attempt 最终恰好一次进入 `Confirmed`、`Rejected`、`TimedOut` 或 `Cancelled`。解析、实时校验或提交失败即结束本帧新动作路径，不自动重试。
 
-### 规则触发序列（Plan Trigger）
+### 统一双子模块起手（`OpenerProgram`）
 
-resolver 可返回 `ResolverResult.RequestPlan(planRequest)` 请求激活已声明的 plan：`Accepted` 时本帧不出动作，下一帧起由 plan 接管；`Busy` 或 `UnknownPlan` 返回结构化拒绝并继续后续规则。触发条件必须可被序列自身解除以防重触发。外来提交（强制请求、宿主 utility 或普通规则）不推进也不失败活动中的 plan。
+包通过 `Rotation.Openers(params OpenerProgram[])` 声明内置起手预设：每个 `OpenerProgram` 由 `CountdownModule`（多档倒计时轨道 `21s/15s/10s/5s/0s`，支持 `FixedWindow`/`DynamicPrecast`/`AfterPreviousStep`/`AtPull`）与可选 `CombatOpeningModule`（进战后前 `N` 步，`0 <= N <= 40`）组成，允许声明式步骤与可选零分配 `OpenerStepHook` 混排。
+
+- **解析优先级**：宿主 `OpenerCoordinator` 按「活跃时间轴起手 > 用户自定义起手 > ACR 内置预设 > Off」降级为唯一 `CompiledOpenerProgram`（用户可在宿主原生 `OpenerSelector` 面板一键开启「忽略时间轴起手」或切换倒计时档位模式），由唯一 `OpenerRuntime` 经唯一提交门执行。
+- **机制避险共存**：`CombatOpening` 期间 `OpenerRuntime` 合成 `OutlookCastPreview`、提交前走同源 `ResolverCandidateGate` 预检，遇阻按 `MechanicsYieldPolicy`（GCD 默认 `YieldToCandidateResolver`，开放当帧 `WithCandidates`/`WithOutlook`；oGCD 默认 `PauseStepWait`）有界让渡；时间轴与 `TankSupportBar` 以非破坏性 `PriorityInterruptionPolicy.Preempt` 抢占单帧而不中止起手。
+- **手动介入恢复**：四来源手动动作（拦截热栏含倒计时、未拦截原生施法与物品 `HostManualExternal`、热键/命令、移动断条）经 `CanonicalActionKeyResolver` 归一化后进入 `ExecutionHistory`、`CombatFrame.ManualIntervention` 与 8 槽 `ManualReceiptRing`；进战起手期不匹配手动 GCD 默认按 `ManualDeviationPolicy.HandBackToRotation` 当帧零空档交还常规循环（`ResyncToLaterStep` / `PauseAndResume` 显式 opt-in）。
 
 ### `ActionCatalogKey` 与动作 ID
 
-- `ActionCatalogKey` 是跨等级同步、跨补丁的稳定声明身份：用于 `RequiresReplacementResolution` 升级解析、多规则映射到同一实际 ID 的防重记录（`ExecutionHistory.ActionKey`）、区分 Action/Item 命名空间，以及自定义 opener、i18n、外部时间轴与诊断日志。
+- `ActionCatalogKey` 是跨等级同步、跨补丁的稳定声明身份：用于 `RequiresReplacementResolution` 升级解析、多规则映射到同一实际 ID 的防重记录（`ExecutionHistory.ActionKey`）、区分 Action/Item 命名空间，以及统一 `OpenerProgram`、i18n、外部时间轴与诊断日志。
 - 技能允许升级或变形时，设置 `RequiresReplacementResolution`。常规敌方 GCD 只允许使用目录中的规范 ID 时，设置 `RequiresExactActionId`。两项默认关闭，不能同时开启。同一规范 ID 的所有声明必须一致。
-- 两种模式都会采样实际 ID。需精确匹配的技能发生替换时，选招和前瞻跳过该候选并继续评估其他技能；若错配发生在提交前，宿主拦截该次常规请求。手动输入、计划及预拉不走这条提交保护路径。
+- 两种模式都会采样实际 ID。需精确匹配的技能发生替换时，选招和前瞻跳过该候选并继续评估其他技能；若错配发生在提交前，宿主拦截该次常规请求。手动输入与起手步骤不走这条提交保护路径。
 - 裸 `uint` ID 仅用于游戏权威接口：事件关联、`ActualId`、实时校验、`UseAction` 与状态 ID。
 
 ### 宿主运行前提
 
-宿主保证进入普通 resolver 与 Plan 推进时满足：
+宿主保证进入普通 resolver 与 `OpenerRuntime` 推进时满足：
 1. `SupportedJobs` 匹配当前职业（切职自动 `Exit`）。`RotationInfo.ContentKind` 可选声明 `Both`（默认）/ `Normal` / `HighEnd` / `Pvp`：宿主按当前副本是否高难过滤日常/高难首选列表，并在场景切换时把不兼容的当前 rotation 替换为首选或兼容候选。
 2. 玩家存活且未处于读图过渡。
-3. 战斗相关性 gate 通过：玩家自身或当前目标进战（`FrameQuery.IsCurrentTargetInCombat`）；倒计时期间仅接受 `PrePull` 动作，倒计时末尾开怪窗口允许正常起手，已激活 Plan 可继续完成。自动起手若尚未提交倒计时步骤就提前进战，`OpenerAndManualRecoveryPolicy` 交还普通循环。已确认的手动动作与起手步骤及目标相符时跳过该步，冲突的手动 GCD 交还普通循环，其余能力技照常占用插入窗口。调度运行时，若玩家和当前目标均未进战、无倒计时、不在开怪窗口且无激活的 Plan，宿主优先调用 `Pull` 队列做脱战准备；无决策且开启主动攻击并选中有效敌人时，按常规顺序调用 `Always → Gcd → Ogcd`（受执行窗口限制），此时 `ICombatFrame.IsProactiveAttack` 为真、`Encounter.InCombat` 为假，不重置战斗计时、不启动爆发/药品/计划、不切换目标（坦克迷宫道中小怪不走此回退路径）。宿主「主动攻击」默认关闭，关闭时仍允许非伤害的自身或友方准备动作。坦克迷宫道中自动拉怪独立受职业开关控制，拉怪意图须标记 `DungeonTrash`。
+3. 战斗相关性 gate 通过：玩家自身或当前目标进战（`FrameQuery.IsCurrentTargetInCombat`）、倒计时进行中或 `PullWindowOpen` 为真。`CountdownClockTracker` 统一区分自然归零（开 `3000ms` `PullWindowOpen`）、取消（不开窗）、无空帧重启（递增 `CountdownGeneration`）与提前抢开（`EarlyPulled` 进入 `CombatOpening.EarlyPullEntryStepIndex` 或当帧交还常规循环）。无活跃起手且脱战时，宿主优先调用 `Pull` 队列做脱战准备；无决策且开启主动攻击并选中有效敌人时，按常规顺序调用 `Always → Gcd → Ogcd`（受执行窗口限制），此时 `ICombatFrame.IsProactiveAttack` 为真、`Encounter.InCombat` 为假，不重置战斗计时、不启动爆发/药品/起手、不切换目标（坦克迷宫道中小怪不走此回退路径）。宿主「主动攻击」默认关闭，关闭时仍允许非伤害的自身或友方准备动作。坦克迷宫道中自动拉怪独立受职业开关控制，拉怪意图须标记 `DungeonTrash`。
 
 Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战斗相关性 gate 阻拦。
 
@@ -109,11 +113,11 @@ Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战
 - **时间推导插槽容量**：每插消耗 `WeaveLockBudgetMs`（600 ms），`WeavesThatFit = ⌊(GcdRemaining − AnimationLock − Latency − SafetyMargin) / WeaveLockBudgetMs⌋`，并由宿主策略上限封顶。
 - **不与 GCD 排队重叠**：GCD 剩余进入排队窗口（`ActionQueueWindowMs = 500ms`）后关闭 oGCD 队列（`CanSubmitOgcd == false`）。
 - **插槽时机（`WeaveTiming`）**：`Asap`（有位即放）与 `SecondHalf`（`GcdRemaining ≤ (GcdDuration − 后摇估计) / 2` 后开启；进入后半段后后续插槽按 `Asap` 处理）。
-- **第三插**：常规决策受 `CombatRoutineSettings.AllowTripleWeave`（默认关闭）封顶；plan 连续声明的 oGCD 步骤不受此开关限制，只要物理时间容得下即放行。
-- **周期校准**：`GcdCycle` 由宿主检测 GCD 结束时刻跳变递增，自动归位周期计数；plan 的 GCD 步骤携带 `HoldGcdCycle` 时关闭本周期剩余窗口直至进入排队窗或周期翻页。
+- **第三插**：常规决策受 `CombatRoutineSettings.AllowTripleWeave`（默认关闭）封顶；`OpenerRuntime` 起手步骤不受此开关限制，按物理容量上限 `min(WeavesThatFit, 3)` 放行。
+- **周期校准**：`GcdCycle` 由宿主检测 GCD 结束时刻跳变递增，自动归位周期计数；起手步骤声明 `HoldGcdCycle = true` 时关闭本周期剩余窗口直至进入排队窗或周期翻页。
 - **当前运动约束与提交门**：`CastSubmissionGate` 优先使用 `ExecutionHostState.MaxStationaryMs`（由 `MotionConstraintBudget` 计算的纯驻留上限，配 `ExternalMaxCastTimeMs` 与 `StartDelayMs`），否则回退保守 `MaxCastTimeMs`/`slackToDeadlineSec` 路径。可滑步读条（`castTimeMs > 0` 且位置锁为 0）按 `VerifiedSlideMs`（提交门默认 `DefaultSlidecastWindowMs = 450`）折算必要静止时间；位置锁（取自 `ActionPositionLockCatalog`）、引导与旧字段不享滑步信用，瞬发不受读条预算限制。实测移动（`IsMoving == true` 或 XZ 速度平方 `>= 0.25`）时硬读条直接以 `MeasuredMovement` 拦截。`MovementStartLatch`（800ms）对同一次移动请求仅武装一次，活动期作为 `HoldCasts` 阻断硬读条；StopFlush 独立运作（GCD 归零后连续停步超 150ms 破锁并进入 600ms 冷却，`out_of_range`/`los_blocked` 豁免）。
 - **共享方向门与位移归属**：`CombatObjectiveBuilder` 逐帧发布 `FacingConstraintSnapshot` 经 `ExecutionHostState.FacingGate` 由 `FacingGateEvaluator` 供候选预检与提交门/`ValidateLive` 共用；快照不可用时回退 `SuppressTargetFacingActions`，外部/手操背对始终阻断。`DisplacementAttributionTracker` 在位移受理记账后登记预期，仅回执已到且实测安全落点匹配时确认并暴露 `ReanchorAllowed`。位置和可行走性通过实时复核后才从实测落点重新规划。职业包不需要自行重置轨迹。
-- **Outlook 纯前瞻与受理后冻结**：`CombatScheduler` 在普通 Resolver 决策点（无激活 Plan、未被抢占）于候选构建/`Resolve` 之前对显式声明 `WithOutlook` 的 v3 包调用一次 `InvokeOutlook`；异常或无效结果只记诊断并撤销旧预告。仅消费首步可信硬读条（`CastTimeMs > 0`、`0 <= StartOffsetMs <= HorizonMs <= 500`、目标为当前目标且动作可用/解锁/资源足/已解析，不要求 `IsUsable`/`IsOffCooldown`），经 `OutlookCastPreviewChannel` 发布只读 `OutlookCastPreview` 供 StopFlush 预停。仅实际受理并记账的硬读条 GCD 建立 `_pendingQueuedCast` 冻结；暂停、停止、禁用、手操、换目标、切阶段或 attempt 拒绝/超时/取消均撤销预告与 pending。
+- **Outlook 纯前瞻与受理后冻结**：`CombatScheduler` 在常规 Resolver 决策点于候选构建/`Resolve` 之前对显式声明 `WithOutlook` 的包调用一次 `InvokeOutlook`（在 `CombatOpening` 期间由 `OpenerRuntime` 合成下一读条步）；异常或无效结果只记诊断并撤销旧预告。仅消费首步可信硬读条（`CastTimeMs > 0`、`0 <= StartOffsetMs <= HorizonMs <= 500`、目标为当前目标且动作可用/解锁/资源足/已解析，不要求 `IsUsable`/`IsOffCooldown`），经 `OutlookCastPreviewChannel` 发布只读 `OutlookCastPreview` 供 StopFlush 预停。仅实际受理并记账的硬读条 GCD 建立 `_pendingQueuedCast` 冻结；暂停、停止、禁用、手操、换目标、切阶段或 attempt 拒绝/超时/取消均撤销预告与 pending。
 
 ### 帧输入面（`ICombatFrame`）与派生查询（`FrameQuery`）
 
@@ -124,7 +128,7 @@ Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战
 - **状态**：挂载者、状态 ID、施加者、剩余毫秒、层数、可驱散；按 `(targetObjectId, statusId)` 查询使用 `FrameQuery.Status`（注意生产 ACR 禁直接以首条 `FrameQuery.Status` 判存在/来源/剩余，受 `AEAS0015` 约束）。
 - **动作状态**：解析后 ID、解锁、可用、冷却、充能、复唱组、咏唱、射程、目标兼容性；需按游戏射程与视线实时判定时调用 `frame.IsActionTargetReachable(actionKey, targetObjectId)`（帧内缓存，返回 `null` 时回退距离筛选）。
 - **GCD 重试暂缓**：同一目标的同一常规 GCD 至少连续被本地拒绝 3 次且首末拒绝间隔达到 40 ms 时，宿主暂缓重试 500 ms。常规 GCD 回调可通过 `frame.IsGcdRetryDeferred(actionKey, targetObjectId)` 查询候选，返回 `true` 时继续评估其他动作或目标。手动、计划、预拉与前瞻不将它视为冷却。
-- **遭遇**：战斗状态、`CombatElapsedMs`、倒计时、区域/内容、副本状态、天气、PvP、高难、等级同步与同步等级、Boss 战/副本任务/深层迷宫、读图过渡。
+- **遭遇、起手与手动介入**：`Encounter` 提供战斗状态、`CombatElapsedMs`、倒计时及统一时钟状态（`CountdownState`/`CountdownGeneration`/`CountdownInitialMs`/`PullWindowOpen`）、区域/内容、副本状态、天气、PvP、高难、等级同步与同步等级、Boss 战/副本任务/深层迷宫、读图过渡；`frame.Opener`（`OpenerRuntimeSnapshot`）与 `frame.ManualIntervention`（`ManualInterventionSnapshot`）以内联零分配只读结构体暴露起手阶段/让渡态与四来源归一化后的最近手动动作。
 - **调度开关与外部提示**：`AutoMitigationEnabled`、`BurstDisabled`、`AoeDisabled`、`IsProactiveAttack`、`HoldCasts`、`HasAnyDispellableStatus`（`null` 表示未预聚合），以及 `WorldHints`（`IsAvailable`、`MaxCastTimeMs`、`MaxStationaryMs`、下次停手/易伤窗口、`ImminentSpecialMode`、方向禁区、`ShouldCleansePlayers`、站位与位移安全标志）。`MovementPlan` 等未来停步意图不是当前可读条授权，当前约束以 `MaxStationaryMs`、实测移动与提交门为准。
 - **职业量谱（`frame.JobGauge`）**：覆盖除青魔外的全部战斗职业，按种类读取（如 `frame.JobGauge?.Dancer is { } gauge`），不匹配或缺失为 `null`。
 - **通用派生 helper（`FrameQuery`）**：`HpPercent` / `MpPercent`（分母缺失或 ≤0 返回 `null`）、`HitboxDistanceYalms`、`TryPartyEntity`、`HasDispellableDebuff`、`CodaCount`。
@@ -196,9 +200,9 @@ if (host.IsAvailable && host.TryReadToggle(HostCombatToggle.Burst, out var burst
 |---|---|---|
 | `PriorityRequest` | 声明 | 纯值动作模板，目标声明期固定 |
 | `Mutation` | 声明 | 写入已声明设置值，下一帧由 ACR 读设置决策 |
-| `Command` | 代码 | 回调读帧并返回 `Execute(intent)`（经宿主包装为 Forced 请求走同一校验链）、`Completed`、`Rejected` 或 `RequestPlan` |
+| `Command` | 代码 | 回调读帧并返回 `Execute(intent)`（经宿主包装为 Forced 请求走同一校验链）、`Completed` 或 `Rejected` |
 
-plan 无对外绑定名，仅能由 ACR 自身通过 resolver 或 command 按 plan key 请求；外部通过 `Mutation` 影响激活。
+起手方案经 `Rotation.Openers(...)` 与外部时间轴 `.job.json` schema v5 `"opener"` / `ITimelineJobPlan.Opener(...)` 声明，由宿主原生 `OpenerSelector` 与四层优先级裁决；热键/命令不再请求 plan。
 
 ### 热键与图标解析
 
@@ -218,7 +222,7 @@ ResolverSetup.Register(rotation);
 return rotation
     .ActionCatalog(catalog)
     .Ui(ui)
-    .Plans(plans)
+    .Openers(openers)
     .Command(commands.StartOpener)
     .OnExit(lifecycle.OnExit)
     .OnUpdate(lifecycle.OnUpdate)

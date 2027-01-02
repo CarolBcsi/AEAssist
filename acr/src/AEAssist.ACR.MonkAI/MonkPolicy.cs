@@ -758,7 +758,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             : (byte)0;
 
     internal static bool IsPerfectBalanceRecentlyUsed(ICombatFrame frame) =>
-        FrameQuery.RecentlyUsedAction(frame, PerfectBalance.Key, PerfectBalanceProtectGraceMs)
+        FollowUpGuard.IsAwaitingStatus(frame, in PerfectBalance, PerfectBalanceProtectGraceMs, allowCooldown: false)
         || (FrameQuery.Action(frame, PerfectBalance.Key) is { NextChargeRemainingMs: > 0 and <= PerfectBalanceRecastMs } pb
             && PerfectBalanceRecastMs - pb.NextChargeRemainingMs <= PerfectBalanceProtectGraceMs);
 

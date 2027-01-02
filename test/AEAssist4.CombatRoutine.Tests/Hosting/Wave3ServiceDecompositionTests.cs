@@ -221,11 +221,8 @@ public sealed class Wave3ServiceDecompositionTests
     }
 
     [Fact]
-    public void NativeActionExecutionHost_RecognizesCustomHotkeyAndUnblockedHostile()
+    public void NativeActionExecutionHost_RecognizesUnblockedHostile()
     {
-        Assert.True(NativeActionExecutionHost.IsCustomHotkeyKey(new ActionCatalogKey("host.custom-hotkey.123")));
-        Assert.False(NativeActionExecutionHost.IsCustomHotkeyKey(new ActionCatalogKey("host.utility.3")));
-
         var frame = new CombatFrame
         {
             Header = new CombatFrameHeader(5_000, 100, 1),

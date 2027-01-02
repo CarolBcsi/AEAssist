@@ -33,6 +33,7 @@ public sealed class SagePackageEntry : IRoutinePackage, ICombatRoutinePackageHos
         return Rotation.Create()
             .ActionCatalog(SageActions.Catalog)
             .Ui(SageSettings.Ui)
+            .Openers(SageOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .Command("mit.party.kerachole", SageCommands.MitPartyKerachole, SageCommands.SpecKerachole)

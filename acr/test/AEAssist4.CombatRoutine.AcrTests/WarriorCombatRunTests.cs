@@ -2488,11 +2488,25 @@ public sealed class WarriorCombatRunTests
 
             var countdownFrame = baseFrame with
             {
-                Encounter = baseFrame.Encounter with { InCombat = false, CombatElapsedMs = null },
-                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 0, PrePullOpenMs = 400 }
+                Player = baseFrame.Player with { InCombat = false },
+                Encounter = baseFrame.Encounter with
+                {
+                    InCombat = false,
+                    CombatElapsedMs = null,
+                    CountdownRemainingMs = 400,
+                    CountdownState = CountdownLifecycleState.Active,
+                },
+                Entities = new[] { boss with { InCombat = false } },
+                EntityIndex = default,
+                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 0 }
             };
-            var countdownRes = rotation.Resolve(countdownFrame, gcdKey, 1);
-            Assert.Equal(ResolverOutcome.Execute, countdownRes.Outcome);
+            var standardOpener = Assert.Single(rotation.Openers, o => o.Id == "standard");
+            var pullStep = Assert.Single(
+                Assert.Single(standardOpener.Countdown!.Tracks, t => t.TrackId == "5s").Steps,
+                s => s.StepId == "pull");
+            var countdownRes = rotation.InvokeOpenerHook(
+                standardOpener.Id, pullStep.StepId, countdownFrame, 0, 0, OpenerPhase.Countdown, 1, pullStep.Hook);
+            Assert.Equal(OpenerHookOutcome.Execute, countdownRes.Outcome);
             Assert.Equal("tomahawk", countdownRes.Intent.ActionKey.Value);
 
             var trash = Trash(Enemy, 12f, boss: false).Snapshot;

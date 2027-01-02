@@ -585,7 +585,7 @@ public sealed class PlayerResponseAndPoolTests
                 """);
             var cdJobDoc = new AEAssist4.Timeline.Validator.Generation.Job.JobTimelineDocument
             {
-                SchemaVersion = 4,
+                SchemaVersion = 5,
                 Kind = "job",
                 AcrId = "ai.bard",
                 Id = "cd-exp-bard",

@@ -83,7 +83,7 @@ public sealed partial class TimelineInterpreter(
     // 声明标志/整数镜像（供 RotationFactStore.TryGet、EncounterPhaseTracker 与诊断读取）。
     private readonly Dictionary<string, TimelineValue> _variableValues = new(StringComparer.Ordinal);
 
-    private const long CountdownRestartJumpThresholdMs = 1_000;
+    private const long CountdownRestartJumpThresholdMs = 500;
 
     private PackageSessionKey _ownerSessionKey;
     private bool _paused;
@@ -96,6 +96,7 @@ public sealed partial class TimelineInterpreter(
     private ulong _lastRuntimeSessionId;
     private long _runGeneration;
     private long? _lastCountdownRemainingMs;
+    private long _lastCountdownGeneration;
 
     // 动态 HoldBurst 租约状态。
     private bool _dynamicHoldActive;
@@ -682,14 +683,18 @@ public sealed partial class TimelineInterpreter(
 
         if (!inCombat)
         {
-            // 倒计时前导阶段：仅评估 OnPullInit 与 OnCountdown，绝不推进 EncounterPhaseTracker 战斗时钟。
+            // 倒计时前导阶段与 PullWindowOpen 过渡期：仅评估 OnPullInit 与 OnCountdown，保持同一 RunGeneration 不断档。
             if (frame.Encounter.CountdownRemainingMs is >= 0 and var countdownMs)
             {
-                if (_lastCountdownRemainingMs is { } prevCountdown
-                    && countdownMs > prevCountdown + CountdownRestartJumpThresholdMs)
-                {
+                var generationChanged = frame.Encounter.CountdownGeneration > 0
+                    && _lastCountdownGeneration != 0
+                    && frame.Encounter.CountdownGeneration != _lastCountdownGeneration;
+                var jumpedUp = _lastCountdownRemainingMs is { } prevCountdown
+                    && countdownMs > prevCountdown + CountdownRestartJumpThresholdMs;
+                if (generationChanged || jumpedUp)
                     ResetCountdownVisitState();
-                }
+                if (frame.Encounter.CountdownGeneration > 0)
+                    _lastCountdownGeneration = frame.Encounter.CountdownGeneration;
                 _lastCountdownRemainingMs = countdownMs;
 
                 var prePullPhaseState = _phaseTracker.CurrentState;
@@ -713,6 +718,13 @@ public sealed partial class TimelineInterpreter(
                 }
 
                 scriptHost?.EndFrame();
+            }
+            else if (frame.Encounter.PullWindowOpen)
+            {
+                // 倒计时自然归零 → 进战之间的 PullWindowOpen 过渡帧：保持当前 RunGeneration、OnPullInit 与黑板不复位。
+                var prePullPhaseState = _phaseTracker.CurrentState;
+                UpdateDynamicHoldLease(nowMs, prePullPhaseState.TransitionCount);
+                UpdatePendingConfirmations(in frame, nowMs, prePullPhaseState.TransitionCount);
             }
 
             BurstState = TimelineBurstState.Empty;
@@ -979,7 +991,9 @@ public sealed partial class TimelineInterpreter(
     }
 
     private static bool IsCombatRelevant(in CombatFrame frame) =>
-        frame.Encounter.InCombat == true || frame.Encounter.CountdownRemainingMs is >= 0;
+        frame.Encounter.InCombat == true
+        || frame.Encounter.CountdownRemainingMs is >= 0
+        || frame.Encounter.PullWindowOpen;
 
     private void ResetCountdownVisitState()
     {

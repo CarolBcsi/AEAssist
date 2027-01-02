@@ -119,8 +119,8 @@ public sealed class CombatRoutineServiceWindowTests
             SecondHalfOpen: false,
             ClosedForCycle: false);
 
-        // 提交门：计划步骤按物理上限放行，常规决策按策略上限关着。
-        Assert.True(ExecutionWindowGates.Allows(intent, window, planStep: true));
+        // 提交门：起手步骤按物理上限放行，常规决策按策略上限关着。
+        Assert.True(ExecutionWindowGates.Allows(intent, window, openerStep: true));
         Assert.False(ExecutionWindowGates.Allows(intent, window));
 
         // 宿主侧的 live 校验不许再判一次窗口：它已经由上面那个函数回答过了，
@@ -1696,8 +1696,7 @@ public sealed class CombatRoutineServiceWindowTests
                 ["Gcd:gcd"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolveGcd),
                 ["Ogcd:ogcd"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolveOgcd)
             },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => method.Name switch
@@ -1851,9 +1850,10 @@ public sealed class CombatRoutineServiceWindowTests
             IsTerrainOnlyCastLimit = true
         };
         Func<ManualActionPress, bool>? capture = null;
-        var manual = DispatchProxyStub.Create<IMemApiManualActions>((_, args) =>
+        var manual = DispatchProxyStub.Create<IMemApiManualActions>((method, args) =>
         {
-            capture = (Func<ManualActionPress, bool>?)args![0];
+            if (method.Name == nameof(IMemApiManualActions.SetCapture))
+                capture = (Func<ManualActionPress, bool>?)args![0];
             return null;
         });
         var auras = CombatRoutineServiceStubs.Aura();

@@ -67,5 +67,7 @@
   "ai.sch.debug.ready": "就绪",
   "ai.sch.debug.cd_sec": "冷却 ({0:F1}s)",
   "ai.sch.debug.inactive": "未激活",
-  "ai.sch.debug.switch_trace": "轨迹采样"
+  "ai.sch.debug.switch_trace": "轨迹采样",
+  "ai.sch.opener.standard": "标准起手（小仙女 + 极炎法预读）",
+  "ai.sch.opener.deploy_shield": "秘策扩散盾起手（小仙女 + 秘策鼓舞扩散 + 预读）"
 }

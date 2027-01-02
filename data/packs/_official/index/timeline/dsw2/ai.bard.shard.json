@@ -12,7 +12,7 @@
       "variant": "ai.bard",
       "root": "bundle",
       "path": "duties/dsw2/timeline/jobs/ai.bard/dsw2.job.json",
-      "sha256": "4e31f9fd65280cb824f8c7e75d36f0818a4c14cb998cf3e38c9bd03743be12c9",
+      "sha256": "bb5247612cc3606aefef1d9ee070c7f51dd00772a505621524aaf8559652b842",
       "sourceId": "_official",
       "territoryId": 968,
       "encounterId": "dsw2",

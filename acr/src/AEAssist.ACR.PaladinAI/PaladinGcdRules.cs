@@ -10,9 +10,6 @@ namespace AEAssist.ACR.PaladinAI;
 /// <summary>骑士 GCD 分层纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class PaladinGcdRules
 {
-    private const long ShieldLobLeadMs = 500;
-    private const long HolySpiritLeadMs = 1_500;
-
     internal static readonly PriorityRule<PaladinGcdContext>[] ConfiteorBladeRules =
     [
         new("pld.gcd.requiescat-urgent", GcdRequiescatUrgent),
@@ -36,7 +33,6 @@ internal static class PaladinGcdRules
     internal static readonly PriorityPhase<PaladinGcdContext>[] Phases =
     [
         PriorityPhase<PaladinGcdContext>.Rule("pld.gcd.channel-guard", ChannelGuardRule),
-        PriorityPhase<PaladinGcdContext>.Rule("pld.gcd.countdown-pull", GcdCountdownPull, CanEvaluateCountdownPull),
         PriorityPhase<PaladinGcdContext>.Rule("pld.gcd.auto-clemency", GcdAutoClemency, CanEvaluateAutoClemency),
         PriorityPhase<PaladinGcdContext>.Table(null, ConfiteorBladeRules),
         PriorityPhase<PaladinGcdContext>.Table(CanEvaluateAtonementOrHolySpirit, AtonementAndHolySpiritRules),
@@ -46,9 +42,6 @@ internal static class PaladinGcdRules
     /// <summary>按分层优先级阶段评估骑士 GCD 动作，并返回命中规则 ID。</summary>
     public static ResolverResult Evaluate(in PaladinGcdContext ctx, out string? matchedRuleId) =>
         PriorityChain.EvaluatePhases(Phases, in ctx, out matchedRuleId);
-
-    private static bool CanEvaluateCountdownPull(in PaladinGcdContext ctx) =>
-        ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0;
 
     private static bool CanEvaluateAutoClemency(in PaladinGcdContext ctx) =>
         SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.AutoClemency, false);
@@ -67,27 +60,6 @@ internal static class PaladinGcdRules
     private static ResolverResult ChannelGuardRule(in PaladinGcdContext ctx) =>
         ChannelGuard.HoldIfChannelingOrStarting(ctx.Frame, ChannelGuard.PaladinPassageOfArmsStatus, PassageOfArms.Key)
         ?? ResolverResult.NoDecision;
-
-    private static ResolverResult GcdCountdownPull(in PaladinGcdContext ctx)
-    {
-        if (ctx.Frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown))
-            return ResolverResult.NoDecision;
-
-        if (!TargetQuery.IsBossOrHighEndTarget(ctx.Frame, ctx.Target))
-            return ResolverResult.StopLane;
-
-        if (ctx.Level >= HolySpiritLevel
-            && !FrameQuery.CannotHardcast(ctx.Frame)
-            && countdown <= HolySpiritLeadMs
-            && ReadyOnTarget(ctx.Frame, HolySpirit, ctx.Target, ctx.WithinSpellRange))
-            return IntentBuild.Gcd(HolySpirit.Key, ctx.Hostile, prePull: true);
-
-        if (countdown <= ShieldLobLeadMs
-            && ReadyOnTarget(ctx.Frame, ShieldLob, ctx.Target, ctx.WithinRangedReach))
-            return IntentBuild.Gcd(ShieldLob.Key, ctx.Hostile, prePull: true);
-
-        return ResolverResult.StopLane;
-    }
 
     private static ResolverResult GcdAutoClemency(in PaladinGcdContext ctx)
     {

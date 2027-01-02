@@ -266,7 +266,7 @@ internal sealed class StudioWorkspaceDiscovery
                 if (compileResult.Success && compileResult.Compiled is not null)
                 {
                     compiled = compileResult.Compiled;
-                    var extraction = TimelineScriptPlanExtractor.Extract(compiled, context.Schedule);
+                    var extraction = TimelineScriptPlanExtractor.Extract(compiled, context.Schedule, context.JsonOpenerOverride, jobPath);
                     context = context with
                     {
                         CompiledScript = compiled,
@@ -275,6 +275,7 @@ internal sealed class StudioWorkspaceDiscovery
                         PlanExtractionDiagnostics = extraction.Diagnostics,
                         ScriptCompileAttempted = true,
                         ScriptCompileSucceeded = true,
+                        OpenerMergedInExtraction = true,
                         SharedScriptCacheDir = cacheDir,
                     };
                 }
@@ -294,26 +295,30 @@ internal sealed class StudioWorkspaceDiscovery
                 }
             }
 
-            TimelinePublication? publication = null;
-            if (context.Schedule is not null || context.JobRoot is not null)
-            {
-                var (l2Findings, lowered) = TimelineL2Validator.Validate(context, jobPath);
-                publication = lowered;
-                findings.AddRange(l2Findings);
-            }
-
             AcrCapabilityManifest? manifest = null;
             IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null;
+            string? effectiveAcrDir = null;
             if (!string.IsNullOrWhiteSpace(context.AcrId))
             {
-                var effectiveAcrDir = ResolveAcrDirFor(context.AcrId);
+                effectiveAcrDir = ResolveAcrDirFor(context.AcrId);
                 (manifest, commandSpecs) = TimelineValidatorRunner.ResolveCapabilitiesAndSpecs(
                     context.AcrId!,
                     CapabilitiesDir,
                     effectiveAcrDir);
                 manifest ??= _capabilities.FirstOrDefault(
                     m => string.Equals(m.AcrId, context.AcrId, StringComparison.Ordinal));
+            }
 
+            TimelinePublication? publication = null;
+            if (context.Schedule is not null || context.JobRoot is not null)
+            {
+                var (l2Findings, lowered) = TimelineL2Validator.Validate(context, jobPath, manifest);
+                publication = lowered;
+                findings.AddRange(l2Findings);
+            }
+
+            if (!string.IsNullOrWhiteSpace(context.AcrId))
+            {
                 var hasCapabilities = manifest is not null
                     || !string.IsNullOrWhiteSpace(CapabilitiesDir)
                     || !string.IsNullOrWhiteSpace(effectiveAcrDir);
@@ -341,7 +346,7 @@ internal sealed class StudioWorkspaceDiscovery
                 .ToArray();
 
             JobPlanProjection? projection = null;
-            if (context.JobPlan is { } jobPlan)
+            if (context.JobPlan is not null || context.JsonOpenerOverride is not null)
             {
                 var declaredHash = context.JobRoot is { } jr
                     && jr.TryGetProperty("encounterHash", out var hEl)
@@ -351,13 +356,14 @@ internal sealed class StudioWorkspaceDiscovery
 
                 projection = JobPlanProjector.Project(
                     context.Schedule,
-                    jobPlan,
+                    context.JobPlan,
                     manifest,
                     profile,
                     compiled,
                     context.EncounterId,
                     context.Schedule is not null ? TimelineScheduleHash.Of(context.Schedule) : declaredHash,
-                    context.AcrId);
+                    context.AcrId,
+                    openerOverride: publication?.OpenerOverride ?? context.JsonOpenerOverride);
             }
 
             var ok = !findings.Any(static f => f.Severity == ValidationSeverity.Error) && projection is not null;

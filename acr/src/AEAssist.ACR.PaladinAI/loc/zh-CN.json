@@ -60,5 +60,7 @@
   "ai.pld.short.auto_ranged_filler": "投盾",
   "ai.pld.auto_ranged_filler_hint": "脱离近战圈时自动用投盾维持输出（倒计时开怪和迷宫自动拉怪不受影响）。",
   "ai.pld.ranged_filler_gcd_window_ms": "投盾排队窗口（毫秒）",
-  "ai.pld.ranged_filler_gcd_window_ms_hint": "离圈时等到当前技能冷却剩余不超过该值再补投盾，默认 150 毫秒；调小可减少回圈抢跑，调大适合高延迟。"
+  "ai.pld.ranged_filler_gcd_window_ms_hint": "离圈时等到当前技能冷却剩余不超过该值再补投盾，默认 150 毫秒；调小可减少回圈抢跑，调大适合高延迟。",
+  "ai.pld.opener.standard": "标准起手（圣灵预读）",
+  "ai.pld.opener.pre_pot": "预吃爆发药（圣灵预读）"
 }

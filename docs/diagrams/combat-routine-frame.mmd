@@ -51,25 +51,25 @@ sequenceDiagram
         SVC->>SCH: ExecuteFrame(frame, state, this, rotation, executionEnabled, effectivePaused)
 
         SCH->>SCH: 重置每帧旗标：LastResult / _executingFrame / _submittedThisFrame
-        SCH->>SCH: ObserveScope：运行时会话 / 区域 / 职业变更<br/>→ 取消 plan、清空优先级请求与开怪窗口
-        SCH->>SCH: ManualActionQueue.Observe + ObservePullWindow + TryActivateOpener
-        SCH->>SCH: Settle：事件关联 → 药水确认 → plan 观察 → attempt 超时
+        SCH->>SCH: ObserveScope：运行时会话 / 区域 / 职业变更<br/>→ 复位 OpenerRuntime、清空优先级请求与倒计时时钟
+        SCH->>SCH: CountdownClockTracker + ManualInterventionEngine（含 ManualActionQueue）
+        SCH->>SCH: Settle：事件关联（含 HostManualExternal 规范键入账）→ 药水确认 → Opener 观测 → attempt 超时
         Note over SCH: 投递开关 = enabled 且未暂停且未停止。<br/>暂停时 attempt 迁移副作用照跑，但不投递给包。
         SCH->>SCH: PriorityRequestQueue.Expire
-        SCH->>SCH: WithEffectiveAnimationLock → CalculateWindow<br/>（长锁补齐 / 排队窗 / 插槽容量 / 后半段 / plan 关闸）
-        SCH->>SCH: PackageView：发布帧 + 本帧窗口 + attempt 历史 +<br/>优先级请求历史（每帧只构造一次）
-        SCH->>SCH: RunLifecycle：plan 初始化 / 倒计时观测 / 截止时间 / rotation.OnUpdate
+        SCH->>SCH: WithEffectiveAnimationLock → CalculateWindow<br/>（长锁补齐 / 排队窗 / 插槽容量 / 后半段 / Opener 关闸）
+        SCH->>SCH: PackageView：发布帧（含 Opener / ManualIntervention）+ 本帧窗口 +<br/>attempt 历史 + 优先级请求历史（每帧只构造一次）
+        SCH->>SCH: RunLifecycle：OpenerCoordinator 解析 / 倒计时观测 / 超时 / rotation.OnUpdate
         Note over SCH: RunLifecycle 与下方执行门共用条件：<br/>未启用、暂停或停止时跳过初始化、边界检查与 OnUpdate。
 
         alt !enabled 或 effectivePaused 或 _stopped
             SCH-->>SVC: 执行门直接返回 LastResult
-            Note over SCH,SVC: 暂停时仅跳过 plan 推进、意图选择与动作提交；<br/>结算、超时与窗口计算已完成。
+            Note over SCH,SVC: 暂停时仅跳过 Opener 推进、意图选择与动作提交；<br/>结算、超时与窗口计算已完成。
         else 继续决策
             SCH->>SCH: 构造 CastSubmissionGate（HoldCasts / MaxStationaryMs / MaxCastTimeMs / FacingGate / ForceCancelCast）
             SCH->>SCH: SelectIntent(frame, packageFrame, hostState, rotation, castGate)
-            Note over SCH: 优先级从高到低：<br/>Forced 请求（可按 InterruptPlan 打断 plan） → 手动热栏（ManualActionQueue）<br/>→ 宿主 Utility → 自动减伤（Mitigation / TankBuster / 副本减伤）<br/>→ 框架共通技能（FrameworkActionDecision） → 自动盾姿（SelectTankStance）<br/>→ 副本特殊技能（DutyActionAutomation） → 激活中的 Plan<br/>→ High 请求 → 延迟共通技能（SelectDeferredUtility） → Resolver 链
-            Note over SCH: Plan 只在 combatRelevant 或已激活时推进；<br/>要求关闸本 GCD 周期时重算窗口并本帧不出动作；<br/>Asap oGCD 在 GCD 可提交时可让位一帧给 GCD。<br/>Resolver 链：脱战先跑 Pull；战中或主动攻击授权走 Always → Gcd → Ogcd。
-            alt 无意图，或 StopForFrame，或 plan 刚请求关闸
+            Note over SCH: 优先级从高到低：<br/>Forced 请求（时间轴/支援栏默认 Preempt 不中止起手） → 手动热栏（ManualActionQueue）<br/>→ 宿主 Utility → 自动减伤（Mitigation / TankBuster / 副本减伤）<br/>→ 框架共通技能（FrameworkActionDecision） → 自动盾姿（SelectTankStance）<br/>→ 副本特殊技能（DutyActionAutomation） → 激活中的 OpenerRuntime<br/>→ High 请求 → 延迟共通技能（SelectDeferredUtility） → Resolver 链
+            Note over SCH: OpenerRuntime 在倒计时/开怪窗/进战起手期推进，提交前经同源预检；<br/>遇机制阻断按 MechanicsYieldPolicy 单帧让渡给带 WithCandidates/WithOutlook 的 Resolver；<br/>不匹配手动 GCD 默认按 HandBackToRotation 当帧交还常规循环。<br/>Resolver 链：脱战先跑 Pull；战中或主动攻击授权走 Always → Gcd → Ogcd。
+            alt 无意图，或 StopForFrame，或 Opener 刚请求关闸
                 SCH-->>SVC: 本帧不提交，返回 LastResult
             else 拿到意图
                 SCH->>SCH: Commit → Submit
@@ -80,7 +80,7 @@ sequenceDiagram
                 SCH->>SVC: host.ValidateLive(...)<br/>用当前 live 状态做提交前最终校验
                 SCH->>SVC: host.Request(...)<br/>本帧唯一一次游戏动作请求
                 SCH->>SCH: 建 attempt 并记账（含长锁记录与诊断）
-                SCH->>SCH: 提交后反馈：plan 步进/失败、优先级请求记账、<br/>OnSubmissionFailed 或 FireAndForget 当帧确认
+                SCH->>SCH: 提交后反馈：OpenerRuntime 步进/失败、优先级请求记账、<br/>OnSubmissionFailed 或 FireAndForget 当帧确认
             end
         end
 

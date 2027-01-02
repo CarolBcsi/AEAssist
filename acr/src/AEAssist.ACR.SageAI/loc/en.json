@@ -40,5 +40,7 @@
   "ai.sge.debug.charges_fmt": "{0}/2 ({1:F1}s)",
   "ai.sge.debug.ready": "Ready",
   "ai.sge.debug.cd_sec": "CD ({0:F1}s)",
-  "ai.sge.debug.switch_trace": "Trace Capture"
+  "ai.sge.debug.switch_trace": "Trace Capture",
+  "ai.sge.opener.standard": "Standard (Dosis Precast)",
+  "ai.sge.opener.pre_shield": "Pre-Shield (Eukrasian Diagnosis + Dosis Precast)"
 }

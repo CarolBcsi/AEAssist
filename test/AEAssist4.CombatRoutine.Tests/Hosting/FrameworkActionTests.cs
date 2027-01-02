@@ -581,7 +581,7 @@ public sealed class FrameworkActionTests
         var attempt = Assert.Single(Run(world, new()
         {
             IsEnabled = true,
-            AutoInterrupt = true,
+            AutoInterrupt = true
         }));
 
         Assert.Equal(HeadGraze, attempt.ActualId);
@@ -665,7 +665,7 @@ public sealed class FrameworkActionTests
         {
             Probe = new ProbeSettings { Enabled = false },
             DataRootOverride = tempRoot,
-            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoInterrupt = true },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoInterrupt = true }
         });
         // 显式覆盖 DI 的 RuntimePathLayout（TryAdd 注册先到先得），让宿主只读取临时官方包。
         services.AddSingleton(TimelinePackTestFixture.CreateLayout(tempRoot));
@@ -686,8 +686,7 @@ public sealed class FrameworkActionTests
         var callbacks = new PackageCallbackMap
         {
             Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], timeline));
         var tempUiDir = Path.Combine(Path.GetTempPath(), "ae4-int-" + Guid.NewGuid().ToString("N"));
@@ -746,7 +745,7 @@ public sealed class FrameworkActionTests
                 var tlPath = Path.Combine(defaultDir, "interrupt.job.json");
                 File.WriteAllText(tlPath, $$"""
                     {
-                      "schemaVersion": 4,
+                      "schemaVersion": 5,
                       "kind": "job",
                       "acrId": "rot.int",
                       "id": "interrupt-test",
@@ -1983,8 +1982,7 @@ public sealed class FrameworkActionTests
         var callbacks = new PackageCallbackMap
         {
             Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Gcd:dash"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var emptyUi = new RotationUi([], [], []);
@@ -2048,7 +2046,7 @@ public sealed class FrameworkActionTests
             1 => WorldSpecialMode.Pyretic,
             2 => WorldSpecialMode.NoMovement,
             3 => WorldSpecialMode.Freezing,
-            _ => WorldSpecialMode.None,
+            _ => WorldSpecialMode.None
         };
         var hints = new StubWorldHintsProvider(
             specialMode: specialMode,
@@ -2138,7 +2136,7 @@ public sealed class FrameworkActionTests
         services.AddSingleton(new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = settings,
+            CombatRoutine = settings
         });
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<AEAssist4.Framework.Services.FrameworkDispatcher>().MarkFrameworkThread();
@@ -2175,7 +2173,7 @@ public sealed class FrameworkActionTests
                     ImminentSpecialMode = specialMode,
                     ShouldCleansePlayers = shouldCleanseMask != 0UL,
                     IsDashSafe = isDashSafe,
-                    ForbiddenDirectionsActive = suppressTargetFacing,
+                    ForbiddenDirectionsActive = suppressTargetFacing
                 },
                 ForceCancelCast: forceCancelCast,
                 SuppressActions: suppressActions,
@@ -2203,7 +2201,7 @@ public sealed class FrameworkActionTests
         services.AddSingleton(new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = settings,
+            CombatRoutine = settings
         });
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<AEAssist4.Framework.Services.FrameworkDispatcher>().MarkFrameworkThread();
@@ -2310,7 +2308,7 @@ public sealed class FrameworkActionTests
         services.AddSingleton(new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = settings,
+            CombatRoutine = settings
         });
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<AEAssist4.Framework.Services.FrameworkDispatcher>().MarkFrameworkThread();
@@ -2445,7 +2443,7 @@ public sealed class FrameworkActionTests
             AutoTankStance = true,
             AutoAntiKnockback = true,
             AutoTrueNorth = true,
-            SecondWindHpThresholdPercent = 50,
+            SecondWindHpThresholdPercent = 50
         };
         var decision = new AEAssist4.Actions.FrameworkActionDecision(settings, actions);
 
@@ -2454,7 +2452,7 @@ public sealed class FrameworkActionTests
             InCombat = true,
             IsPvp = false,
             DutyState = DutyState.InProgress,
-            IsHighEndDuty = true,
+            IsHighEndDuty = true
         };
         var casualEncounter = highEndEncounter with { IsHighEndDuty = false };
 
@@ -2470,9 +2468,9 @@ public sealed class FrameworkActionTests
                 CurrentHp = 100_000u,
                 MaxHp = 100_000u,
                 IsDead = false,
-                InCombat = true,
+                InCombat = true
             },
-            Encounter = highEndEncounter,
+            Encounter = highEndEncounter
         };
         var meleeFrame = default(CombatFrame) with
         {
@@ -2488,7 +2486,7 @@ public sealed class FrameworkActionTests
                 PositionYalms = new Vector3(0f, 0f, 2f),
                 HitboxRadiusYalms = 0.5f,
                 IsDead = false,
-                InCombat = true,
+                InCombat = true
             },
             CurrentTarget = new(enemyId),
             Encounter = highEndEncounter,
@@ -2496,7 +2494,7 @@ public sealed class FrameworkActionTests
             {
                 GcdDurationMs = 2_500L,
                 GcdRemainingMs = 700L,
-                RemainingWeaveCapacity = 1,
+                RemainingWeaveCapacity = 1
             },
             Entities = new[]
             {
@@ -2506,9 +2504,9 @@ public sealed class FrameworkActionTests
                     PositionYalms = Vector3.Zero,
                     FacingRadians = 0f,
                     HitboxRadiusYalms = 0.5f,
-                    InCombat = true,
-                },
-            },
+                    InCombat = true
+                }
+            }
         };
 
         // 1. 高难副本（Auto 模式）下：自动盾姿、自动防击退（含 Plan A 可用性）与自动真北全部无效化；其他技能（如内丹）不受影响。

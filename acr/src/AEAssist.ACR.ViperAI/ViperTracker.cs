@@ -97,7 +97,7 @@ internal sealed class ViperTracker
                 _lastBurstStartSampledAtMs = nowMs;
             }
             _lastOwnBurstActive = own120BurstActive;
-            _burstCadence.ObserveOwnBurst(frame, own120BurstActive);
+            _burstCadence.ObserveOwnBurst(frame, own120BurstActive, in SerpentsIre);
         }
         else
         {

@@ -20,13 +20,16 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <see cref="CombatRoutinePackageAttribute.ContractVersion"/> 显式 ABI 版本握手测试：
 /// 超出宿主支持区间 [<see cref="CombatRoutineContractVersion.MinSupported"/>, <see cref="CombatRoutineContractVersion.Current"/>]
 /// 的包必须在构造入口类型前被拒绝、记录清晰诊断原因并卸载其可回收 ALC。
-/// B04：支持区间为 [1, 3]；未写命名参数与无特性均按 v1（不因 Current 提升自动获得 v3 能力）。
+/// v4 破坏性切版：支持区间为 [4, 4]；未写命名参数、无特性以及 v1–v3 旧包均被拒绝。
 /// </summary>
 public sealed class ContractVersionHandshakeTests
 {
     [Theory]
     [InlineData(0)]
-    [InlineData(4)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(5)]
     [InlineData(99)]
     public void PackageWithOutOfRangeContractVersionIsRejectedBeforeEntryInstantiationAndUnloadsAlc(int declaredVersion)
     {
@@ -45,52 +48,54 @@ public sealed class ContractVersionHandshakeTests
         Assert.Equal(PackageResultReason.IncompatibleContractVersion, record.Reason);
         Assert.Contains($"Incompatible ContractVersion {declaredVersion}", record.Message, StringComparison.Ordinal);
         Assert.Contains($"[{CombatRoutineContractVersion.MinSupported}, {CombatRoutineContractVersion.Current}]", record.Message, StringComparison.Ordinal);
-        Assert.Equal("[1, 3]", $"[{CombatRoutineContractVersion.MinSupported}, {CombatRoutineContractVersion.Current}]");
-        Assert.Contains("[1, 3]", record.Message, StringComparison.Ordinal);
+        Assert.Equal("[4, 4]", $"[{CombatRoutineContractVersion.MinSupported}, {CombatRoutineContractVersion.Current}]");
+        Assert.Contains("[4, 4]", record.Message, StringComparison.Ordinal);
 
         Assert.NotNull(weakContext);
         CollectUntilUnloaded(weakContext);
         Assert.False(weakContext.IsAlive, "被版本握手拒绝的候选包 ALC 未被 GC 回收");
     }
 
-    [Theory]
-    [InlineData("", 1)]
-    [InlineData(", ContractVersion = 1", 1)]
-    [InlineData(", ContractVersion = 2", 2)]
-    [InlineData(", ContractVersion = 3", 3)]
-    public void PackageWithSupportedOrDefaultContractVersionLoadsSuccessfully(string versionArgument, int expectedContractVersion)
+    [Fact]
+    public void PackageWithSupportedV4ContractVersionLoadsSuccessfully()
     {
         var _ = CompileAndLoadPackage(
             folderName: "compat",
             packageId: "test.compat",
-            contractVersionAttributeArgument: versionArgument,
+            contractVersionAttributeArgument: ", ContractVersion = 4",
             throwInEntryCtor: false,
             out var record,
             out var loadedCount,
             out var loadedContractVersion);
 
         Assert.Equal(1, loadedCount);
-        Assert.Equal(expectedContractVersion, loadedContractVersion);
+        Assert.Equal(4, loadedContractVersion);
         Assert.Equal(RotationLoadState.Loaded, record.State);
         Assert.Equal(PackageResultReason.None, record.Reason);
     }
 
-    [Fact]
-    public void PackageWithoutCombatRoutinePackageAttributeStillLoadsForTestCompatibility()
+    [Theory]
+    [InlineData("noattr", null)]
+    [InlineData("defaultver", "")]
+    public void PackageWithoutExplicitV4ContractVersionIsRejected(string folderName, string? versionArgument)
     {
-        var _ = CompileAndLoadPackage(
-            folderName: "noattr",
-            packageId: "test.noattr",
-            contractVersionAttributeArgument: null,
-            throwInEntryCtor: false,
+        var weakContext = CompileAndLoadPackage(
+            folderName: folderName,
+            packageId: $"test.{folderName}",
+            contractVersionAttributeArgument: versionArgument,
+            throwInEntryCtor: true,
             out var record,
             out var loadedCount,
             out var loadedContractVersion);
 
-        Assert.Equal(1, loadedCount);
-        Assert.Equal(1, loadedContractVersion);
-        Assert.Equal(RotationLoadState.Loaded, record.State);
-        Assert.Equal(PackageResultReason.None, record.Reason);
+        Assert.Equal(0, loadedCount);
+        Assert.Equal(0, loadedContractVersion);
+        Assert.Equal(RotationLoadState.Failed, record.State);
+        Assert.Equal(PackageResultReason.IncompatibleContractVersion, record.Reason);
+        Assert.Contains("[4, 4]", record.Message, StringComparison.Ordinal);
+        Assert.NotNull(weakContext);
+        CollectUntilUnloaded(weakContext);
+        Assert.False(weakContext.IsAlive, "未声明 v4 的候选包 ALC 未被 GC 回收");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -189,7 +194,10 @@ public sealed class ContractVersionHandshakeTests
 
     private static (RotationManager Manager, ServiceProvider Services) CreateRotationManager(IDalamudPluginInterface pluginInterface)
     {
+        var configuration = new Configuration();
         var combatRoutine = (CombatRoutineService)RuntimeHelpers.GetUninitializedObject(typeof(CombatRoutineService));
+        typeof(CombatRoutineService).GetField("_configuration", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(combatRoutine, configuration);
         typeof(CombatRoutineService).GetField("_execution", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(combatRoutine, new CombatScheduler());
         typeof(CombatRoutineService).GetField("_frames", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -216,7 +224,7 @@ public sealed class ContractVersionHandshakeTests
             commands,
             chatGui,
             toastGui,
-            new Configuration(),
+            configuration,
             services,
             new TimelineInterpreter()), services);
     }

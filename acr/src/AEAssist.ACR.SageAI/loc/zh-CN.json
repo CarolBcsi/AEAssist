@@ -40,5 +40,7 @@
   "ai.sge.debug.charges_fmt": "{0}/2 ({1:F1}s)",
   "ai.sge.debug.ready": "就绪",
   "ai.sge.debug.cd_sec": "冷却 ({0:F1}s)",
-  "ai.sge.debug.switch_trace": "轨迹采样"
+  "ai.sge.debug.switch_trace": "轨迹采样",
+  "ai.sge.opener.standard": "标准起手（注药预读）",
+  "ai.sge.opener.pre_shield": "开怪前均衡诊断预盾 + 注药预读"
 }

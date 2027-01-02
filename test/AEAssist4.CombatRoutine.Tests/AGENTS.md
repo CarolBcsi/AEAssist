@@ -14,9 +14,9 @@
 | `CombatReplay/` | 回放工具与保真度回归测试 |
 | `CombatRoutine/` | `GlobalTrueNorthPlannerTests` 等通用循环辅助测试 |
 | `Content/` | Pack v2 激活一致性、分发、安全、安装、生命周期、运行时、UI、野外与 Studio 工作区测试 |
-| `Contracts/` | 契约 ABI 冻结、版本握手、时间轴 v4 校验、23 职业与 22 量谱映射、目标选择 |
+| `Contracts/` | 契约 ABI v4 冻结、版本握手、副本轴 v4 / 职业轴 v5 校验、23 职业与 22 量谱映射、目标选择 |
 | `DutyFlow/` | 副本流程、路点编辑、脚本行为与插件目录引用解析（`DutyFlowScriptReferenceTests`） |
-| `Formal/` | `CsCheck` 状态机属性测试：运动/位移、`AttemptLedger`/Plan、内容包安全与生命周期 |
+| `Formal/` | `CsCheck` 状态机属性测试：运动/位移、`AttemptLedger`/起手、内容包安全与生命周期 |
 | `Framework/` | 战斗日志写入与打包回归测试（`CombatLogTests`、`CombatLogPackerTests`） |
 | `Hosting/` | 框架线程与每帧管线、时间轴加载、目标准入与排序、副本规则与描边、占用门控、药水与在线数据 |
 | `Mechanics/` | 机制脚本与宿主求解回归（含 `WallCircleDispatchTests`） |
@@ -34,7 +34,7 @@
 直属 `.cs` 顶层类型：
 - 模拟世界与回放：`SimulatedCombatWorldCoreTests`、`SimulatedCombatWorldEventTests`、`SimulatedCombatWorldFidelityTests`、`SimulatedCombatWorldTimelineTests`、`SimulatedActionLedgerTests`、`SimulatedAoeSplashAndLayoutTests`、`SimulatedCountdownTests`、`SimulatedDancerTimingTests`、`SimulatedMeleePositionalTests`、`SimulatedPartyModelTests`、`SimulatorCliAndVerifierTests`、`ReplayWorldFixtures`、`ReplayWorldTests`、`CombatFrameAuraTests`
 - Debug RPC：`DebugRpcAuthTests`、`DebugRpcCombatSectionsTests`、`DebugRpcEndToEndTests`、`DebugRpcHttpTests`、`DebugRpcProjectionTests`、`DebugRpcRuntimeSectionTests`、`DebugRpcSchedulerSurfaceTests`、`DebugRpcSettingsTests`、`DebugRpcStatsSectionTests`、`DebugRpcThreadAffinityTests`
-- 宿主边界、机制与系统性回归：`A20detectorEncounterScriptTests`、`ClockPrecisionTests`、`CombatHostSystemicFixesTests`、`ConfigurationMigrationTests`、`CrossDutyEngineRegressionTests`、`HostAbilitiesClockTests`、`HostAbilityRegistrationTests`、`JobFactsBoundaryTests`、`LogKeyPeriodicGateTests`、`MechanicsSystemicFixesTests`、`MemApiClientTests`、`OverlayLayoutReconcileTests`、`OverlayLayoutSessionTests`、`PlanProgressSequenceTests`、`PlatformSystemicFixesTests`、`PositionalAvoidanceCoordinationTests`、`RecycledTargetIdentityTests`、`SettingPresetTests`、`TargetLifecycleCounterexampleTests`、`UiSystemicFixesTests`
+- 宿主边界、机制与系统性回归：`A20detectorEncounterScriptTests`、`ClockPrecisionTests`、`CombatHostSystemicFixesTests`、`ConfigurationMigrationTests`、`CrossDutyEngineRegressionTests`、`HostAbilitiesClockTests`、`HostAbilityRegistrationTests`、`JobFactsBoundaryTests`、`LogKeyPeriodicGateTests`、`MechanicsSystemicFixesTests`、`MemApiClientTests`、`OverlayLayoutReconcileTests`、`OverlayLayoutSessionTests`、`PlatformSystemicFixesTests`、`PositionalAvoidanceCoordinationTests`、`RecycledTargetIdentityTests`、`SettingPresetTests`、`TargetLifecycleCounterexampleTests`、`UiSystemicFixesTests`
 
 ## 本地约定与失败模式
 

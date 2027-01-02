@@ -680,12 +680,24 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && frame.JobGauge?.RedMage is not null;
     }
 
+    private static readonly uint[] ComboLinkIds =
+    [
+        Riposte.CanonicalId,
+        EnchantedRiposte.CanonicalId,
+        RangedRiposte.CanonicalId,
+        Zwerchhau.CanonicalId,
+        EnchantedZwerchhau.CanonicalId,
+        RangedZwerchhau.CanonicalId,
+        EnchantedMoulinet.CanonicalId,
+        EnchantedMoulinetDeux.CanonicalId,
+        Verflare.CanonicalId,
+        Verholy.CanonicalId,
+        Scorch.CanonicalId,
+        Resolution.CanonicalId,
+    ];
+
     internal static uint NormalizedCombo(ICombatFrame frame) =>
-        NormalizeBlade(OpenerAndManualRecoveryPolicy.ComboAction(frame,
-            [Riposte.CanonicalId, EnchantedRiposte.CanonicalId, RangedRiposte.CanonicalId,
-                Zwerchhau.CanonicalId, EnchantedZwerchhau.CanonicalId, RangedZwerchhau.CanonicalId,
-                EnchantedMoulinet.CanonicalId, EnchantedMoulinetDeux.CanonicalId,
-                Verflare.CanonicalId, Verholy.CanonicalId, Scorch.CanonicalId, Resolution.CanonicalId]));
+        NormalizeBlade(ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds));
 
     internal static bool IsInCombo(in RedMageGauge gauge, uint combo) =>
         gauge.ManaStacks > 0

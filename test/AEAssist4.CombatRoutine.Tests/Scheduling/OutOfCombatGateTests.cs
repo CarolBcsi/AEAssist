@@ -184,7 +184,7 @@ public sealed class OutOfCombatGateTests
     }
 
     [Fact]
-    public void CountdownRunsRegularResolversButRejectsPlainActions()
+    public void CountdownSkipsRegularResolversAndRejectsPlainActions()
     {
         var scheduler = new CombatScheduler(new CombatRoutineSettings(), null);
         var rotation = new TestRotation(Intent(10));
@@ -193,7 +193,7 @@ public sealed class OutOfCombatGateTests
         WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false),
             countdownMs: 13_000, nowMs: 100);
 
-        Assert.True(rotation.Calls > 0);
+        Assert.Equal(0, rotation.Calls);
         Assert.Empty(scheduler.Attempts);
     }
 
@@ -252,7 +252,7 @@ public sealed class OutOfCombatGateTests
     // 两个任意目标类动作分别指向外部对象和玩家，验证拦截不会吞掉后续准备。
     private sealed class AttackThenPrepareRotation() : TestRotation(Intent(10)), IRotationCallbackHost
     {
-        public ActionCatalog ActionCatalog { get; } = new([
+        public override ActionCatalog ActionCatalog { get; } = new([
             new ActionCatalogEntry(Intent(10).ActionKey, ActionKind.Ogcd, 10, ActionTargetCompatibility.Any, false),
             new ActionCatalogEntry(Intent(11).ActionKey, ActionKind.Ogcd, 11, ActionTargetCompatibility.Any, false)
         ]);
@@ -270,7 +270,7 @@ public sealed class OutOfCombatGateTests
     private sealed class PullRotation(ActionTargetKind target = ActionTargetKind.Self, bool aoe = false, uint aoeReplacementId = 0)
         : TestRotation(Intent(10) with { Target = target == ActionTargetKind.ObjectId ? ActionTarget.ForObjectId(8) : new(target) }), IRotationCallbackHost
     {
-        public ActionCatalog ActionCatalog { get; } = new([
+        public override ActionCatalog ActionCatalog { get; } = new([
             new ActionCatalogEntry(Intent(10).ActionKey, ActionKind.Ogcd, 10,
                 target == ActionTargetKind.Self ? ActionTargetCompatibility.Self : ActionTargetCompatibility.Hostile,
                 aoeReplacementId != 0) { IsOffensiveAoe = aoe, AoeReplacementId = aoeReplacementId }

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework;
@@ -46,6 +47,7 @@ public static class CapabilitiesCommand
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
     /// <summary>解析 ACR 目录（未显式指定时按默认路径探测 Output/Release/ACR 或 Output/Debug/ACR）。</summary>
@@ -225,7 +227,7 @@ public static class CapabilitiesCommand
     }
 
     // 与宿主 DLL 校验（RotationCandidateValidator）同口径：读取程序集自定义特性的命名参数。
-    // 未写 ContractVersion 的旧包按 v1（不能用实例化特性的属性初值 Current=3，否则旧包会被误报成新契约）。
+    // 未写 ContractVersion 的旧包按 v1（不能用实例化特性的属性初值 Current=4，否则旧包会被误报成新契约）。
     private static int ResolveDeclaredContractVersion(Assembly assembly)
     {
         foreach (var attribute in assembly.GetCustomAttributesData())

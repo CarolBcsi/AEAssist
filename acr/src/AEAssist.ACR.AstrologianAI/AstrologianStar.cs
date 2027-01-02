@@ -232,7 +232,10 @@ internal readonly record struct AstrologianStar(bool Linked, long? GiantRemainin
             || timeline.EffectiveDowntimeInMs(frame, nowMs, hasAttackableTarget: true) <= EarthlyStarTotalDurationMs - countdownMs)
             return null;
 
-        return IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(position), prePull: countdownMs > 0);
+        var intent = IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(position));
+        return countdownMs > 0
+            ? ResolverResult.Execute(intent.Intent with { OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle })
+            : intent;
     }
 
     public ResolverResult? TryDetonate(ICombatFrame frame)

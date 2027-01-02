@@ -12,7 +12,7 @@
       "variant": "ai.bard",
       "root": "bundle",
       "path": "duties/tea/timeline/jobs/ai.bard/tea.job.json",
-      "sha256": "dae36a2b9463afd35964545095e04cc493232c537ed760ba524b248ad485d37f",
+      "sha256": "fe8b4d902bec559f494beafc2a078c143be32db01399af1857c98ce6c702d5e7",
       "sourceId": "_official",
       "territoryId": 887,
       "encounterId": "tea",

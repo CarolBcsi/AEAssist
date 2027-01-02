@@ -1591,7 +1591,7 @@ public sealed class EncounterForecastFusionTests
             Commands: [],
             ActionCatalog: catalog)
         {
-            ContractVersion = 3,
+            ContractVersion = CombatRoutineContractVersion.Current
         };
         var buildId = registry.Register(session, PackageCallbackKind.CandidateBuild, (CandidateBuildCallback)probe.Build);
         var acceptedId = registry.Register(session, PackageCallbackKind.CandidateAccepted, (CandidateAcceptedCallback)probe.Accepted);
@@ -1599,10 +1599,9 @@ public sealed class EncounterForecastFusionTests
         {
             Resolvers = new(StringComparer.Ordinal),
             Commands = new(StringComparer.Ordinal),
-            Plans = new(StringComparer.Ordinal),
             CandidateBuilds = new(StringComparer.Ordinal) { ["Gcd:main"] = buildId },
             CandidateAccepted = new(StringComparer.Ordinal) { ["Gcd:main"] = acceptedId },
-            Outlook = registry.Register(session, PackageCallbackKind.Outlook, (OutlookCallback)probe.Outlook),
+            Outlook = registry.Register(session, PackageCallbackKind.Outlook, (OutlookCallback)probe.Outlook)
         };
         return new PackageRotationProxy(registry, session, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
     }

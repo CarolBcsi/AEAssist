@@ -963,7 +963,7 @@ public sealed class DutyActionSchedulingTests
         const uint eagleEyeShot = 46942;
         var config = VariantEnabled(eagleEyeShot);
         var scheduler = CreateScheduler(config, [eagleEyeShot], duty: VariantDuty());
-        var rotation = new WaitOnlyRotation();
+        var rotation = new ScriptedRotation([], []);
         var executor = new HarnessExecutionHost();
 
         Assert.True(scheduler.ExecuteFrame(Frame(North), State(), executor, rotation, true, false).Succeeded);

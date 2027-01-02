@@ -12,7 +12,7 @@
       "variant": "ai.bard",
       "root": "bundle",
       "path": "duties/dmad/timeline/jobs/ai.bard/dmad.job.json",
-      "sha256": "8d8c7bd6bd953197bf8c667be52cbf6c097521fac758097a95c1c0ab44843307",
+      "sha256": "a8ecc356cad7cc9fb7c3533cc1668b82279a13abb36d2d49085d0c2a701f5afd",
       "sourceId": "_official",
       "territoryId": 1363,
       "encounterId": "dmad",

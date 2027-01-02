@@ -637,6 +637,8 @@ public sealed class RotationSelectionPersistenceTests
         private RotationManager CreateManager()
         {
             var combatRoutine = (CombatRoutineService)RuntimeHelpers.GetUninitializedObject(typeof(CombatRoutineService));
+            typeof(CombatRoutineService).GetField("_configuration", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(combatRoutine, Config);
             typeof(CombatRoutineService).GetField("_execution", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(combatRoutine, new CombatScheduler());
             typeof(CombatRoutineService).GetField("_frames", BindingFlags.Instance | BindingFlags.NonPublic)!

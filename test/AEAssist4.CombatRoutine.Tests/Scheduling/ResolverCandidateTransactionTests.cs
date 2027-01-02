@@ -207,7 +207,7 @@ public sealed class ResolverCandidateTransactionTests
                 Count = count,
                 First = new Candidate(1, intent with { Source = "cand-1" }),
                 Second = new Candidate(2, intent with { Source = "cand-2" }),
-                Third = new Candidate(3, intent with { Source = "cand-3" }),
+                Third = new Candidate(3, intent with { Source = "cand-3" })
             });
         var scheduler = new CombatScheduler();
         var host = new CandidateHost();
@@ -237,7 +237,7 @@ public sealed class ResolverCandidateTransactionTests
 
         RunFrame(scheduler, host, proxy, 100, new FrameOptions
         {
-            ActionStates = [ActionState("action-10", 10), ActionState("action-11", 11)],
+            ActionStates = [ActionState("action-10", 10), ActionState("action-11", 11)]
         });
 
         Assert.Equal([10u, 11u], host.RangePreviewCalls);
@@ -266,7 +266,7 @@ public sealed class ResolverCandidateTransactionTests
         RunFrame(scheduler, host, proxy, 100, new FrameOptions
         {
             MaxStationaryMs = 800,
-            ActionStates = [ActionState("action-10", 10, castTimeMs: 1_500), ActionState("action-11", 11)],
+            ActionStates = [ActionState("action-10", 10, castTimeMs: 1_500), ActionState("action-11", 11)]
         });
 
         Assert.Equal(["action-11"], host.FreezeKeys);
@@ -290,7 +290,7 @@ public sealed class ResolverCandidateTransactionTests
         RunFrame(scheduler, host, proxy, 100, new FrameOptions
         {
             MaxStationaryMs = 800,
-            ActionStates = [ActionState("meteor", 205, castTimeMs: 1_000), ActionState("action-11", 11)],
+            ActionStates = [ActionState("meteor", 205, castTimeMs: 1_000), ActionState("action-11", 11)]
         });
 
         Assert.Equal(["action-11"], host.FreezeKeys);
@@ -333,13 +333,13 @@ public sealed class ResolverCandidateTransactionTests
         {
             IsAvailable = true,
             IsDashSafe = specialMode ? null : false,
-            ImminentSpecialMode = specialMode ? WorldSpecialMode.NoMovement : WorldSpecialMode.None,
+            ImminentSpecialMode = specialMode ? WorldSpecialMode.NoMovement : WorldSpecialMode.None
         };
 
         RunFrame(scheduler, host, proxy, 100, new FrameOptions
         {
             WorldHints = hints,
-            ActionStates = [ActionState("samurai-dash", 7492), ActionState("action-11", 11)],
+            ActionStates = [ActionState("samurai-dash", 7492), ActionState("action-11", 11)]
         });
 
         Assert.Equal(["action-11"], host.FreezeKeys);
@@ -362,7 +362,7 @@ public sealed class ResolverCandidateTransactionTests
         RunFrame(scheduler, host, proxy, 100, new FrameOptions
         {
             HoldCasts = true,
-            ActionStates = [ActionState("action-10", 10, castTimeMs: 1_500), ActionState("action-11", 11)],
+            ActionStates = [ActionState("action-10", 10, castTimeMs: 1_500), ActionState("action-11", 11)]
         });
 
         Assert.Equal(["action-10"], host.FreezeKeys);
@@ -383,7 +383,7 @@ public sealed class ResolverCandidateTransactionTests
         var scheduler = new CombatScheduler();
         var host = new CandidateHost
         {
-            ValidateOverride = (_, actualId, _) => actualId == 10u ? ContractErrorCode.ActionUnavailable : ContractErrorCode.None,
+            ValidateOverride = (_, actualId, _) => actualId == 10u ? ContractErrorCode.ActionUnavailable : ContractErrorCode.None
         };
         host.ActualIds["action-10"] = 10;
         host.ActualIds["action-11"] = 11;
@@ -459,7 +459,7 @@ public sealed class ResolverCandidateTransactionTests
         RunFrame(scheduler, host, proxy, 100, new FrameOptions
         {
             MaxStationaryMs = 800,
-            ActionStates = [ActionState("action-10", 10), ActionState("action-11", 11, castTimeMs: 1_500)],
+            ActionStates = [ActionState("action-10", 10), ActionState("action-11", 11, castTimeMs: 1_500)]
         });
 
         Assert.Equal(1, probe.BuildCalls);
@@ -491,7 +491,7 @@ public sealed class ResolverCandidateTransactionTests
 
         RunFrame(scheduler, host, proxy, 100, new FrameOptions
         {
-            ActionStates = [ActionState("action-10", 10), ActionState("action-11", 11)],
+            ActionStates = [ActionState("action-10", 10), ActionState("action-11", 11)]
         });
 
         Assert.Empty(host.EngageCalls);
@@ -518,7 +518,7 @@ public sealed class ResolverCandidateTransactionTests
         var frame = RunFrame(scheduler, host, proxy, 100, new FrameOptions
         {
             MaxStationaryMs = 800,
-            ActionStates = [ActionState("action-10", 10, castTimeMs: 1_500), ActionState("action-11", 11, castTimeMs: 1_500)],
+            ActionStates = [ActionState("action-10", 10, castTimeMs: 1_500), ActionState("action-11", 11, castTimeMs: 1_500)]
         });
 
         Assert.Equal(EnemyId, frame.CurrentTarget.ObjectId);
@@ -530,8 +530,7 @@ public sealed class ResolverCandidateTransactionTests
         Assert.Empty(host.EngageCalls);
         Assert.Empty(scheduler.Attempts);
         Assert.Empty(probe.Accepted);
-        Assert.Equal(PlanState.Idle, scheduler.PlanState);
-        Assert.Null(scheduler.ActivePlanSnapshot);
+        Assert.Equal(OpenerPhase.Inactive, scheduler.OpenerSnapshot.Phase);
         Assert.Equal(0, updateScope.Scope!.ActionRequestAttempts);
         Assert.Equal(0L, scheduler.SubmittedCount);
         Assert.DoesNotContain(scheduler.Diagnostics, d => d.StartsWith("Submitted:", StringComparison.Ordinal));
@@ -547,7 +546,7 @@ public sealed class ResolverCandidateTransactionTests
         var scheduler = new CombatScheduler();
         var host = new CandidateHost
         {
-            FreezeOverride = _ => new FrozenSubmission(ContractErrorCode.None, 20, ResolvedActionTarget.ForObjectId(EnemyId)),
+            FreezeOverride = _ => new FrozenSubmission(ContractErrorCode.None, 20, ResolvedActionTarget.ForObjectId(EnemyId))
         };
         host.ValidateOverride = (_, actualId, _) => actualId == 20u ? ContractErrorCode.ActionUnavailable : ContractErrorCode.None;
 
@@ -572,18 +571,18 @@ public sealed class ResolverCandidateTransactionTests
         var actions = DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
         {
             "GetCastTimeMs" => (uint)args![0]! == 20u ? 1_500L : 0L,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
         var scheduler = new CombatScheduler(true, actions);
         var host = new CandidateHost
         {
-            FreezeOverride = _ => new FrozenSubmission(ContractErrorCode.None, 20, ResolvedActionTarget.ForObjectId(EnemyId)),
+            FreezeOverride = _ => new FrozenSubmission(ContractErrorCode.None, 20, ResolvedActionTarget.ForObjectId(EnemyId))
         };
 
         RunFrame(scheduler, host, proxy, 100, new FrameOptions
         {
             MaxStationaryMs = 800,
-            ActionStates = [ActionState("action-10", 10), ActionState("action-11", 11)],
+            ActionStates = [ActionState("action-10", 10), ActionState("action-11", 11)]
         });
 
         Assert.Equal(["action-10"], host.FreezeKeys);
@@ -605,7 +604,7 @@ public sealed class ResolverCandidateTransactionTests
         var scheduler = new CombatScheduler();
         var host = new CandidateHost
         {
-            FreezeOverride = _ => new FrozenSubmission(ContractErrorCode.None, 20, ResolvedActionTarget.ForObjectId(9)),
+            FreezeOverride = _ => new FrozenSubmission(ContractErrorCode.None, 20, ResolvedActionTarget.ForObjectId(9))
         };
 
         RunFrame(scheduler, host, proxy, 100);
@@ -631,14 +630,14 @@ public sealed class ResolverCandidateTransactionTests
             "duplicate" => new Candidate(1, GcdIntent(11)),
             "lane" => new Candidate(2, Intent(20, ActionLane.Ogcd)),
             "catalog" => new Candidate(2, new ActionIntent(new("missing-action"), ActionKind.Gcd, ActionLane.Gcd, ActionTarget.Self)),
-            _ => new Candidate(2, GcdIntent(11)) { Plan = new PlannedGcdPlan { Count = PlannedGcdPlan.MaxSteps + 1 } },
+            _ => new Candidate(2, GcdIntent(11)) { Plan = new PlannedGcdPlan { Count = PlannedGcdPlan.MaxSteps + 1 } }
         };
         var rotation = new DirectCandidateRotation
         {
             BuildResult = new CandidateBuildResult(
                 CandidateBuildOutcome.Candidates,
                 CandidateBatch.Create([new Candidate(1, GcdIntent(10)), second])),
-            OldResult = ResolverResult.Execute(GcdIntent(10)),
+            OldResult = ResolverResult.Execute(GcdIntent(10))
         };
         var scheduler = new CombatScheduler();
         var host = new CandidateHost();
@@ -650,7 +649,7 @@ public sealed class ResolverCandidateTransactionTests
             "duplicate" => "DuplicateLocalId",
             "lane" => "LaneMismatch",
             "catalog" => "InvalidActionKey",
-            _ => "InvalidPlan",
+            _ => "InvalidPlan"
         };
         Assert.Equal(1, rotation.BuildCalls);
         Assert.Equal(0, rotation.OldCalls);
@@ -693,7 +692,7 @@ public sealed class ResolverCandidateTransactionTests
         var scheduler = new CombatScheduler();
         var host = new CandidateHost
         {
-            FreezeOverride = _ => new FrozenSubmission(ContractErrorCode.TargetUnavailable, 0, null),
+            FreezeOverride = _ => new FrozenSubmission(ContractErrorCode.TargetUnavailable, 0, null)
         };
 
         RunFrame(scheduler, host, proxy, 100);
@@ -756,7 +755,7 @@ public sealed class ResolverCandidateTransactionTests
             BuildResult = new CandidateBuildResult(
                 CandidateBuildOutcome.Candidates,
                 CandidateBatch.Create([new Candidate(7, GcdIntent(10))])),
-            ThrowOnAccepted = true,
+            ThrowOnAccepted = true
         };
         var scheduler = new CombatScheduler();
         var host = new CandidateHost();
@@ -788,7 +787,7 @@ public sealed class ResolverCandidateTransactionTests
         RunFrame(scheduler, host, proxy, 200, new FrameOptions
         {
             Gcd = 2_500,
-            Events = [first, second],
+            Events = [first, second]
         });
         Assert.Equal(ActionAttemptState.Confirmed, Assert.Single(scheduler.Attempts).State);
         Assert.Single(probe.Accepted);
@@ -798,7 +797,7 @@ public sealed class ResolverCandidateTransactionTests
         RunFrame(scheduler, host, proxy, 300, new FrameOptions
         {
             Gcd = 2_500,
-            Events = [late],
+            Events = [late]
         });
         Assert.Equal(ActionAttemptState.Confirmed, Assert.Single(scheduler.Attempts).State);
         Assert.Single(probe.Accepted);
@@ -946,7 +945,7 @@ public sealed class ResolverCandidateTransactionTests
         var rotation = new DirectCandidateRotation
         {
             BuildResult = new CandidateBuildResult(outcome, default),
-            OldResult = ResolverResult.Execute(GcdIntent(10)),
+            OldResult = ResolverResult.Execute(GcdIntent(10))
         };
         var scheduler = new CombatScheduler();
         var host = new CandidateHost();
@@ -966,7 +965,7 @@ public sealed class ResolverCandidateTransactionTests
         var rotation = new DirectCandidateRotation
         {
             ThrowOnBuild = true,
-            OldResult = ResolverResult.Execute(GcdIntent(10)),
+            OldResult = ResolverResult.Execute(GcdIntent(10))
         };
         var scheduler = new CombatScheduler();
         var host = new CandidateHost();
@@ -981,33 +980,43 @@ public sealed class ResolverCandidateTransactionTests
     }
 
     [Fact]
-    public void ActivePlanKeepsOldResolvePath()
+    public void ActiveOpenerYieldsToCandidatePathWhenBlockedByMechanics()
     {
+        var opener = OpenerProgram.Create(
+            "opener",
+            "opener.std",
+            combatOpening: new CombatOpeningModule([
+                new OpeningStep("cast-step", OpenerActionRef.FromAction(new("action-10")), Target: OpenerTargetSpec.CurrentTarget,
+                    MechanicsYield: MechanicsYieldPolicy.YieldToCandidateResolver)
+            ]),
+            isDefault: true);
         var rotation = new DirectCandidateRotation
         {
+            Opener = opener,
             BuildResult = new CandidateBuildResult(
                 CandidateBuildOutcome.Candidates,
-                CandidateBatch.Create([new Candidate(11, GcdIntent(10))])),
-            OldResult = ResolverResult.Execute(GcdIntent(10)),
+                CandidateBatch.Create([new Candidate(11, GcdIntent(11))])),
+            OldResult = ResolverResult.Execute(GcdIntent(10))
         };
         var scheduler = new CombatScheduler();
-        scheduler.RegisterPlans(
-        [
-            PlanDefinition.Create("plan", PlanKind.Sequence, PlanActivationPolicy.Explicit)
-                .WithSteps([new PlanStepDeclaration("step")])
-                .WithCallback((_, _) => PlanStepResult.Wait),
-        ]);
-        scheduler.RequestPlan(new("plan", "test"));
+        scheduler.InstallPublication(rotation);
         var host = new CandidateHost();
         host.ActualIds["action-10"] = 10;
+        host.ActualIds["action-11"] = 11;
 
-        RunFrame(scheduler, host, rotation, 100);
+        RunFrame(scheduler, host, rotation, 100, new FrameOptions
+        {
+            HoldCasts = true,
+            Encounter = default(EncounterSnapshot) with { InCombat = true },
+            ActionStates = [ActionState("action-10", 10, castTimeMs: 1_500), ActionState("action-11", 11, castTimeMs: 0)]
+        });
 
-        Assert.Equal(PlanState.Active, scheduler.PlanState);
-        Assert.Equal(0, rotation.BuildCalls);
-        Assert.Equal(1, rotation.OldCalls);
-        Assert.Single(scheduler.Attempts);
-        Assert.Equal(0, rotation.AcceptedCalls);
+        Assert.Equal(OpenerPhase.CombatOpening, scheduler.OpenerSnapshot.Phase);
+        Assert.True(scheduler.LastFrame.Opener.IsYieldingForMechanics);
+        Assert.Equal(1, rotation.BuildCalls);
+        Assert.Equal(0, rotation.OldCalls);
+        Assert.Equal(11u, Assert.Single(scheduler.Attempts).ActualId);
+        Assert.Equal(1, rotation.AcceptedCalls);
     }
 
     [Fact]
@@ -1020,13 +1029,13 @@ public sealed class ResolverCandidateTransactionTests
             BuildResult = new CandidateBuildResult(
                 CandidateBuildOutcome.Candidates,
                 CandidateBatch.Create([new Candidate(11, GcdIntent(10))])),
-            OldResult = ResolverResult.Execute(GcdIntent(10)),
+            OldResult = ResolverResult.Execute(GcdIntent(10))
         };
         var host = new CandidateHost();
         host.ActualIds["action-10"] = 10;
         var enemy = CombatRoutineServiceFixture.Enemy(EnemyId, 100) with
         {
-            InCombat = false, IsDead = false, IsTargetable = true, HasIgnoreMarker = false, CurrentHp = 100, MaxHp = 100,
+            InCombat = false, IsDead = false, IsTargetable = true, HasIgnoreMarker = false, CurrentHp = 100, MaxHp = 100
         };
         var encounter = new EncounterSnapshot(false, null, null, 1, null, DutyState.None, 0, false, false, null, null);
 
@@ -1054,7 +1063,7 @@ public sealed class ResolverCandidateTransactionTests
             harness.Manager.ReloadAll();
             Assert.Equal(1, harness.Manager.Snapshot.LoadedRotationCount);
             var loaded = Assert.Single(harness.Manager.Snapshot.LoadedRotations);
-            Assert.Equal(3, loaded.ContractVersion);
+            Assert.Equal(4, loaded.ContractVersion);
             Assert.True(loaded.Rotation.SupportsCandidates("Gcd:main"));
 
             var scheduler = new CombatScheduler();
@@ -1065,7 +1074,7 @@ public sealed class ResolverCandidateTransactionTests
 
             RunFrame(scheduler, host, loaded.Rotation, 100, new FrameOptions
             {
-                ActionStates = [ActionState("gcd-a", 10), ActionState("gcd-b", 11)],
+                ActionStates = [ActionState("gcd-a", 10), ActionState("gcd-b", 11)]
             });
 
             Assert.Equal(1, host.Requests);
@@ -1141,7 +1150,7 @@ public sealed class ResolverCandidateTransactionTests
                 Target = ActionTarget.ForObjectId(EnemyId),
                 StartOffsetMs = index * 2_500,
                 EffectOffsetMs = index * 2_500,
-                CastTimeMs = 0,
+                CastTimeMs = 0
             };
         }
         return PlannedGcdPlan.Create(buffer);
@@ -1199,16 +1208,15 @@ public sealed class ResolverCandidateTransactionTests
             ResolverRegistrations: resolverRegistrations,
             ActionCatalog: catalog)
         {
-            ContractVersion = contractVersion,
+            ContractVersion = contractVersion
         };
         var callbacks = new PackageCallbackMap
         {
             Resolvers = resolverIds,
             Commands = new(StringComparer.Ordinal),
-            Plans = new(StringComparer.Ordinal),
             ExecutionEvent = executionEventId,
             CandidateBuilds = buildIds,
-            CandidateAccepted = acceptedIds,
+            CandidateAccepted = acceptedIds
         };
         return new PackageRotationProxy(registry, session, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
     }
@@ -1234,7 +1242,7 @@ public sealed class ResolverCandidateTransactionTests
             MaxCastTimeMs = options.MaxCastTimeMs,
             ExternalMaxCastTimeMs = options.ExternalMaxCastTimeMs,
             StartDelayMs = options.StartDelayMs,
-            SuppressTargetFacingActions = options.SuppressTargetFacing,
+            SuppressTargetFacingActions = options.SuppressTargetFacing
         };
         CombatFrame built = default;
         WithFrame(frame =>
@@ -1248,7 +1256,7 @@ public sealed class ResolverCandidateTransactionTests
                 ActionStates = options.ActionStates ?? [],
                 WorldHints = options.WorldHints,
                 Encounter = options.Encounter ?? frame.Encounter,
-                AoeDisabled = options.AoeDisabled || frame.AoeDisabled,
+                AoeDisabled = options.AoeDisabled || frame.AoeDisabled
             };
             scheduler.ExecuteFrame(built, state, host, rotation, true, false);
         }, options.Events, nowMs);
@@ -1283,7 +1291,7 @@ public sealed class ResolverCandidateTransactionTests
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDirectory, "System.Runtime.dll")),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDirectory, "System.Collections.dll")),
-            MetadataReference.CreateFromFile(typeof(IRoutinePackage).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(IRoutinePackage).Assembly.Location)
         };
         var compilation = CSharpCompilation.Create(
             Path.GetFileNameWithoutExtension(outputPath),
@@ -1299,7 +1307,7 @@ public sealed class ResolverCandidateTransactionTests
         using System.Collections.Generic;
         using AEAssist4.CombatRoutine.Contracts;
 
-        [assembly: CombatRoutinePackage("test.b09.candidates", ContractVersion = 3)]
+        [assembly: CombatRoutinePackage("test.b09.candidates", ContractVersion = 4)]
 
         namespace TestB09Candidates;
 
@@ -1309,14 +1317,14 @@ public sealed class ResolverCandidateTransactionTests
 
             public IReadOnlyList<RotationInfo> GetRotations() => new RotationInfo[]
             {
-                new RotationInfo(new RotationId("main"), "B09 Candidates", "Tests", new[] { JobId.Bard }, 1, 100),
+                new RotationInfo(new RotationId("main"), "B09 Candidates", "Tests", new[] { JobId.Bard }, 1, 100)
             };
 
             public Rotation CreateRotation(RotationId rotationId) => Rotation.Create()
                 .ActionCatalog(new ActionCatalog(new[]
                 {
                     new ActionCatalogEntry(new ActionCatalogKey("gcd-a"), ActionKind.Gcd, 10, ActionTargetCompatibility.Hostile, false),
-                    new ActionCatalogEntry(new ActionCatalogKey("gcd-b"), ActionKind.Gcd, 11, ActionTargetCompatibility.Hostile, false),
+                    new ActionCatalogEntry(new ActionCatalogKey("gcd-b"), ActionKind.Gcd, 11, ActionTargetCompatibility.Hostile, false)
                 }))
                 .Resolver(ResolverLane.Gcd, "main", OldGcd)
                 .WithCandidates(ResolverLane.Gcd, "main", Build, Accepted);
@@ -1504,6 +1512,8 @@ public sealed class ResolverCandidateTransactionTests
         public string Name => "direct";
         public string Author => "tests";
         public IReadOnlyList<ResolverRegistration> ResolverRegistrations { get; } = [new("Gcd:main", ResolverLane.Gcd)];
+        public OpenerProgram? Opener { get; set; }
+        public IReadOnlyList<OpenerProgram> Openers => Opener is null ? [] : [Opener];
         public ActionCatalog ActionCatalog { get; } = TestCatalog();
         public CandidateBuildResult BuildResult { get; set; } = CandidateBuildResult.Unsupported;
         public ResolverResult OldResult { get; set; } = ResolverResult.NoDecision;
@@ -1602,7 +1612,7 @@ public sealed class ResolverCandidateTransactionTests
             IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
             IsDead: false, InCombat: true, CurrentTargetObjectId: EnemyId)
         {
-            HitboxRadiusYalms = 0.5f,
+            HitboxRadiusYalms = 0.5f
         };
 
         public bool TryReadCurrentTarget(out CurrentTargetSnapshot target)
@@ -1616,7 +1626,7 @@ public sealed class ResolverCandidateTransactionTests
             destination[0] = CombatRoutineServiceFixture.Enemy(EnemyId, 100) with
             {
                 PositionYalms = new Vector3(0, 0, 5),
-                HitboxRadiusYalms = 1f,
+                HitboxRadiusYalms = 1f
             };
             count = 1;
             return true;

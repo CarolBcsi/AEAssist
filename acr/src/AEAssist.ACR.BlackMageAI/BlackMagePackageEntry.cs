@@ -52,7 +52,7 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
             .ActionCatalog(BlackMageActions.Catalog)
             .Ui(BlackMageSettings.Ui)
             .StandalonePanels(debugPanel)
-            .Plans([BlackMageOpener.Build()])
+            .Openers(BlackMageOpener.Build())
             .AoeTargeting(targeting.Select)
             .Mitigation(BlackMageMitigation.Select)
             .Command(BlackMageCommands.CommandMitPartyAddle, BlackMageCommands.MitPartyAddle, BlackMageCommands.SpecMitPartyAddle)
@@ -168,7 +168,7 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
                     && !win.ClosedForCycle
                     && !win.ServerAckPending
                     && win.SubmittedReservations == 0
-                    && win.PrePullOpenMs is not > 0
+                    && !OpenerStateQuery.WaitingForPull(frame)
                     && win.GcdRemainingMs is > 0
                     && win.GcdQueueOpenMs is > 0
                     && win.GcdRemainingMs <= win.GcdQueueOpenMs)

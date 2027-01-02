@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "kind": "job",
   "acrId": "ai.rpr",
   "id": "reaper-ucob",

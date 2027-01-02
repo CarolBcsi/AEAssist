@@ -62,7 +62,6 @@ internal sealed class AstrologianPolicy
             || frame.Encounter.InCombat == true
             || frame.Player.IsDead == true
             || frame.Encounter.DutyState == DutyState.Complete
-            || frame.ExecutionWindow.PrePullOpenMs is > 0 and <= 2_500
             || frame.Encounter.CountdownRemainingMs is > 0 and <= 2_500
             || IsCollectiveUnconsciousPending(frame))
         {
@@ -79,22 +78,6 @@ internal sealed class AstrologianPolicy
         }
 
         return ResolverResult.NoDecision;
-    }
-
-    public ResolverResult Countdown(ICombatFrame frame, IResolverContext context)
-    {
-        var countdown = frame.Encounter.CountdownRemainingMs ?? frame.ExecutionWindow.PrePullOpenMs ?? 0;
-        if (countdown is <= 0 or > 10_000 || frame.Encounter.InCombat == true
-            || !SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.DivinationStar, false))
-            return ResolverResult.NoDecision;
-
-        ObserveFrame(frame);
-        if (IsCollectiveUnconsciousPending(frame))
-            return ResolverResult.StopLane;
-
-        var cooldown = FrameQuery.Action(frame, Divination.Key)?.CooldownRemainingMs ?? 0;
-        return AstrologianStar.Preplace(frame, _timeline, 0, Math.Max(AstrologianDamage.OpenerDivinationMs, cooldown - countdown), countdown)
-            ?? ResolverResult.NoDecision;
     }
 
     public void Reset()
@@ -276,7 +259,7 @@ internal sealed class AstrologianPolicy
 
     internal static bool IsLightspeedPending(ICombatFrame frame) =>
         !HasStatus(frame, frame.Player.ObjectId, LightspeedStatus)
-        && PendingEffectQuery.IsTransitionPending(frame, Lightspeed.Key, 1_500);
+        && FollowUpGuard.IsAwaitingStatus(frame, in Lightspeed, 1_500);
 
     internal static bool IsDivinationInFlight(ICombatFrame frame) =>
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, DivinationStatus) is not > 0

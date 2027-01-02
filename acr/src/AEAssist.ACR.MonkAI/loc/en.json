@@ -1,5 +1,7 @@
 {
   "ai.mnk.section.combat": "Combat Controls",
+  "ai.mnk.opener.standard": "Standard Chakra & Form Shift Opener",
+  "ai.mnk.opener.standard_desc": "15s+ charges Chakra and Form Shift before pull; 5s tops up missing Chakra/Form Shift; 0s hands straight to priority rotation.",
   "ai.mnk.overlay.controls_title": "AI Controls",
   "ai.mnk.overlay.hotkeys_title": "AI Hotkeys",
   "ai.mnk.hold_thunderclap_moving": "Hold Thunderclap while moving",

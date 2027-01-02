@@ -69,7 +69,7 @@ public sealed class AcrHubAndPanelTests
             100,
             "Combat",
             frozen.Resolvers,
-            frozen.Plans,
+            frozen.Openers,
             frozen.Commands,
             frozen.ActionCatalog);
 
@@ -81,9 +81,8 @@ public sealed class AcrHubAndPanelTests
             {
                 Resolvers = [],
                 Commands = [],
-                Plans = [],
                 StandalonePanels = descriptors,
-                StandalonePanelCallbacks = callbacks,
+                StandalonePanelCallbacks = callbacks
             },
             new RotationFactStore([], new TimelineInterpreter()));
 
@@ -109,7 +108,7 @@ public sealed class AcrHubAndPanelTests
     {
         var descriptors = new StandalonePanelDescriptor[]
         {
-            new("debug", "title.debug", DefaultOpen: true, DefaultPoppedOut: false),
+            new("debug", "title.debug", DefaultOpen: true, DefaultPoppedOut: false)
         };
         var layout = OverlayLayoutReconcile.Apply(null, [], new(new(new("pkg"), new("rot"))), descriptors);
         layout = OverlayLayoutEdit.ToggleStandalonePanelPopout(layout, "debug");
@@ -187,7 +186,7 @@ public sealed class AcrHubAndPanelTests
         var panes = new OverlayPane[]
         {
             new("controls", string.Empty, OverlayPaneKind.Controls, ["a"]),
-            new("hotkeys", string.Empty, OverlayPaneKind.Hotkeys, ["hk"]),
+            new("hotkeys", string.Empty, OverlayPaneKind.Hotkeys, ["hk"])
         };
         var panelDesc = new StandalonePanelDescriptor("debug", "title.debug", DefaultOpen: false, DefaultPoppedOut: false);
         var layout = OverlayLayoutReconcile.Apply(null, panes, new(new(new("pkg"), new("rot"))), [panelDesc]);
@@ -210,7 +209,7 @@ public sealed class AcrHubAndPanelTests
         var emptyHotkeys = new OverlayPane[]
         {
             new("controls", string.Empty, OverlayPaneKind.Controls, ["burst"]),
-            new("hotkeys", string.Empty, OverlayPaneKind.Hotkeys, []),
+            new("hotkeys", string.Empty, OverlayPaneKind.Hotkeys, [])
         };
         Assert.True(RotationPanel.HasNonEmptyPaneKind(emptyHotkeys, OverlayPaneKind.Controls));
         Assert.False(RotationPanel.HasNonEmptyPaneKind(emptyHotkeys, OverlayPaneKind.Hotkeys));
@@ -218,7 +217,7 @@ public sealed class AcrHubAndPanelTests
         var withHotkey = new OverlayPane[]
         {
             new("controls", string.Empty, OverlayPaneKind.Controls, ["burst"]),
-            new("hotkeys", string.Empty, OverlayPaneKind.Hotkeys, ["hk.one"]),
+            new("hotkeys", string.Empty, OverlayPaneKind.Hotkeys, ["hk.one"])
         };
         Assert.True(RotationPanel.HasNonEmptyPaneKind(withHotkey, OverlayPaneKind.Hotkeys));
     }

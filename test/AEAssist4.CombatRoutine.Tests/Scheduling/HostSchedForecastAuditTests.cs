@@ -134,8 +134,7 @@ public sealed class HostSchedForecastAuditTests
             {
                 ["Gcd:gcd"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolveGcd)
             },
-            Commands = new(StringComparer.Ordinal),
-            Plans = new(StringComparer.Ordinal)
+            Commands = new(StringComparer.Ordinal)
         };
         using var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => method.Name switch
@@ -539,13 +538,12 @@ public sealed class HostSchedForecastAuditTests
             ResolverRegistrations: regs,
             ActionCatalog: catalog)
         {
-            ContractVersion = 3
+            ContractVersion = CombatRoutineContractVersion.Current
         };
         var callbacks = new PackageCallbackMap
         {
             Resolvers = resolverIds,
             Commands = new(StringComparer.Ordinal),
-            Plans = new(StringComparer.Ordinal),
             CandidateBuilds = buildIds,
             CandidateAccepted = acceptedIds
         };

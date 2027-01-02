@@ -139,8 +139,8 @@ internal static class ViperOgcdRules
             return SelfOgcd(TwinbloodThresh);
 
         // 游戏客户端会在盘蝰刚打出时同时点亮双牙乱闪/连闪，而威能状态受动作命中延迟略晚才上身，需按前置盘蝰决定首插顺序。
-        if (PreferSwiftskinFollowup(ctx.Frame, in ctx.Gauge, SwiftskinsDen.Key, HuntersDen.Key,
-                ViperDreadCombo.SwiftskinsDen, TwinbloodThresh.Key, TwinfangThresh.Key)
+        if (PreferSwiftskinFollowup(ctx.Frame, in ctx.Gauge, in SwiftskinsDen, in HuntersDen,
+                ViperDreadCombo.SwiftskinsDen, in TwinbloodThresh, in TwinfangThresh)
             && Ready(ctx.Frame, TwinbloodThresh))
             return SelfOgcd(TwinbloodThresh);
         if (Ready(ctx.Frame, TwinfangThresh))
@@ -161,8 +161,8 @@ internal static class ViperOgcdRules
             return IntentBuild.Ogcd(TwinfangBite.Key, target: ctx.Hostile);
         if (HasStatus(ctx.Frame, SwiftskinsVenomStatus) && ReadyOnTarget(ctx.Frame, TwinbloodBite, in ctx.Target, ctx.WithinFollowup, ctx.Native))
             return IntentBuild.Ogcd(TwinbloodBite.Key, target: ctx.Hostile);
-        if (PreferSwiftskinFollowup(ctx.Frame, in ctx.Gauge, SwiftskinsCoil.Key, HuntersCoil.Key,
-                ViperDreadCombo.SwiftskinsCoil, TwinbloodBite.Key, TwinfangBite.Key)
+        if (PreferSwiftskinFollowup(ctx.Frame, in ctx.Gauge, in SwiftskinsCoil, in HuntersCoil,
+                ViperDreadCombo.SwiftskinsCoil, in TwinbloodBite, in TwinfangBite)
             && ReadyOnTarget(ctx.Frame, TwinbloodBite, in ctx.Target, ctx.WithinFollowup, ctx.Native))
             return IntentBuild.Ogcd(TwinbloodBite.Key, target: ctx.Hostile);
         if (ReadyOnTarget(ctx.Frame, TwinfangBite, in ctx.Target, ctx.WithinFollowup, ctx.Native))
@@ -282,28 +282,30 @@ internal static class ViperOgcdRules
     private static bool PreferSwiftskinFollowup(
         ICombatFrame frame,
         in ViperGauge gauge,
-        ActionCatalogKey swiftskinTrigger,
-        ActionCatalogKey hunterTrigger,
+        in ActionCatalogEntry swiftskinTrigger,
+        in ActionCatalogEntry hunterTrigger,
         ViperDreadCombo swiftskinDreadCombo,
-        ActionCatalogKey twinbloodFollowup,
-        ActionCatalogKey twinfangFollowup)
+        in ActionCatalogEntry twinbloodFollowup,
+        in ActionCatalogEntry twinfangFollowup)
     {
         var sinceMs = frame.Header.SampledAtMs - 6_000;
+        var playerId = frame.Player.ObjectId;
         long swiftskinSeq = 0, hunterSeq = 0, bloodSeq = 0, fangSeq = 0;
 
         foreach (ref readonly var entry in frame.ExecutionHistory.Entries.Span)
         {
             if (entry.OccurredAtMs < sinceMs
+                || (playerId != 0 && entry.ActorObjectId != 0 && entry.ActorObjectId != playerId)
                 || entry.State is not (ExecutionHistoryState.Submitted or ExecutionHistoryState.Confirmed))
                 continue;
 
-            if (entry.ActionKey == swiftskinTrigger && entry.Sequence > swiftskinSeq)
+            if (PendingResourceQuery.MatchesAction(frame, in entry, in swiftskinTrigger) && entry.Sequence > swiftskinSeq)
                 swiftskinSeq = entry.Sequence;
-            else if (entry.ActionKey == hunterTrigger && entry.Sequence > hunterSeq)
+            else if (PendingResourceQuery.MatchesAction(frame, in entry, in hunterTrigger) && entry.Sequence > hunterSeq)
                 hunterSeq = entry.Sequence;
-            else if (entry.ActionKey == twinbloodFollowup && entry.Sequence > bloodSeq)
+            else if (PendingResourceQuery.MatchesAction(frame, in entry, in twinbloodFollowup) && entry.Sequence > bloodSeq)
                 bloodSeq = entry.Sequence;
-            else if (entry.ActionKey == twinfangFollowup && entry.Sequence > fangSeq)
+            else if (PendingResourceQuery.MatchesAction(frame, in entry, in twinfangFollowup) && entry.Sequence > fangSeq)
                 fangSeq = entry.Sequence;
         }
 

@@ -152,7 +152,7 @@ internal sealed class SamuraiTracker
                 _lastBurstStartSampledAtMs = nowMs;
             }
             _lastOwnBurstActive = ownBurstActive;
-            _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+            _burstCadence.ObserveOwnBurst(frame, ownBurstActive, in Ikishoten);
         }
         else
         {

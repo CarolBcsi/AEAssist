@@ -266,7 +266,7 @@ public static class JobTimelineGenerator
 
         var document = new JobTimelineDocument
         {
-            SchemaVersion = TimelineDocumentValidator.SupportedSchemaVersion,
+            SchemaVersion = TimelineDocumentValidator.SupportedJobSchemaVersion,
             Kind = "job",
             AcrId = profile.AcrId,
             Id = docId,

@@ -368,15 +368,12 @@ public sealed class FreeWeaveMobilityTests
     }
 
     [Fact]
-    public void AStoppedOrMissingRotationAndAWaitingPlanDoNotOfferFreeWeaves()
+    public void AStoppedOrMissingRotationDoesNotOfferFreeWeavesWhileActiveOpenerAllowsFreeWeaveWhenNoOpenerOgcdPending()
     {
         var scheduler = Schedule();
         var host = new Host();
         Execute(scheduler, host, State(100), null);
-        Execute(scheduler, host, State(110), new TriggerPlanRotation(ResolverResult.StopForFrame));
-        RegisterPlan(scheduler, "opener", "wait");
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("opener", "test")));
-        Execute(scheduler, host, State(120), new WaitOnlyRotation());
+        Execute(scheduler, host, State(110), new ScriptedRotation([new("stop", ResolverLane.Ogcd)], [ResolverResult.StopForFrame]));
         Assert.Empty(scheduler.Attempts);
         Assert.Equal(0, host.Requests);
     }
@@ -435,5 +432,10 @@ public sealed class FreeWeaveMobilityTests
             CurrentTarget = new(Enemy),
             Entities = new[] { CombatRoutineServiceFixture.Friendly(Ally, 0), CombatRoutineServiceFixture.Enemy(Enemy, 100) }
         }, state, host, rotation, true, false), events, state.NowMs);
+    }
+
+    private sealed class WaitOnlyRotation() : TestRotation(Intent(99))
+    {
+        public override ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
     }
 }

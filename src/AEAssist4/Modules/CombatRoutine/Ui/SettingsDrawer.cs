@@ -57,6 +57,8 @@ internal sealed class SettingsDrawer
     private readonly Func<OverlayLayout, bool> _apply;
     private readonly AcrHubWindow? _hub;
     private readonly HostWindowSwitchboard? _hostWindows;
+    private readonly ICombatRoutineService? _combatRoutine;
+    private readonly OpenerSelectorSection _openerSelector = new();
     private readonly string[] _tabLabels = new string[TabCount];
     private int _tab;
     private float _width;
@@ -81,7 +83,7 @@ internal sealed class SettingsDrawer
     private string? _modifiedOffText;
 
     public SettingsDrawer(IBindingDispatcher dispatcher, IClock? clock, Func<OverlayLayout> current, Func<OverlayLayout, bool> apply,
-        AcrHubWindow? hub = null, HostWindowSwitchboard? hostWindows = null)
+        AcrHubWindow? hub = null, HostWindowSwitchboard? hostWindows = null, ICombatRoutineService? combatRoutine = null)
     {
         _dispatcher = dispatcher;
         _clock = clock;
@@ -89,6 +91,7 @@ internal sealed class SettingsDrawer
         _apply = apply;
         _hub = hub;
         _hostWindows = hostWindows;
+        _combatRoutine = combatRoutine;
     }
 
     // 纯函数：各页签想要的宽度与最高高度（逻辑像素）。循环页是一列设置行；热键页精简为 4 要素后收窄至 560。
@@ -128,6 +131,7 @@ internal sealed class SettingsDrawer
         _search = string.Empty;
         _onlyModified = false;
         _resetState.Reset();
+        _openerSelector.Reset();
         _tab = TabRotation;
         _width = 0f;
     }
@@ -355,10 +359,11 @@ internal sealed class SettingsDrawer
     {
         using var rowSpacing = UiLayout.WithItemSpacing(new Vector2(8f * scale, RowSpacing * scale));
         var filtering = _onlyModified || !string.IsNullOrWhiteSpace(_search);
+        var openerDrawn = DrawOpenerSelectorIfMatching("drawer-opener-selector");
         var rows = DrawGroup(session, session.Definition.Controls, settings: false, App.Loc("combat.hub_controls_group"), scale); // 控制开关
         rows += DrawGroup(session, session.Definition.Settings, settings: true, App.Loc("combat.hub_settings_group"), scale); // 高级设置
 
-        if (rows == 0)
+        if (rows == 0 && !openerDrawn)
         {
             UiEmptyState.Draw(filtering
                 ? App.Loc("combat.drawer_no_match")         // 没有符合条件的设置
@@ -375,7 +380,8 @@ internal sealed class SettingsDrawer
         _search = search;
         _onlyModified = onlyModified;
 
-        var rows = DrawGroup(session, session.Definition.Controls, settings: false, App.Loc("combat.hub_controls_group"), scale, embedded: true); // 控制开关
+        var rows = DrawOpenerSelectorIfMatching("embedded-opener-selector") ? 1 : 0;
+        rows += DrawGroup(session, session.Definition.Controls, settings: false, App.Loc("combat.hub_controls_group"), scale, embedded: true); // 控制开关
         rows += DrawGroup(session, session.Definition.Settings, settings: true, App.Loc("combat.hub_settings_group"), scale, embedded: true); // 高级设置
 
         search = _search;
@@ -383,6 +389,21 @@ internal sealed class SettingsDrawer
         _search = prevSearch;
         _onlyModified = prevOnlyMod;
         return rows;
+    }
+
+    private bool DrawOpenerSelectorIfMatching(string cardId)
+    {
+        var service = _combatRoutine ?? App.GetService<ICombatRoutineService>();
+        if (service is null || _onlyModified)
+            return false;
+
+        var title = App.Loc("combat.opener_section_title"); // 起手与倒计时
+        var hint = App.Loc("combat.opener_countdown_hint"); // 自动按小队倒计时长度匹配兼容轨道；设为 0 秒或关闭可跳过倒计时准备。
+        if (!SettingRows.Matches(_search, title, hint, title))
+            return false;
+
+        _openerSelector.Draw(service, _accent, cardId);
+        return true;
     }
 
     // 画一组设置（公开控件或私有设置），按分段出小标题；返回实际画出的行数。分段里没有命中的行时连标题也不画。

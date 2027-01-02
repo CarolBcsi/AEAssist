@@ -76,7 +76,7 @@ public sealed class RedMageCombatRunTests
     public void CountdownPrecastsVerthunderIIIAndExecutesBurstWithFinisherCombo(int countdown)
     {
         var attempts = Run(100, enemyCount: 1, duration: countdown + 33_000, countdownMs: countdown,
-            expectCompletedOpener: true);
+            expectCompletedOpener: true, openerPresetId: "lv100-full");
         var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).ToArray();
 
         uint[] expected = [7518, VerthunderIIIId, VeraeroIIIId, FlecheId, GrandImpactId, ContreSixteId, 7561, VeraeroIIIId, EmboldenId, ManaficationId, 45960, 7506, 45961, 16527, 45962, VerflareId, 16527, 7506, ScorchId, PrefulgenceId, ViceOfThornsId, ResolutionId];
@@ -131,15 +131,16 @@ public sealed class RedMageCombatRunTests
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100, CountdownState = CountdownLifecycleState.Active },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
 
         var pullWindowFrame = idleFrame with
         {
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+            Encounter = idleFrame.Encounter with { PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
         var decision = gcd(pullWindowFrame, noCountdownPullCtx);
@@ -148,8 +149,8 @@ public sealed class RedMageCombatRunTests
 
         var zeroCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0, PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
         var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);
@@ -215,7 +216,7 @@ public sealed class RedMageCombatRunTests
     [InlineData(true, true, 1, 1)]
     public void OpenerSkipsReservedChargesAndCompletes(bool corps, bool displace, int dashes, int engagements)
     {
-        var attempts = Run(100, 1, 45_000, countdownMs: 15_000, expectCompletedOpener: true, configure: ui =>
+        var attempts = Run(100, 1, 45_000, countdownMs: 15_000, expectCompletedOpener: true, openerPresetId: "lv100-full", configure: ui =>
         {
             Assert.True(ui.SetSetting("reserve-corps", SettingValue.FromBool(corps)));
             Assert.True(ui.SetSetting("reserve-displacement", SettingValue.FromBool(displace)));
@@ -1090,16 +1091,23 @@ public sealed class RedMageCombatRunTests
     }
 
     [Fact]
-    public void OpenerCompletesWhenManaficationAbsentAndTargetOutOfMeleeRange()
+    public void OpenerYieldsOrCompletesWhenManaficationAbsentAndTargetOutOfMeleeRange()
     {
         var frozen = LoadFrozenRotation();
-        var opener = Assert.Single(frozen.Plans);
-        var frame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(50, 50, 0),
-            inCombat: true, targetDistance: 15f);
-        var planCtx = new PlanContext(1, default, new ActivationId(1), "burst-8", PlanPreviousOutcome.None, 0);
+        var opener = Assert.Single(frozen.Openers, o => o.Id == "lv100-full");
+        var burst8 = Assert.Single(opener.CombatOpening!.Steps, s => s.StepId == "burst-8");
 
-        var step = opener.Callback!(frame, planCtx);
-        Assert.Equal(PlanStepOutcome.Complete, step.Outcome);
+        // 魔元 >= 50/50 但目标在近战外：v4 机制避险共存下让渡给常规循环一帧而不强行锁死。
+        var yieldFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(50, 50, 0),
+            inCombat: true, targetDistance: 15f);
+        var yieldCtx = new OpenerStepContext(yieldFrame, default, 9, "burst-8", 0, OpenerPhase.CombatOpening, 1, default);
+        Assert.Equal(OpenerHookOutcome.YieldToResolverThisFrame, burst8.Hook!(in yieldCtx).Outcome);
+
+        // 无魔元化且魔元不足 50/50：直接结束起手交还常规循环。
+        var lowManaFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(30, 30, 0),
+            inCombat: true, targetDistance: 15f);
+        var lowManaCtx = new OpenerStepContext(lowManaFrame, default, 9, "burst-8", 0, OpenerPhase.CombatOpening, 1, default);
+        Assert.Equal(OpenerHookOutcome.CompleteOpener, burst8.Hook!(in lowManaCtx).Outcome);
     }
 
     [Fact]
@@ -2060,7 +2068,6 @@ public sealed class RedMageCombatRunTests
             k => mutations[k].SettingKey,
             k => mutations[k].Value.Bool,
             StringComparer.Ordinal);
-        Assert.True(highEndValues["custom-opener"]);
         Assert.True(highEndValues["hold-displacement-moving"]);
         Assert.False(highEndValues["heal"]);
 
@@ -2068,9 +2075,11 @@ public sealed class RedMageCombatRunTests
             k => mutations[k].SettingKey,
             k => mutations[k].Value.Bool,
             StringComparer.Ordinal);
-        Assert.False(dungeonValues["custom-opener"]);
         Assert.True(dungeonValues["hold-displacement-moving"]);
         Assert.False(dungeonValues["heal"]);
+
+        Assert.Contains(frozen.Openers, o => o.Id == "standard" && o.IsDefault);
+        Assert.Contains(frozen.Openers, o => o.Id == "lv100-full" && !o.IsDefault);
     }
 
     [Fact]
@@ -2081,6 +2090,7 @@ public sealed class RedMageCombatRunTests
 
         var openerPotionUsed = false;
         var openerAttempts = Run(100, enemyCount: 1, duration: 48_000, countdownMs: 15_000, expectCompletedOpener: true,
+            openerPresetId: "lv100-full",
             configure: _ => App.Resolve<Configuration>().CombatRoutine.AutoPotion = true,
             inspect: world => openerPotionUsed = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
         Assert.Contains(openerAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
@@ -2287,7 +2297,7 @@ public sealed class RedMageCombatRunTests
         Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null, float distance = 2.5f, bool expectCompletedOpener = false,
         Action<IRotationUiSession>? configure = null, int frameMs = FrameMs, TimelineSchedule? timeline = null,
-        (int AtMs, bool PlayerInCombat)? earlyPull = null)
+        (int AtMs, bool PlayerInCombat)? earlyPull = null, string? openerPresetId = null)
     {
         var redMagePack = JobCatalog.For(JobId.RedMage)!;
         var world = new SimulatedCombatWorld();
@@ -2375,6 +2385,8 @@ public sealed class RedMageCombatRunTests
                 configure(ui);
                 ui.PublishFrame();
             }
+            if (openerPresetId is not null)
+                combat.SetSelectedOpenerPreset(openerPresetId);
             combat.IsEnabled = true;
             combat.IsAoeEnabled = !disableAoe;
             combat.IsBurstEnabled = !dutyTargeting;
@@ -2404,7 +2416,8 @@ public sealed class RedMageCombatRunTests
             }
 
             if (expectCompletedOpener)
-                Assert.Equal(PlanState.Completed, combat.Snapshot.PlanState);
+                Assert.True(combat.Snapshot.OpenerPhase is OpenerPhase.Completed or OpenerPhase.HandedBack,
+                    $"Expected opener completed or handed back, got {combat.Snapshot.OpenerPhase}");
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts,
                 action => action.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);

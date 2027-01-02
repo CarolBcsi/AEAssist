@@ -16,11 +16,8 @@ internal static class ScholarGcdRules
     internal static bool IsSupportRule(string rule) =>
         rule is HealRuleId or HealEmergencyRuleId or SummonEosRuleId;
 
-    private const long PrePullLeadMs = 1_500;
-
     public static readonly PriorityPhase<ScholarContext>[] Phases =
     [
-        PriorityPhase<ScholarContext>.Rule("sch.gcd.pre-pull", PrePull, CanEvaluatePrePull),
         PriorityPhase<ScholarContext>.Rule("sch.gcd.urgent-idle-heal", UrgentIdleHeal, CanEvaluateUrgentIdleHeal),
         PriorityPhase<ScholarContext>.Rule(HealEmergencyRuleId, HealEmergency, CanHeal),
         PriorityPhase<ScholarContext>.Rule(SummonEosRuleId, SummonEosRule, CanAutoFairy),
@@ -34,9 +31,6 @@ internal static class ScholarGcdRules
 
     public static ResolverResult Evaluate(in ScholarContext ctx, out string? matchedRuleId)
     {
-        if (CanEvaluatePrePull(in ctx))
-            return PriorityChain.EvaluatePhases<ScholarContext>(Phases, in ctx, out matchedRuleId);
-
         if (ctx.Frame.ExecutionWindow.CanSubmitOgcd
             && ScholarHealing.Ogcd(ctx.Frame, ctx.Allies, ctx.Gauge, ctx.Heal, ctx.Timeline, ctx.TimelineNowMs, ctx.IsSoilSettled) is not null)
         {
@@ -45,39 +39,6 @@ internal static class ScholarGcdRules
         }
 
         return PriorityChain.EvaluatePhases<ScholarContext>(Phases, in ctx, out matchedRuleId);
-    }
-
-    private static bool CanEvaluatePrePull(in ScholarContext ctx) =>
-        ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0 && ctx.Frame.Encounter.InCombat != true;
-
-    private static ResolverResult PrePull(in ScholarContext ctx)
-    {
-        if (ctx.Frame.ExecutionWindow.PrePullOpenMs is not (> 0 and var countdown))
-            return ResolverResult.NoDecision;
-
-        if (FrameQuery.IsCurrentTargetInCombat(ctx.Frame))
-            return ResolverResult.NoDecision;
-
-        if (countdown > PrePullLeadMs
-            || ctx.Frame.Player.IsMoving == true
-            || ctx.Frame.Player.IsCasting == true
-            || FrameQuery.CannotHardcast(ctx.Frame))
-        {
-            return ResolverResult.StopLane;
-        }
-
-        if (!TargetQuery.TryAttackTarget(ctx.Frame, out var target, out var nativeTarget, AttackRange))
-            return ResolverResult.StopLane;
-
-        var fillerState = FrameQuery.Action(ctx.Frame, Filler.Key);
-        if (fillerState is { CastTimeMs: 0 }
-            || !ActionReadyQuery.TryReadyResolved(fillerState, Filler, ctx.Frame.AoeDisabled, out _)
-            || !ActionReadyQuery.AcceptsNativeTarget(fillerState, nativeTarget))
-        {
-            return ResolverResult.StopLane;
-        }
-
-        return IntentBuild.Gcd(Filler.Key, ActionTarget.ForObjectId(target.ObjectId), prePull: true);
     }
 
     private static bool CanHeal(in ScholarContext ctx) => ctx.Heal;

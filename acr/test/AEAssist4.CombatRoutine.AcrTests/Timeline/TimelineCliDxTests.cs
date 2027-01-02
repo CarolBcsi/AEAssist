@@ -598,7 +598,7 @@ public sealed class TimelineCliDxTests
         var hashLine = encounterHash is { Length: > 0 } ? $"  \"encounterHash\": \"{encounterHash}\",\n" : string.Empty;
         return $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "ai.bard",
               "id": "{{encounterId}}-bard",
@@ -615,7 +615,7 @@ public sealed class TimelineCliDxTests
         var hashLine = encounterHash is { Length: > 0 } ? $"  \"encounterHash\": \"{encounterHash}\",\n" : string.Empty;
         return $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "{{acrId}}",
               "id": "{{encounterId}}-bard",

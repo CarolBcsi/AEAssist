@@ -33,6 +33,8 @@ internal sealed class AcrHubWindow
     private readonly HotkeyIconSkin _skin;
     private readonly IClock? _clock;
     private readonly IMemApiData? _data;
+    private readonly ICombatRoutineService? _combatRoutine;
+    private readonly OpenerSelectorSection _openerSelector = new();
     private readonly HostCombatControlsFacade? _hostControls;
     private readonly HostHotkeyBindingsFacade _hotkeyBindings;
     private readonly HostMechanicsControlsFacade _mechanicsControls;
@@ -79,6 +81,7 @@ internal sealed class AcrHubWindow
         _skin = skin;
         _clock = clock;
         _data = data;
+        _combatRoutine = combatRoutine;
         _hostControls = combatRoutine is null ? null : new HostCombatControlsFacade(combatRoutine, ui);
         _hotkeyBindings = new HostHotkeyBindingsFacade(ui, hotkeyCapture);
         _mechanicsControls = new HostMechanicsControlsFacade(mechanicsControls, ui);
@@ -151,6 +154,7 @@ internal sealed class AcrHubWindow
         CancelPanelRecording();
         _selectedNavIndex = DefaultNavIndex;
         _resetDefaultsState.Reset();
+        _openerSelector.Reset();
         _hotkeyPageSeen = false;
         _lastHotkeyPageFrame = -1;
         _hotkeyCapture?.Cancel();
@@ -363,9 +367,16 @@ internal sealed class AcrHubWindow
 
         var hasControls = session.Definition.Controls.Count > 0;
         var hasSettings = session.Definition.Settings.Count > 0;
+        if (_combatRoutine is not null)
+        {
+            _openerSelector.Draw(_combatRoutine, OverlayItemHelper.ToVector4(session.OverlayLayout.AccentColor), "hub-opener-selector");
+            UiLayout.Spacer();
+        }
+
         if (!hasControls && !hasSettings)
         {
-            UiText.Disabled(App.Loc("combat.hub_settings_empty")); // 当前 ACR 未声明可配置项。
+            if (_combatRoutine is null)
+                UiText.Disabled(App.Loc("combat.hub_settings_empty")); // 当前 ACR 未声明可配置项。
             return;
         }
 

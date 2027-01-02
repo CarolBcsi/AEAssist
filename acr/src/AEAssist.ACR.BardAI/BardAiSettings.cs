@@ -15,7 +15,7 @@ public static class BardAiSettings
     public const string BannedActions = "ban";
     public const string LockSeconds = "lock_seconds";
     public const string IronJawsSafety = "iron_jaws_safety";
-    public const string Opener = "opener";
+    public const string Opener = "burst_timing";
     public const string BurstStartGcd = "burst_start_gcd";
 
     public const string MutDotOn = "dots.on";

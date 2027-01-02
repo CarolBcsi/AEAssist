@@ -1,6 +1,8 @@
 {
   "ai.sam.section.combat": "Combat Controls",
   "ai.sam.section.dungeon": "Dungeon & Duty",
+  "ai.sam.opener.standard": "Standard Meikyo Opener",
+  "ai.sam.opener.standard_desc": "14s+ pre-casts Meikyo Shisui (optional pre-potion & True North) into pull; 5s uses short Meikyo; 0s hands straight to priority rotation.",
   "ai.sam.overlay.controls_title": "AI Controls",
   "ai.sam.overlay.hotkeys_title": "AI Hotkeys",
   "ai.sam.hotkey.feint": "Feint",

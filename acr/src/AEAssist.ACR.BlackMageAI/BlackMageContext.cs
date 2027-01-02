@@ -80,7 +80,7 @@ internal readonly ref struct BlackMageContext
             {
                 precombatOgcdBlocked = true;
             }
-            else if (!OpenerAndManualRecoveryPolicy.WaitingForPull(frame))
+            else if (!OpenerStateQuery.WaitingForPull(frame))
             {
                 if (BlackMagePolicy.TryAttackTarget(frame, aimedAt, out target, out nativeTarget)
                     && target.InCombat == true)
@@ -98,12 +98,12 @@ internal readonly ref struct BlackMageContext
         }
         else if (!isOgcd && IsPrecombat)
         {
-            if (frame.ExecutionWindow.PullWindowOpen && frame.ExecutionWindow.PrePullOpenMs is not > 0)
+            if (OpenerStateQuery.CanPullAtZero(frame, allowEarlyPull: false, leadMs: 0))
             {
                 hasTarget = BlackMagePolicy.TryAttackTarget(frame, aimedAt, out target, out nativeTarget);
                 precombatGcdBlocked = false;
             }
-            else if (OpenerAndManualRecoveryPolicy.WaitingForPull(frame))
+            else if (OpenerStateQuery.WaitingForPull(frame))
             {
                 precombatGcdBlocked = true;
             }

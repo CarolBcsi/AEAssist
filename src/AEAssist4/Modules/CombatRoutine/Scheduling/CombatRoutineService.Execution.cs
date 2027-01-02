@@ -17,16 +17,12 @@ namespace AEAssist4.CombatRoutine;
 // IActionExecutionHost / IManualActionExecutionHost 的冻结、实时校验与动作提交。
 public sealed partial class CombatRoutineService : IExactActionExecutionHost
 {
-    private const string CustomHotkeyKeyPrefix = NativeActionExecutionHost.CustomHotkeyKeyPrefix;
     private const string HostUtilityKeyPrefix = "host.utility.";
     private const string MechanicActionKeyPrefix = "host.mechanic-action.";
     // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
     private const long CodePathRequestTtlMs = 3_000;
     private const int CodePathRequestPriority = 100;
     private LogKeyPeriodicGate _nativeActionDiagnosticGate;
-
-    internal static bool IsCustomHotkeyKey(ActionCatalogKey key) =>
-        NativeActionExecutionHost.IsCustomHotkeyKey(key);
 
     internal static bool TryParseHostUtilityActionId(ActionCatalogKey key, out uint actionId)
     {
@@ -61,8 +57,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             DeadlineMs: request.DeadlineMs,
             Source: string.IsNullOrWhiteSpace(request.Source) ? "mechanic-duty-action" : request.Source)
         {
-            OgcdWeavePolicy = !request.IsGcd ? OgcdWeavePolicy.AllowIdle : OgcdWeavePolicy.Standard,
-            PrePull = !inCombat
+            OgcdWeavePolicy = !request.IsGcd ? OgcdWeavePolicy.AllowIdle : OgcdWeavePolicy.Standard
         };
 
     internal static ActionIntent CreateSprintIntent(string source, bool inCombat, long? deadlineMs = null)
@@ -74,8 +69,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             DeadlineMs: deadlineMs,
             Source: string.IsNullOrWhiteSpace(source) ? "sprint-scheduled" : source)
         {
-            OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle,
-            PrePull = !inCombat
+            OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle
         };
 
     private NativeActionExecutionHost? _nativeActionHost;
@@ -347,7 +341,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             {
                 if (result.Outcome == NamedCommandOutcome.Rejected)
                     CoreLogger.Info($"Named command rejected: {name}");
-                // Completed（含"故意什么都不做"，如只打日志）与 RequestPlan 都算派发成功，只有 Rejected 不算。
+                // Completed（含"故意什么都不做"，如只打日志）算派发成功，只有 Rejected 不算。
                 return result.Outcome != NamedCommandOutcome.Rejected;
             }
 
@@ -357,8 +351,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
                 CodePathRequest(sourceKey, result.Intent),
                 sourceKind,
                 sourceKey,
-                result.Intent.OgcdWeavePolicy != OgcdWeavePolicy.Standard,
-                result.Intent.PrePull).Outcome == PriorityRequestSubmitOutcome.Accepted;
+                result.Intent.OgcdWeavePolicy != OgcdWeavePolicy.Standard).Outcome == PriorityRequestSubmitOutcome.Accepted;
         }
         catch (Exception exception)
         {
@@ -433,7 +426,6 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
         if (!item.Owned || item.RecastRemainingMs > 0f)
             return false;
 
-        var inCombat = frame.Encounter.InCombat == true;
         var intent = new ActionIntent(
             new ActionCatalogKey(FrameworkHostCommands.Potion),
             Contracts.ActionKind.Potion,
@@ -442,7 +434,6 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             Source: source)
         {
             OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle,
-            PrePull = !inCombat,
             Origin = _inTimelineDispatch ? ExecutionOrigin.Timeline : ExecutionOrigin.HostFramework,
         };
         var frozen = new FrozenSubmission(
@@ -491,7 +482,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
         return 0u;
     }
 
-    // 包装为 Forced 请求（含宿主默认 TTL 与打断 plan 策略）；internal 供单测直接验证策略。
+    // 包装为 Forced 请求（默认非破坏性 Preempt：时间轴、支援栏与用户热键单帧抢占并暂停起手步计时，不中断起手）。
     internal static PriorityRequestTemplate CodePathRequest(string sourceKey, ActionIntent intent) => new(
         SourceKey: sourceKey,
         ActionKey: intent.ActionKey,
@@ -503,7 +494,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
         TtlMs: CodePathRequestTtlMs,
         DeadlineMs: intent.DeadlineMs,
         ReplacementKey: sourceKey,
-        InterruptionPolicy: PriorityInterruptionPolicy.InterruptPlan,
+        InterruptionPolicy: PriorityInterruptionPolicy.Preempt,
         ConfirmPolicy: intent.ConfirmPolicy);
 
     public PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey)
@@ -512,8 +503,8 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
     public PriorityRequestResult SubmitCustomHotkeyAction(CustomHotkeyDefinition hotkey) =>
         NativeActionHost.SubmitCustomHotkeyAction(_rotation, _activeTimelineFrame, _realCurrentTargetId, hotkey);
 
-    // 命令转成强制请求时保留显式的空闲许可与预拉标记；普通模板仍须等待插槽，不改变公开契约。
-    private PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, bool allowIdleOgcd, bool prePull = false)
+    // 命令转成强制请求时保留显式的空闲许可；普通模板仍须等待插槽，不改变公开契约。
+    private PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, bool allowIdleOgcd)
     {
         if (_rotation is null) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
         var frame = _activeTimelineFrame ?? _execution.LastFrame;
@@ -532,7 +523,6 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             this,
             _rotation.Rotation,
             allowIdleOgcd,
-            prePull,
             allowExplicitBurst);
     }
 
@@ -557,8 +547,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
                 ActionTarget.Self,
                 Source: request.Source)
             {
-                OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle,
-                PrePull = !inCombat
+                OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle
             };
         return _execution.RequestUtility(intent);
     }
@@ -725,11 +714,19 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
 
     ContractErrorCode IActionExecutionHost.ValidateCustomHotkeyCandidate(PendingPriorityRequest candidate)
         => candidate.Frozen.Target is { } target
-            ? ValidateActionLive(candidate.Intent, candidate.Frozen.ActualId, target, candidate, recordDiagnostics: false)
+            ? ValidateActionLive(candidate.Intent, candidate.Frozen.ActualId, target, candidate, recordDiagnostics: false, allowOverwriteQueuedGcd: false)
+            : ContractErrorCode.InvalidTarget;
+
+    ContractErrorCode IActionExecutionHost.ValidateCustomHotkeyCandidate(PendingPriorityRequest candidate, bool allowOverwriteQueuedGcd)
+        => candidate.Frozen.Target is { } target
+            ? ValidateActionLive(candidate.Intent, candidate.Frozen.ActualId, target, candidate, recordDiagnostics: false, allowOverwriteQueuedGcd: allowOverwriteQueuedGcd)
             : ContractErrorCode.InvalidTarget;
 
     ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target)
-        => ValidateActionLive(intent, actual, target, customHotkeyCandidate: null, recordDiagnostics: true);
+        => ValidateActionLive(intent, actual, target, customHotkeyCandidate: null, recordDiagnostics: true, allowOverwriteQueuedGcd: false);
+
+    ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target, bool allowOverwriteQueuedGcd)
+        => ValidateActionLive(intent, actual, target, customHotkeyCandidate: null, recordDiagnostics: true, allowOverwriteQueuedGcd: allowOverwriteQueuedGcd);
 
     // 候选正式解析前的纯只读射程/视线预览：只查询原生范围检查，不写拒绝记忆、射程反馈、探针或计数。
     CandidateRangePreview IActionExecutionHost.PreviewCandidateRange(uint actualId, ResolvedActionTarget target)
@@ -762,9 +759,10 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
         uint actual,
         ResolvedActionTarget target,
         PendingPriorityRequest? customHotkeyCandidate,
-        bool recordDiagnostics)
+        bool recordDiagnostics,
+        bool allowOverwriteQueuedGcd = false)
     {
-        var isCustomHotkey = customHotkeyCandidate is not null || IsCustomHotkeyKey(intent.ActionKey);
+        var isCustomHotkey = customHotkeyCandidate is not null || NativeActionExecutionHost.IsCustomHotkeyIntent(in intent);
         var frame = _execution.LastFrame;
         if (_configuration.CombatRoutine.LivingDeadGuard
             && !isCustomHotkey
@@ -876,7 +874,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
         var checkExplicitTarget = targetsDead || frameworkInterrupt || dungeonTrashTarget
             || (isCustomHotkey && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId);
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
-            && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget))
+            && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget, ignoreActionQueued: allowOverwriteQueuedGcd))
             return recordDiagnostics
                 ? ReportUnavailableAction(intent, actual, target, checkExplicitTarget)
                 : ContractErrorCode.ActionUnavailable;
@@ -950,7 +948,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             }
             // 先记录友方目标的射程与视线，再向原生入口查询该队友的动作可用性。
             if (rangeCheck == Framework.MemApi.ActionRangeCheck.Ok && friendlyTarget
-                && !IsActionPlayable(intent, actual, target, checkExplicitTarget: true))
+                && !IsActionPlayable(intent, actual, target, checkExplicitTarget: true, ignoreActionQueued: allowOverwriteQueuedGcd))
                 return recordDiagnostics
                     ? ReportUnavailableAction(intent, actual, target, checkExplicitTarget: true)
                     : ContractErrorCode.ActionUnavailable;

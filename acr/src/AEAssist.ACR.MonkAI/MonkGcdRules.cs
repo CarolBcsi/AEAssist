@@ -11,7 +11,6 @@ namespace AEAssist.ACR.MonkAI;
 internal static class MonkGcdRules
 {
     private const long ProcMarginMs = 250;
-    private const long PullLeadMs = 500;
 
     private static readonly PriorityRule<MonkGcdContext>[] ReplyAndFinisherRules =
     [
@@ -85,54 +84,30 @@ internal static class MonkGcdRules
     public static ResolverResult Evaluate(in MonkGcdContext ctx, out string? matchedRuleId) =>
         PriorityChain.EvaluatePhases<MonkGcdContext>(Phases, in ctx, out matchedRuleId);
 
-    /// <summary>评估脱战倒计时与战前斗气/演武准备（供 Pull lane 与 GCD PullPhase 共享）。</summary>
+    /// <summary>评估脱战非倒计时期间的战前斗气/演武准备（倒计时起手统一交由 <see cref="MonkOpeners"/> 执行）。</summary>
     internal static ResolverResult PickPull(
         ICombatFrame frame,
         ICallbackContext? context,
         byte level,
         in MonkGauge gauge)
     {
+        _ = context;
         if (frame.Encounter.InCombat == true
             || frame.Encounter.DutyState == DutyState.Complete
-            || frame.Encounter.IsBetweenAreas == true)
+            || frame.Encounter.IsBetweenAreas == true
+            || OpenerStateQuery.WaitingForPull(frame)
+            || OpenerStateQuery.CanPullAtZero(frame, allowEarlyPull: false, leadMs: 0))
         {
             return ResolverResult.NoDecision;
         }
 
-        var prePullMs = frame.ExecutionWindow.PrePullOpenMs ?? frame.Encounter.CountdownRemainingMs;
         var target = MonkPolicy.AttackTarget(frame);
-
-        if (prePullMs is > 0 and <= PullLeadMs
-            && target is { } pullTarget
-            && TargetQuery.IsBossOrHighEndTarget(frame, in pullTarget))
-        {
-            var distance = FrameQuery.HitboxDistanceYalms(frame.Player, pullTarget);
-            var hostile = ActionTarget.ForObjectId(pullTarget.ObjectId);
-            var opener = level >= DragonKickLevel && gauge.OpoOpoFury == 0 ? DragonKick : Bootshine;
-            if (MonkPolicy.ReadyOnTarget(frame, opener, target, distance is <= MeleeRange))
-                return IntentBuild.Gcd(opener.Key, hostile, prePull: true);
-
-            var holdThunderclapMoving = SettingQuery.ReadBoolOrDefault(context, MonkSettings.HoldThunderclapWhileMoving, true);
-            if (level >= ThunderclapLevel
-                && (!holdThunderclapMoving || frame.Player.IsMoving != true)
-                && frame.WorldHints.IsDashSafe != false
-                && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
-                && !PendingEffectQuery.WasActionRecentlyRejected(frame, Thunderclap.Key, 500)
-                && distance is > MeleeRange and <= ThunderclapRange
-                && MonkPolicy.ReadyOnTarget(frame, Thunderclap, target, distance is <= ThunderclapRange))
-            {
-                var ogcd = IntentBuild.Ogcd(Thunderclap.Key, target: hostile);
-                return ogcd with { Intent = ogcd.Intent with { PrePull = true } };
-            }
-
-            return ResolverResult.NoDecision;
-        }
 
         if (level >= SteelPeakLevel
             && gauge.Chakra < ChakraCap
             && MonkPolicy.Ready(frame, SteeledMeditation))
         {
-            return IntentBuild.Gcd(SteeledMeditation.Key, ActionTarget.Self, prePull: true);
+            return IntentBuild.Gcd(SteeledMeditation.Key, ActionTarget.Self);
         }
 
         if (level >= FormShiftLevel
@@ -140,12 +115,10 @@ internal static class MonkGcdRules
             && (level < MasterfulBlitzLevel
                 || (MonkPolicy.CountBeastChakras(in gauge) < BeastChakraCount && gauge.BlitzRemainingMs <= 0))
             && !MonkPolicy.HasStatus(frame, FormlessFistStatus)
-            && (prePullMs is > PullLeadMs and <= 15_000
-                || (prePullMs is not (> 0 and <= PullLeadMs)
-                    && (target is { IsDummy: true } || frame.Encounter.IsDungeon == true)))
+            && (target is { IsDummy: true } || frame.Encounter.IsDungeon == true)
             && MonkPolicy.Ready(frame, FormShift))
         {
-            return IntentBuild.Gcd(FormShift.Key, ActionTarget.Self, prePull: true);
+            return IntentBuild.Gcd(FormShift.Key, ActionTarget.Self);
         }
 
         return ResolverResult.NoDecision;

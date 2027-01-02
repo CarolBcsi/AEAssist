@@ -12,7 +12,7 @@
       "variant": "ai.war",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.war/fru.job.json",
-      "sha256": "57ad3d67fab4b2db245f6d9555dfe10791f297ed815b8717592d33a92d905629",
+      "sha256": "1859d7459ff71b47bfc0318f012ef72bf13545b97d85ecfb3b0ffa7cb6438510",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

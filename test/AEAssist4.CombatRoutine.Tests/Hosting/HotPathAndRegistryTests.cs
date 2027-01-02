@@ -200,7 +200,6 @@ public sealed class HotPathAndRegistryTests
     {
         var diagnostics = new SchedulerDiagnostics(enabled: true);
         diagnostics.RecordResolver("r1", ResolverOutcome.StopForFrame);
-        diagnostics.RecordPlanRequest("burst", PlanRequestResult.Busy);
         diagnostics.RecordSubmitted(1, 42);
         diagnostics.RecordAttemptState(ActionAttemptState.Confirmed, 42);
         diagnostics.RecordSubmitError(ErrorCode.WindowUnavailable, "fire", "hotkey");
@@ -213,7 +212,6 @@ public sealed class HotPathAndRegistryTests
             for (var i = 0; i < 200; i++)
             {
                 diagnostics.RecordResolver("r1", ResolverOutcome.StopForFrame);
-                diagnostics.RecordPlanRequest("burst", PlanRequestResult.Busy);
                 diagnostics.RecordSubmitted(1, 42);
                 diagnostics.RecordAttemptState(ActionAttemptState.Confirmed, 42);
             }
@@ -222,8 +220,7 @@ public sealed class HotPathAndRegistryTests
 
         Assert.Equal(0, minAllocated);
         Assert.Equal(128, diagnostics.Diagnostics.Count);
-        Assert.Equal("Resolver:r1:StopForFrame", diagnostics.Diagnostics[^4]);
-        Assert.Equal("Plan:burst:Busy", diagnostics.Diagnostics[^3]);
+        Assert.Equal("Resolver:r1:StopForFrame", diagnostics.Diagnostics[^3]);
         Assert.Equal("Submitted:1:42", diagnostics.Diagnostics[^2]);
         Assert.Equal("Confirmed:42", diagnostics.Diagnostics[^1]);
 

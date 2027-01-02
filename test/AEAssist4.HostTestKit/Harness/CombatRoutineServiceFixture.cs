@@ -157,7 +157,6 @@ public sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource, ID
             // resolver 的 cell key 格式为 `"{lane}:{name}"`（`Rotation.Resolver`），`PackageRotationProxy.Resolve` 按 `ResolverRegistration.Key` 查表，未命中会静默返回 `NoDecision`。
             Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Ogcd:rule"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
             Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         // 装了 rotation 的服务才能过 `ValidateLive` 的第一道闸（`_rotation is null` → `StaleSession`）。

@@ -50,6 +50,7 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
         return Rotation.Create()
             .ActionCatalog(GunbreakerActions.Catalog)
             .Ui(GunbreakerSettings.Ui)
+            .Openers(GunbreakerOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .Command(GunbreakerCommands.ShirkOtherTank, GunbreakerCommands.SpecShirkOtherTank)

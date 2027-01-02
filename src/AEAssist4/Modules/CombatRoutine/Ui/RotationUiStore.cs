@@ -913,11 +913,9 @@ public sealed partial class RotationUiService
         // Int64 分量。
         long Integer = 0,
         // OrderedUniqueList 分量。
-        string[]? Items = null,
-        // CustomOpenerSteps 分量。
-        CustomOpenerStep[]? OpenerSteps = null)
+        string[]? Items = null)
     {
-        public static StoredValue From(SettingValue value) => new(value.Kind, value.Bool, value.Text, value.Number, value.Integer, value.Items?.ToArray(), value.OpenerSteps?.ToArray());
+        public static StoredValue From(SettingValue value) => new(value.Kind, value.Bool, value.Text, value.Number, value.Integer, value.Items?.ToArray());
         public bool TryValue(out SettingValue value)
         {
             try
@@ -930,7 +928,6 @@ public sealed partial class RotationUiService
                     SettingValueKind.Text when Text is not null => SettingValue.FromText(Text),
                     SettingValueKind.Int64 => SettingValue.FromInt64(Integer),
                     SettingValueKind.OrderedUniqueList when Items is not null => SettingValue.FromOrderedUniqueList(Items),
-                    SettingValueKind.CustomOpenerSteps when OpenerSteps is not null => SettingValue.FromCustomOpenerSteps(OpenerSteps),
                     _ => default
                 };
                 return value.Kind == Kind;

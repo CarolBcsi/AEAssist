@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 
 globalThis.document = { querySelector: () => null };
 const { frameAt, sampleFrame } = await import('./StudioAssets/studio-player.js');
-const { snapAt } = await import('./StudioAssets/studio-timeline-gantt.js');
+const {
+  snapAt,
+  formatSignedMs,
+  formatSignedTick,
+  computeSignedAxisRange,
+  buildOpenerRenderItems,
+} = await import('./StudioAssets/studio-timeline-gantt.js');
 delete globalThis.document;
 
 test('Seeking selects the last frame at a timestamp and clamps to available samples', () => {
@@ -61,4 +67,89 @@ test('Gantt drags preserve phase order, impact times, and generated job constrai
   const window = { key: '0/OnMechanic/p1', minMs: 700, maxMs: 1500 };
   assert.equal(snapAt(draft, window, 500), 700);
   assert.equal(snapAt(draft, window, 1510), 1500);
+});
+
+test('Signed timeline axis supports multi-tier countdown openers and falls back to 0 when absent', () => {
+  const draft = { durationMs: 180000, phases: [{ atMs: 0 }] };
+  assert.deepEqual(computeSignedAxisRange(draft, null, ''), {
+    minTimeMs: 0, maxTimeMs: 180000, spanMs: 180000, activeTier: null,
+  });
+
+  const opener = {
+    mode: 'custom',
+    presetId: 'standard-15s',
+    optionKey: 'opener_variant',
+    maxCountdownMs: 21000,
+    estimatedCombatOpeningMs: 12000,
+    countdownTiers: [
+      {
+        id: 'cd-5s',
+        minStartCountdownMs: 5000,
+        maxStartCountdownMs: 13999,
+        steps: [
+          { stepId: 'precast', actionLabel: 'Precast', triggerKind: 'dynamic_precast', offsetMs: -2500, expireOffsetMs: null, isPullInitiator: false },
+          { stepId: 'pull', actionLabel: 'Pull Shot', triggerKind: 'at_pull', offsetMs: -500, expireOffsetMs: null, isPullInitiator: true },
+        ],
+      },
+      {
+        id: 'cd-15s',
+        minStartCountdownMs: 14000,
+        maxStartCountdownMs: null,
+        steps: [
+          { stepId: 'std-step', actionLabel: 'Standard Step', triggerKind: 'fixed_window', offsetMs: -15000, expireOffsetMs: -10000, isPullInitiator: false },
+          { stepId: 'finish', actionLabel: 'Standard Finish', triggerKind: 'at_pull', offsetMs: -500, expireOffsetMs: null, isPullInitiator: true },
+        ],
+      },
+      {
+        id: 'cd-0s',
+        minStartCountdownMs: 0,
+        maxStartCountdownMs: 4999,
+        steps: [],
+      },
+    ],
+    combatOpeningSteps: [
+      { index: 0, stepId: 'g1', actionLabel: 'Technical Step', lane: 'gcd', estimatedOffsetMs: 0, weave: 'asap', gcdAnchor: 0 },
+      { index: 1, stepId: 'pot', actionLabel: 'Potion', lane: 'potion', estimatedOffsetMs: 700, weave: 'early', gcdAnchor: 0 },
+      { index: 2, stepId: 'o1', actionLabel: 'Devilment', lane: 'ogcd', estimatedOffsetMs: 1400, weave: 'late', gcdAnchor: 0 },
+      { index: 3, stepId: 'it1', actionLabel: 'Tincture', lane: 'item', estimatedOffsetMs: 2100, weave: 'late', gcdAnchor: 0 },
+    ],
+    sourceSpan: null,
+  };
+
+  // Default selects longest tier (cd-15s with -15000 step)
+  const defaultRange = computeSignedAxisRange(draft, opener, '');
+  assert.equal(defaultRange.minTimeMs, -15000);
+  assert.equal(defaultRange.spanMs, 195000);
+  assert.equal(defaultRange.activeTier.id, 'cd-15s');
+
+  // Explicit tier switch to 5s and 0s
+  assert.equal(computeSignedAxisRange(draft, opener, 'cd-5s').minTimeMs, -5000);
+  assert.equal(computeSignedAxisRange(draft, opener, 'cd-0s').minTimeMs, 0);
+
+  // Signed tick & ms formatting
+  assert.equal(formatSignedTick(-15000), '-15s');
+  assert.equal(formatSignedTick(-5000), '-5s');
+  assert.equal(formatSignedTick(0), '0:00');
+  assert.equal(formatSignedTick(15000), '0:15');
+  assert.equal(formatSignedTick(75000), '1:15');
+  assert.equal(formatSignedMs(-15000), '-00:15.000');
+  assert.equal(formatSignedMs(2500), '00:02.500');
+
+  // Opener lane render items classify countdown + combat opening lanes and preserve tooltips
+  const items = buildOpenerRenderItems(opener, defaultRange.activeTier);
+  assert.equal(items.length, 6);
+  assert.deepEqual(items.map(i => i.openerKind), [
+    'fixed-window',
+    'pull-initiator',
+    'opening-gcd',
+    'opening-potion',
+    'opening-ogcd',
+    'opening-item',
+  ]);
+  assert.equal(items[0].durationMs, 5000); // -15000 -> -10000 expire window
+  assert.equal(items[5].durationMs, 900);
+  assert.ok(!items[5].tooltip.includes('axis.lane.item'));
+  assert.ok(items[0].tooltip.includes('std-step'));
+  assert.ok(items[0].tooltip.includes('-15000'));
+  assert.ok(items[0].tooltip.includes('-10000'));
 });

@@ -83,8 +83,11 @@ internal static class StudioTimelineComposer
 
         var result = new
         {
-            schemaVersion = 4, kind = "encounter", id = $"draft_{draft.TerritoryId}",
-            title = $"Draft {draft.TerritoryId}", draft.TerritoryId,
+            schemaVersion = TimelineDocumentValidator.SupportedEncounterSchemaVersion,
+            kind = "encounter",
+            id = $"draft_{draft.TerritoryId}",
+            title = $"Draft {draft.TerritoryId}",
+            draft.TerritoryId,
             schedule = new
             {
                 lengthMs = draft.DurationMs, segments = Array.Empty<object>(), targets = Array.Empty<object>(),
@@ -93,6 +96,7 @@ internal static class StudioTimelineComposer
         };
         var json = JsonSerializer.Serialize(result, Options);
         using var doc = JsonDocument.Parse(json);
+        TimelineDocumentValidator.Validate(doc.RootElement, "Studio draft", requireAcrId: false);
         _ = TimelineScheduleReader.Read(doc.RootElement.GetProperty("schedule"), "Studio draft");
         return new(json, phaseTimes, impacts);
     }

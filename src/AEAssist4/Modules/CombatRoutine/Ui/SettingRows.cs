@@ -7,9 +7,6 @@ namespace AEAssist4.CombatRoutine.Ui;
 // 全部不碰 ImGui，可以无头测试。
 internal static class SettingRows
 {
-    // 快捷面板"起手"一行取的设置键：ACR 把起手做成名为 opener 的下拉项时才出现这一行，没有就不显示。
-    internal const string OpenerKey = "opener";
-
     // 两个设置值是否相同。SettingValue 是带列表字段的结构体，默认相等比较对列表只比引用，所以按 Kind 逐类比。
     public static bool SameValue(in SettingValue left, in SettingValue right)
     {
@@ -22,7 +19,6 @@ internal static class SettingRows
             SettingValueKind.FiniteDouble => Math.Abs(left.Number - right.Number) < 1e-9,
             SettingValueKind.Int64 => left.Integer == right.Integer,
             SettingValueKind.OrderedUniqueList => SameSequence(left.Items, right.Items),
-            SettingValueKind.CustomOpenerSteps => SameSequence(left.OpenerSteps, right.OpenerSteps),
             _ => true,
         };
     }
@@ -81,28 +77,6 @@ internal static class SettingRows
                 return value.Text;
             default:
                 return null;
-        }
-    }
-
-    // 找"起手"下拉项：先在公开控件里找，再到私有设置里找。
-    public static UiControl? FindOpener(RotationUi ui, out bool isSetting)
-    {
-        isSetting = false;
-        if (Find(ui.Controls) is { } control)
-            return control;
-        isSetting = true;
-        return Find(ui.Settings);
-
-        static UiControl? Find(IReadOnlyList<UiControl> definitions)
-        {
-            for (var index = 0; index < definitions.Count; index++)
-            {
-                var definition = definitions[index];
-                if (definition.Kind == UiControlKind.Select && string.Equals(definition.Key, OpenerKey, StringComparison.Ordinal))
-                    return definition;
-            }
-
-            return null;
         }
     }
 

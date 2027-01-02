@@ -12,7 +12,7 @@
       "variant": "ai.dnc",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.dnc/fru.job.json",
-      "sha256": "696cb92c15874fdec9c0de4060ae67e933a32e3755717f191956d76c30b01eb6",
+      "sha256": "24f6127fc127c1376237f67f8cc9e89567d1102d3fba9e21bebb750f72d10817",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

@@ -24,7 +24,7 @@ internal enum DecisionSource : byte
     TankBusterMitigation,
     FrameworkAction,
     DutyAction,
-    Plan,
+    Opener,
     HighRequest,
     Resolver,
     Pull
@@ -99,6 +99,7 @@ internal static class ActionSubmissionPipeline
         => decision.Source switch
         {
             DecisionSource.ManualAction => ManualActionQueue.Allows(intent, currentWindow, state, decision.ClipGcd, decision.OverwriteQueuedGcd),
+            DecisionSource.ForcedRequest when decision.OverwriteQueuedGcd => ManualActionQueue.Allows(intent, currentWindow, state, clipGcd: false, overwriteQueuedGcd: true),
             DecisionSource.FrameworkAction or DecisionSource.DutyAction or DecisionSource.Mitigation or DecisionSource.TankBusterMitigation
                 => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
             DecisionSource.HardSprint or DecisionSource.HardMobility
@@ -114,7 +115,7 @@ internal static class ActionSubmissionPipeline
                             && actions is not null
                             && actions.CanQueueGcd(mechActionId, actions.GetCooldownMs(mechActionId), mechTarget.ObjectId)))
                     : (currentWindow.OgcdQueueOpen && !currentWindow.ClosedForCycle && !currentWindow.ServerAckPending),
-            _ => ExecutionWindowGates.Allows(intent, currentWindow, decision.Source == DecisionSource.Plan,
+            _ => ExecutionWindowGates.Allows(intent, currentWindow, openerStep: decision.Source == DecisionSource.Opener,
                 forced: decision.Source == DecisionSource.ForcedRequest)
         };
 
@@ -301,7 +302,7 @@ internal static class ActionSubmissionPipeline
                 countdownUntilMs = decision.Mitigation?.Request.ImpactAtMs;
                 break;
 
-            case DecisionSource.Plan:
+            case DecisionSource.Opener:
                 source = CombatActivitySource.Acr;
                 tone = CombatActivityTone.Accent;
                 kind = CombatActivityKind.AcrPlanStep;
@@ -404,7 +405,7 @@ internal static class ActionSubmissionPipeline
         DecisionSource.TankBusterMitigation => "TankBusterMitigation",
         DecisionSource.FrameworkAction => "FrameworkAction",
         DecisionSource.DutyAction => "DutyAction",
-        DecisionSource.Plan => "Plan",
+        DecisionSource.Opener => "Opener",
         DecisionSource.HighRequest => "HighRequest",
         DecisionSource.Resolver => "Resolver",
         DecisionSource.Pull => "Pull",
@@ -448,7 +449,7 @@ internal static class ActionSubmissionPipeline
                 && (pendingMobility?.Tier == MobilityTier.Tier2Damaging
                     || (JobMobilityProfile.TryGetAbility(frozen.ActualId, out var mobSpec) && mobSpec.DealsDamage));
             if (enemy.IsInvincible && !intent.AllowInvincibleTarget
-                && (decision.Source is DecisionSource.Resolver or DecisionSource.Pull or DecisionSource.Plan
+                && (decision.Source is DecisionSource.Resolver or DecisionSource.Pull or DecisionSource.Opener
                     || decision.PrioritySource?.SourceKind == InvocationKind.Resolver
                     || isDamagingMobility)
                 && (isHostileTarget || enemy.Category == CombatEntityCategory.Hostile

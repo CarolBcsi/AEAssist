@@ -40,7 +40,7 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
             .Command(PictomancerCommands.CommandMitPartyTemperaGrassa, PictomancerCommands.MitPartyTemperaGrassa, PictomancerCommands.SpecTemperaGrassa)
             .Command(PictomancerCommands.CommandMitSelfTemperaCoat, PictomancerCommands.MitSelfTemperaCoat, PictomancerCommands.SpecTemperaCoat)
             .Command(PictomancerCommands.CommandUtilAntiKb, PictomancerCommands.UtilAntiKb, PictomancerCommands.SpecAntiKb)
-            .Plans([PictomancerOpener.Build()])
+            .Openers(PictomancerOpener.Build())
             .AoeTargeting(targeting.Select)
             .Mitigation(PictomancerMitigation.Select)
             .OnEnter(_ =>

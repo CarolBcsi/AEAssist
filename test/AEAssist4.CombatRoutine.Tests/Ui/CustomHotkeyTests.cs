@@ -68,7 +68,7 @@ public sealed class CustomHotkeyTests
         {
             new(1, PlayerId, JobId.WhiteMage, 100, 90_000, 100_000, 10_000, 10_000, false),
             new(2, AllyTwoId, JobId.Paladin, 100, 20_000, 100_000, 10_000, 10_000, false),
-            new(3, AllyThreeId, JobId.Bard, 100, 0, 100_000, 10_000, 10_000, true),
+            new(3, AllyThreeId, JobId.Bard, 100, 0, 100_000, 10_000, 10_000, true)
         };
         var raiseFrame = frame with
         {
@@ -76,9 +76,9 @@ public sealed class CustomHotkeyTests
             {
                 Entity(PlayerId, 100, CombatEntityCategory.Friendly, false, false, 90_000, 100_000, new Vector3(1, 0, 1)),
                 Entity(AllyTwoId, 200, CombatEntityCategory.PartyMember, false, false, 20_000, 100_000, new Vector3(2, 0, 3)),
-                deadAlly,
+                deadAlly
             },
-            Party = deadParty,
+            Party = deadParty
         };
         var raiseInfo = new ActionTargetInfo(true, false, CanTargetSelf: false, CanTargetHostile: false, CanTargetParty: true, CanTargetAlly: true, CanTargetDead: true);
         AssertTargetObject(raiseFrame, CustomHotkeyTargetKind.Default, 1, raiseInfo, null, null, AllyThreeId);
@@ -106,7 +106,7 @@ public sealed class CustomHotkeyTests
             [
                 new JobActionInfo(101, "Heavy Shot", 101, 1, false, true, false, false, true, false, false, false),
                 new JobActionInfo(7557, "Peloton", 104, 20, true, false, false, true, false, false, false, false),
-            ],
+            ]
         });
 
         var actions = CustomHotkeyActionCatalog.GetActionsForRotation([JobId.Bard], ActionCatalog.Empty, data);
@@ -221,12 +221,12 @@ public sealed class CustomHotkeyTests
             nameof(IMemApiAction.GetGCDDurationMs) => 2_500f,
             nameof(IMemApiAction.ReadActionSequence) => new ActionSequenceRead(true, false, 1, 0),
             nameof(IMemApiAction.TryUseAction) => RecordUse((uint)args![0]!, (ResolvedActionTarget)args[2]!, usedActions),
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
 
         var dataApi = new StubJobActionData(new(), new()
         {
-            [unlistedOgcdId] = new ActionTargetInfo(IsGcd: false, TargetArea: false, CanTargetSelf: true, CanTargetHostile: false, CanTargetParty: true, CanTargetAlly: true, CanTargetDead: false),
+            [unlistedOgcdId] = new ActionTargetInfo(IsGcd: false, TargetArea: false, CanTargetSelf: true, CanTargetHostile: false, CanTargetParty: true, CanTargetAlly: true, CanTargetDead: false)
         });
 
         var ui = new RotationUiService();
@@ -302,12 +302,12 @@ public sealed class CustomHotkeyTests
             nameof(IMemApiAction.GetGCDDurationMs) => 2_500f,
             nameof(IMemApiAction.ReadActionSequence) => new ActionSequenceRead(true, false, 1, 0),
             nameof(IMemApiAction.TryUseAction) => RecordUse((uint)args![0]!, (ResolvedActionTarget)args[2]!, usedActions),
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
 
         var dataApi = new StubJobActionData(new(), new()
         {
-            [castGcdId] = new ActionTargetInfo(IsGcd: true, TargetArea: false, CanTargetSelf: false, CanTargetHostile: true, CanTargetParty: false, CanTargetAlly: false, CanTargetDead: false),
+            [castGcdId] = new ActionTargetInfo(IsGcd: true, TargetArea: false, CanTargetSelf: false, CanTargetHostile: true, CanTargetParty: false, CanTargetAlly: false, CanTargetDead: false)
         });
 
         var ui = new RotationUiService();
@@ -321,7 +321,7 @@ public sealed class CustomHotkeyTests
             WorldHints: new WorldHints
             {
                 IsAvailable = isMoving || forceCancel || maxCastSeconds < float.MaxValue,
-                MaxCastTimeMs = maxCastSeconds < float.MaxValue ? (long)Math.Round(maxCastSeconds * 1000f) : null,
+                MaxCastTimeMs = maxCastSeconds < float.MaxValue ? (long)Math.Round(maxCastSeconds * 1000f) : null
             },
             HoldCasts: isMoving,
             ForceCancelCast: forceCancel,
@@ -394,12 +394,12 @@ public sealed class CustomHotkeyTests
             nameof(IMemApiAction.GetGCDDurationMs) => 2_500f,
             nameof(IMemApiAction.ReadActionSequence) => new ActionSequenceRead(true, false, 1, 0),
             nameof(IMemApiAction.TryUseAction) => RecordUse((uint)args![0]!, (ResolvedActionTarget)args[2]!, usedActions),
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
 
         var dataApi = new StubJobActionData(new(), new()
         {
-            [unlistedOgcdId] = new ActionTargetInfo(IsGcd: false, TargetArea: false, CanTargetSelf: true, CanTargetHostile: false, CanTargetParty: true, CanTargetAlly: true, CanTargetDead: false),
+            [unlistedOgcdId] = new ActionTargetInfo(IsGcd: false, TargetArea: false, CanTargetSelf: true, CanTargetHostile: false, CanTargetParty: true, CanTargetAlly: true, CanTargetDead: false)
         });
 
         using var logDir = new TemporaryDirectory();
@@ -490,7 +490,7 @@ public sealed class CustomHotkeyTests
             nameof(IMemApiAction.GetGCDDurationMs) => 2_500f,
             nameof(IMemApiAction.ReadActionSequence) => new ActionSequenceRead(true, false, 1, 0),
             nameof(IMemApiAction.TryUseAction) => RecordUse((uint)args![0]!, (ResolvedActionTarget)args[2]!, usedActions),
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
 
         // 模拟离线/模拟器口径：_data.GetActionTargetInfo 始终返回 null
@@ -506,11 +506,11 @@ public sealed class CustomHotkeyTests
         var spyProbe = new SpyWorldProbe();
         var extraEntities = new[]
         {
-            Entity(deadAllyId, 300, CombatEntityCategory.PartyMember, isHostile: false, isDead: true, hp: 0, maxHp: 100_000, new Vector3(4, 0, 5)),
+            Entity(deadAllyId, 300, CombatEntityCategory.PartyMember, isHostile: false, isDead: true, hp: 0, maxHp: 100_000, new Vector3(4, 0, 5))
         };
         var extraParty = new[]
         {
-            new PartyMemberSnapshot(3, deadAllyId, JobId.Bard, 100, 0, 100_000, 10_000, 10_000, true),
+            new PartyMemberSnapshot(3, deadAllyId, JobId.Bard, 100, 0, 100_000, 10_000, 10_000, true)
         };
         using var fixture = new CustomHotkeyServiceFixture(
             actionApi,
@@ -615,7 +615,7 @@ public sealed class CustomHotkeyTests
             Entity(FocusId, 400, CombatEntityCategory.PartyMember, false, false, 95_000, 100_000, new Vector3(6, 0, 7)),
             Entity(MouseOverId, 500, CombatEntityCategory.PartyMember, false, false, 98_000, 100_000, new Vector3(8, 0, 9)),
             Entity(LastHostileId, 600, CombatEntityCategory.Hostile, true, false, 300_000, 500_000, new Vector3(12, 0, 0)),
-            Entity(LastPartyId, 700, CombatEntityCategory.PartyMember, false, false, 85_000, 100_000, new Vector3(14, 0, 0)),
+            Entity(LastPartyId, 700, CombatEntityCategory.PartyMember, false, false, 85_000, 100_000, new Vector3(14, 0, 0))
         };
 
         var party = new PartyMemberSnapshot[]
@@ -623,7 +623,7 @@ public sealed class CustomHotkeyTests
             new(1, PlayerId, JobId.WhiteMage, 100, 90_000, 100_000, 10_000, 10_000, false),
             new(2, AllyTwoId, JobId.Paladin, 100, 20_000, 100_000, 10_000, 10_000, false),
             new(3, AllyThreeId, JobId.Bard, 100, 80_000, 100_000, 10_000, 10_000, false),
-            new(4, LastPartyId, JobId.Sage, 100, 85_000, 100_000, 10_000, 10_000, false),
+            new(4, LastPartyId, JobId.Sage, 100, 85_000, 100_000, 10_000, 10_000, false)
         };
 
         var player = new PlayerSnapshot(PlayerId, JobId.WhiteMage, 100, new Vector3(1, 0, 1), 0f, 90_000, 100_000, 10_000, 10_000,
@@ -747,7 +747,7 @@ public sealed class CustomHotkeyTests
             var partyList = new List<PartyMemberSnapshot>
             {
                 new(1, PlayerId, jobId, 100, 90_000, 100_000, 10_000, 10_000, false),
-                new(2, FocusId, JobId.Paladin, 100, 50_000, 100_000, 10_000, 10_000, false),
+                new(2, FocusId, JobId.Paladin, 100, 50_000, 100_000, 10_000, 10_000, false)
             };
             if (extraParty is not null)
                 partyList.AddRange(extraParty);
@@ -756,7 +756,7 @@ public sealed class CustomHotkeyTests
             var targetApi = DispatchProxyStub.Create<IMemApiTarget>((method, _) => method.Name switch
             {
                 $"get_{nameof(IMemApiTarget.FocusTargetObjectId)}" => _focusId,
-                _ => DispatchProxyStub.Default(method.ReturnType),
+                _ => DispatchProxyStub.Default(method.ReturnType)
             });
 
             var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
@@ -800,8 +800,7 @@ public sealed class CustomHotkeyTests
             var callbacks = new PackageCallbackMap
             {
                 Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Gcd:gcd"] = _registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
-                Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-                Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+                Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
             };
             Rotation = new PackageRotationProxy(_registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
             ((ICombatRoutineHost)Service).SetCurrentRotation(new LoadedRotation("custom", "custom.dll", Rotation, uiSession, metadata.Identity, sessionKey));

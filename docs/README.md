@@ -53,9 +53,9 @@
 - [mechanics-and-dutyflow.md](mechanics-and-dutyflow.md) — 机制避险、纯 JSON 副本流程与统一运动仲裁架构、运行期边界、`data/packs/_official/` 覆盖现状、录制与配套工具及 IPC 接口。
 - [content-packs.md](content-packs.md) — 内容包 Pack v2 布局、三层 Merkle 索引与 10 种角色、`ContentPackResolver` 三层惰性加载、`IContentPackRuntime` 按角色授权与快照、本地/远程安装更新器、管理界面、Studio/Deployer 及校验与发布路由。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 支持范围、发布门禁命令、性能门禁口径、动画锁读数、CI 流水线与本地门禁脚本。
-- [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（schemaVersion 4）、早期静态阶段策略、预报伴随文件与受控 C# 阶段/感知脚本。
+- [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（副本轴 schema v4 / 职业轴 schema v5 与 `"opener"`）、早期静态阶段策略、预报伴随文件与受控 C# 阶段/感知脚本（`shape-v7`）。
 - [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表与溢出规则。
-- [combat-routine-package-authoring.md](combat-routine-package-authoring.md) — ACR 作者指南：宿主 ABI、v3 协作接口、加载协议、执行窗口、帧数据、作者 UI 与标准规则链结构。
+- [combat-routine-package-authoring.md](combat-routine-package-authoring.md) — ACR 作者指南：宿主 v4 ABI、统一双子模块起手（`OpenerProgram`）、协作接口（`WithCandidates`/`WithOutlook`）、手动介入、加载协议、执行窗口、帧数据、作者 UI 与标准规则链结构。
 - [combat-routine-simulator-fixtures.md](combat-routine-simulator-fixtures.md) — 宿主侧模拟世界、`Simulator.Mocks` 替身降级形态、模拟器运行模式与日志回放。
 - [imgui-ui-automation.md](imgui-ui-automation.md) — ImGui UI 自动化测试（`--ui-test`）、离屏渲染与布局审计流水线。
 - [ui-islands.md](ui-islands.md) — 浮岛风格界面：界面组成、控件分层、设计决策、存档默认值与验证方式。

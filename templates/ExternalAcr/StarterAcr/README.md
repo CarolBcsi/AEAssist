@@ -9,7 +9,7 @@ Minimal external Bard (`JobId.Bard`) ACR template referencing AEAssist4 source p
 | `StarterContext.cs` | Zero-allocation `readonly ref struct` holding the frame snapshot, `IResolverContext`, selected target, `ActionTarget`, and settings. |
 | `StarterGcdRules.cs` | Static `PriorityPhase<StarterContext>[]` (`Rule` + `Table`) evaluated top-down by `PriorityChain.EvaluatePhases` (`AEAssist4.ACR.Common`) for GCD selection. |
 | `StarterOgcdRules.cs` | Symmetric static `PriorityPhase<StarterContext>[]` evaluated by `PriorityChain.EvaluatePhases` for oGCD weaves. |
-| `StarterPackage.cs` | `IRoutinePackage` entry assembling `ActionCatalog`, `AcrStandardUiBuilder`, `AcrCommonCommands`, `AcrDebugMonitor<TMetrics>`, pre-pull guard (`RoutineGuard` / `TargetQuery` / `SettingQuery` / `ActionReadyQuery`), and `ResolverLane.Pull` / `Gcd` / `Ogcd`. |
+| `StarterPackage.cs` | `IRoutinePackage` entry (Contracts v4) assembling `ActionCatalog`, `AcrStandardUiBuilder`, two-submodule `OpenerProgram` (`CountdownModule` + `CombatOpeningModule` via `.Openers(...)`), `AcrCommonCommands`, `AcrDebugMonitor<TMetrics>`, and `ResolverLane.Gcd` / `Ogcd`. |
 
 ## 3-Step Quickstart
 

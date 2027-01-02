@@ -973,7 +973,7 @@ public sealed class PhaseForecastOrderingTests : IDisposable
                 var template = new PriorityRequestTemplate(
                     "freeze.current", actionKey, ActionLane.Gcd, PriorityClass.Forced, 100,
                     ActionTarget.CurrentTarget, WeaveTiming.Asap, 3_000, null, "freeze.current",
-                    PriorityInterruptionPolicy.InterruptPlan);
+                    PriorityInterruptionPolicy.Preempt);
                 priorityResults.Add(service!.SubmitPriorityRequest(template, InvocationKind.Timeline, "freeze.current"));
             }
         });
@@ -1172,7 +1172,7 @@ public sealed class PhaseForecastOrderingTests : IDisposable
             {
                 selector = new RecordingTargetSelector(CreateRealTargetSelector(sp))
                 {
-                    ThrowOnPriorityOverride = true,
+                    ThrowOnPriorityOverride = true
                 };
                 return selector;
             });
@@ -1332,7 +1332,7 @@ public sealed class PhaseForecastOrderingTests : IDisposable
         File.WriteAllText(Path.Combine(scriptsDir, "Script.cs"), scriptSource);
         File.WriteAllText(Path.Combine(jobDir, $"{encounterId}.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "{{rotationId}}",
               "encounterId": "{{encounterId}}",
@@ -1352,7 +1352,7 @@ public sealed class PhaseForecastOrderingTests : IDisposable
             Role = JobRole.MagicDps,
             Level = 100,
             PositionYalms = Vector3.Zero,
-            IsDead = false,
+            IsDead = false
         });
         world.SetEncounter(default(EncounterSnapshot) with
         {
@@ -1360,7 +1360,7 @@ public sealed class PhaseForecastOrderingTests : IDisposable
             InCombat = inCombat,
             IsPvp = false,
             DutyState = DutyState.InProgress,
-            IsDutyStarted = true,
+            IsDutyStarted = true
         });
     }
 
@@ -1369,7 +1369,7 @@ public sealed class PhaseForecastOrderingTests : IDisposable
             true, true, false, true, hp, hp, null, null, null)
         {
             ObjectKind = EntityObjectKind.BattleNpc,
-            IsBoss = isBoss,
+            IsBoss = isBoss
         };
 
     private static EntitySnapshot MakeHarnessBoss(float hpPercent = 10f)
@@ -1381,7 +1381,7 @@ public sealed class PhaseForecastOrderingTests : IDisposable
             IsTargetable: true, IsHostile: true, IsDead: false, InCombat: true,
             CurrentHp: hp, MaxHp: maxHp, CurrentMp: 0, MaxMp: 0, CurrentTargetObjectId: null)
         {
-            IsBoss = true,
+            IsBoss = true
         };
     }
 
@@ -1450,8 +1450,7 @@ public sealed class PhaseForecastOrderingTests : IDisposable
             {
                 [$"{lane}:primary"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve)
             },
-            Commands = commandCallbacks,
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = commandCallbacks
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => DispatchProxyStub.Default(method.ReturnType));

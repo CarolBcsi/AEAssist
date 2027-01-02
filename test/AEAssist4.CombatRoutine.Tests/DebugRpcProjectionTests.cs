@@ -259,8 +259,8 @@ public sealed class DebugRpcProjectionTests
         public CombatDutyMode DutyMode { get; set; }
         public CombatRoutineSnapshot Snapshot { get; } = new(
             7, true, false, false, scheduler.Epoch, null, scheduler.LastWindow, scheduler.Attempts.ToArray(),
-            scheduler.PlanState, scheduler.LastResult, scheduler.Diagnostics.ToArray(), default,
-            scheduler.ActivePlanSnapshot, scheduler.LastFrame, scheduler.LastHostState, scheduler.Verdicts);
+            scheduler.OpenerSnapshot.Phase, scheduler.LastResult, scheduler.Diagnostics.ToArray(), default,
+            scheduler.OpenerSnapshot, scheduler.LastFrame, scheduler.LastHostState, scheduler.Verdicts);
         public ActionExecutionResult RequestSprint(string source = "ui-sprint") => default;
         public bool InvokeNamedCommand(string name, string? invokerKey = null) => false;
     }

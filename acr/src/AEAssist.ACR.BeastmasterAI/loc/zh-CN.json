@@ -15,6 +15,8 @@
   "ai.bst.hotkey.battlehorn_2": "召唤二号兽笛",
   "ai.bst.hotkey.battlehorn_3": "召唤三号兽笛",
   "ai.bst.hotkey.borrow": "借用同行魔兽本能",
+  "ai.bst.opener.standard": "标准起手",
+  "ai.bst.opener.standard_hint": "倒计时 3 秒自动召唤一号兽笛，开怪立即交还常规循环。",
   "ai.bst.changelog.4_2_0.title": "4 人本残血留爆发、原生射程与安全设置修复及双预设",
   "ai.bst.changelog.4_2_0.dungeon": "新增 4 人本残血留爆发开关（dungeon-save-burst）与 preset.high_end / preset.dungeon 双预设，残血小怪自动保留大招、声援/鼓劲/释放/盾牌冲击与终结技。",
   "ai.bst.changelog.4_2_0.fixes": "统一迁移 SettingQuery 安全设置读取（P-10）与 TargetQuery.CanReach 原生可达性拦截（P-11），消除空上下文异常与几何短路。",

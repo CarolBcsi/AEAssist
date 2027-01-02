@@ -40,7 +40,7 @@ data/packs/
           encounter.json                       # schema v4 副本轴（id == dutyKey）
           forecast.json                        # forecast v1 预报（428 份，含 415 份纯脚本预报）
           jobs/<acrId>/                        # 每高难 21 个 ACR
-            <dutyKey>.job.json                 # schema v4 职业轴（encounterId == dutyKey，平铺 scripts: ["P*.cs"]）
+            <dutyKey>.job.json                 # schema v5 职业轴（encounterId == dutyKey，可选顶层 opener，平铺 scripts: ["P*.cs"]）
             P*.cs                              # 平铺阶段脚本（共 1,576 文件，零重名）
 ```
 

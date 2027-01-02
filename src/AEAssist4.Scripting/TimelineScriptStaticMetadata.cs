@@ -76,7 +76,8 @@ public sealed record TimelineScriptClassStaticMetadata(
     IReadOnlyList<TimelineSourceSpan> BurstWindowSpans,
     IReadOnlyList<TimelineSourceSpan> RegistrationSpans,
     IReadOnlyList<TimelineSourceSpan>? VariableDeclarationSpans = null,
-    IReadOnlyList<TimelineSourceSpan>? OptionDeclarationSpans = null);
+    IReadOnlyList<TimelineSourceSpan>? OptionDeclarationSpans = null,
+    IReadOnlyList<TimelineSourceSpan>? OpenerDeclarationSpans = null);
 
 /// <summary>整组脚本编译产物的静态形状分析元数据（可序列化为 <c>{hash}.meta.json</c> 缓存）。</summary>
 public sealed record TimelineScriptStaticMetadata(

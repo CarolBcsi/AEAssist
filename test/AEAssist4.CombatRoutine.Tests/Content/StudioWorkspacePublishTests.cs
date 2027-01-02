@@ -180,7 +180,7 @@ public sealed class StudioWorkspacePublishTests
             """, new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(jobDir, "m10s.job.json"), """
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "id": "bard-m10s",
               "encounterId": "m10s",
               "acrId": "ai.bard",
@@ -359,7 +359,7 @@ public sealed class StudioWorkspacePublishTests
         Directory.CreateDirectory(jobDir);
         var jobJson = """
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "id": "bard-test",
               "encounterId": "enc-test",
               "acrId": "ai.bard",

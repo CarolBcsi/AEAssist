@@ -1,5 +1,6 @@
 {
   "ai.mch.section.combat": "战斗控制",
+  "ai.mch.opener.standard": "标准倒计时起手（5s 整备爆发药 / 2s 爆发药 / 0s）",
   "ai.mch.no_splash": "禁止溅射",
   "ai.mch.no_splash_hint": "自动循环只攻击当前目标。溅射或飞锯可能命中其他敌人时跳过该技能，范围内只有当前目标时正常使用。即使开启全局群攻也生效。",
   "ai.mch.section.burst": "爆发对齐",

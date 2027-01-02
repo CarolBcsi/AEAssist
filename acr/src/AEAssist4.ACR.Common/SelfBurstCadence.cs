@@ -65,11 +65,12 @@ public struct SelfBurstCadenceTracker
     }
 
     /// <summary>
-    /// 在每帧观测自身核心爆发是否处于激活态；脱战时清零，入战后仅在自身爆发上升沿且超过不应期时递增计数并重锚时刻。
+    /// 在每帧观测自身核心爆发是否处于激活态；脱战（且不在进战起手衔接期）时清零，
+    /// 入战后仅在自身爆发上升沿且超过不应期时递增计数并重锚时刻。
     /// </summary>
     public void ObserveOwnBurst(ICombatFrame frame, bool ownBurstActive, long refractoryMs = 30_000)
     {
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && frame.Opener.Phase != OpenerPhase.CombatOpening)
         {
             Reset();
             return;
@@ -91,5 +92,20 @@ public struct SelfBurstCadenceTracker
         {
             _wasOwnBurstActive = false;
         }
+    }
+
+    /// <summary>
+    /// 在每帧结合自身爆发状态与近期爆发技能防抖（兼容常规提交、自定义热键与外部原生手动施法）观测自身核心爆发节拍（零堆分配）。
+    /// </summary>
+    public void ObserveOwnBurst(
+        ICombatFrame frame,
+        bool ownBurstStatusActive,
+        in ActionCatalogEntry burstAction,
+        long actionDebounceMs = 15_000,
+        long refractoryMs = 30_000)
+    {
+        var active = ownBurstStatusActive
+            || PendingEffectQuery.IsActionOnDebounce(frame, in burstAction, actionDebounceMs);
+        ObserveOwnBurst(frame, active, refractoryMs);
     }
 }

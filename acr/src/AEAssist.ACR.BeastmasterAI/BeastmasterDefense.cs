@@ -63,7 +63,7 @@ internal sealed class BeastmasterDefense
             return;
         }
 
-        _burstCadence.ObserveOwnBurst(frame, HasActiveAffinity(frame, frame.JobGauge?.Beastmaster));
+        _burstCadence.ObserveOwnBurst(frame, HasActiveAffinity(frame, frame.JobGauge?.Beastmaster), in SignatureMove);
 
         if (_lastBeastTechAtMs != long.MinValue && frame.Header.SampledAtMs < _lastBeastTechAtMs)
             _lastBeastTechAtMs = long.MinValue;

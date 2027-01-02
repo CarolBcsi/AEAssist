@@ -50,6 +50,7 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
         return Rotation.Create()
             .ActionCatalog(WarriorActions.Catalog)
             .Ui(WarriorSettings.Ui)
+            .Openers(WarriorOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .Command(WarriorCommands.ShirkOtherTank, WarriorCommands.SpecShirkOtherTank)

@@ -696,7 +696,7 @@ public sealed class TimelineScriptingTests
 
         var traversalJson = $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -708,7 +708,7 @@ public sealed class TimelineScriptingTests
 
         var validJson = $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",

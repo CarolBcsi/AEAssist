@@ -29,7 +29,7 @@ public sealed class AoeTargetingCallbackTests
         var id = registry.Register(session, PackageCallbackKind.AoeTargeting, callback);
         var identity = new RotationIdentity(new PackageId("pkg"), new RotationId("rot"));
         var metadata = new RotationMetadata(identity, "Test", "Author", [JobId.Machinist], 1, 100, "Combat");
-        var callbacks = new PackageCallbackMap { Resolvers = [], Commands = [], Plans = [], AoeTargeting = id };
+        var callbacks = new PackageCallbackMap { Resolvers = [], Commands = [], AoeTargeting = id };
         using var proxy = new PackageRotationProxy(registry, session, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var frame = new CombatFrame { Header = new(1_000, 70, 7) };
         var result = proxy.SelectAoeTarget(frame, default, 42);

@@ -397,7 +397,7 @@ internal sealed partial class BlackMageTracker
                 continue;
             }
 
-            var key = OpenerAndManualRecoveryPolicy.IsManual(in entry) && entry.ActualId != 0
+            var key = entry.IsManualOrHotkey && entry.ActualId != 0
                 ? KeyForActionId(entry.ActualId)
                 : entry.ActionKey;
             var isUmbralSoul = key == UmbralSoul.Key;
@@ -582,7 +582,7 @@ internal sealed partial class BlackMageTracker
             if (entry.OccurredAtMs < sinceMs)
                 continue;
             var matched = key != default && entry.ActionKey == key
-                || (actionId != 0 && entry.ActualId == actionId && (key == default || OpenerAndManualRecoveryPolicy.IsManual(in entry)));
+                || (actionId != 0 && entry.ActualId == actionId && (key == default || entry.IsManualOrHotkey));
             if (!matched)
                 continue;
             if (!found || entry.Sequence > latest.Sequence)

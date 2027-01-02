@@ -14,7 +14,7 @@ CombatRoutine 的声明、frame、历史、请求与诊断全部有界，用于�
 |---|---:|---|
 | action catalog / action state | 256 | `RotationManager.ActionStateCapacity` / `CombatFramePublisher` |
 | resolver | 256 | `RotationManager.ResolverCapacity` |
-| Plan / Plan step | 64 / 512 | `RotationManager.PlanCapacity` / `PlanStepCapacity` |
+| Opener / Opener step | 64 / 512 | `RotationManager.OpenerCapacity` / `OpenerStepCapacity`（单起手 `CombatOpening.Steps <= 40`） |
 | named command | 128 | `RotationManager.CommandCapacity` |
 | rotation fact | 32 | `RotationManager.FactCapacity` |
 | hotkey | 无强制上限 | 目录不按容量拒绝 |
@@ -28,7 +28,7 @@ CombatRoutine 的声明、frame、历史、请求与诊断全部有界，用于�
 | scheduler active attempt / execution history | 64 / 64 | `CombatScheduler.AttemptCapacity` / `ExecutionHistoryCapacity` |
 | scheduler diagnostic | 128 | `SchedulerDiagnostics.DiagnosticCapacity` |
 | priority request / history | 64 / 256 | `PriorityRequestQueue.Capacity` / `PriorityRequestFacade.HistoryCapacity` |
-| manual action queue | 4 | `ManualActionQueue.Capacity` |
+| manual action queue / receipt ring | 4 / 8 | `ManualActionQueue.Capacity` / `OpenerRuntime` `[InlineArray(8)] ManualReceiptRing` |
 
 以上数值属于当前 host profile，不属于 ABI 永久常量；调整时需同步实现、candidate 校验、测试与本文。
 
@@ -39,10 +39,10 @@ CombatRoutine 的声明、frame、历史、请求与诊断全部有界，用于�
 ## 消费规则
 
 - 已发布帧内集合为空即确实为空；未知单值用 nullable 承载，不用零值或 `false` 伪装可读事实。
-- 宿主运行前提（职业匹配、玩家存活、战斗相关性 gate）由宿主保证，不满足前提的帧不进入 Plan/resolver（见 [combat-routine-package-authoring.md](combat-routine-package-authoring.md)）。
+- 宿主运行前提（职业匹配、玩家存活、战斗相关性 gate）由宿主保证，不满足前提的帧不进入 `OpenerRuntime`/resolver（见 [combat-routine-package-authoring.md](combat-routine-package-authoring.md)）。
 - 采样不连贯的帧不到达回调，跳过原因累计在 `FramePublishDiagnostics`。
 - event / history 保持宿主单调 sequence 顺序；`Submitted` 不得因后续记录丢失而推断为 `Confirmed`。事件窗口在跳帧时照常推进。
 - 声明超限在 publication 前整目录拒绝，不截断采样前 N 项。
 - priority request 满时返回结构化 `Capacity` 拒绝。
-- resolver 触发 plan 走 `RequestPlan` 语义（`Accepted` / `Busy` / `UnknownPlan` / `Closing`）；同时最多一个激活中 plan，外来提交不推进也不失败该 plan。
+- `OpenerCoordinator` 按「时间轴 > 用户自定义 > ACR 内置预设 > Off」裁决唯一活跃 `CompiledOpenerProgram`；同时最多一个活跃起手，时间轴与 `TankSupportBar` 以非破坏性 `PriorityInterruptionPolicy.Preempt` 单帧抢占而不中止起手。
 - diagnostics 满时按有界策略丢弃/覆盖并累计溢出计数，只保留纯值，不持有 exception、delegate、frame 或 ALC 对象。

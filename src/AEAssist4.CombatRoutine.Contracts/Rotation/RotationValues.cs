@@ -27,9 +27,7 @@ public enum ResolverOutcome : byte
     /// <summary>停止当前队列（不再询问后续 resolver）。</summary>
     StopLane,
     /// <summary>停止当前队列并跳过本帧剩余队列。</summary>
-    StopForFrame,
-    /// <summary>请求激活一个 plan（宿主经既有 RequestPlan 语义处理；序列从下一帧接管，优先于全部规则）。</summary>
-    PlanRequest
+    StopForFrame
 }
 
 /// <summary>动作提交到的槽位。</summary>
@@ -287,14 +285,12 @@ public readonly record struct ActionIntent(
     WeaveTiming Weave = WeaveTiming.Asap,
     // 绝对截止毫秒；null 表示无硬截止。
     long? DeadlineMs = null,
-    // 提交前是否先把本 GCD 周期剩余窗口关掉（本周期不再出任何动作，等 GCD 转好再放；plan 的 GCD 步骤用）。
+    // 提交前是否先把本 GCD 周期剩余窗口关掉（本周期不再出任何动作，等 GCD 转好再放；起手步骤用）。
     bool HoldGcdCycle = false,
     // 意图来源标识（诊断用）。
     string Source = "",
     // 确认策略（默认等待服务器回包）。
-    ConfirmPolicy ConfirmPolicy = ConfirmPolicy.AwaitServer,
-    // 允许在开怪倒计时最后 [0, CombatScheduler.PrePullLeadMs) 窗口内提交（默认 false，防止提前开怪）。
-    bool PrePull = false)
+    ConfirmPolicy ConfirmPolicy = ConfirmPolicy.AwaitServer)
 {
     /// <summary>迷宫小怪仇恨动作（含自身中心 AoE）。坦克自动拉怪独立于主动攻击开关；显式敌对目标按迷宫小怪规则准入。</summary>
     public bool DungeonTrash { get; init; }
@@ -311,9 +307,7 @@ public readonly record struct ResolverResult(
     // 决策结果。
     ResolverOutcome Outcome,
     // Execute 时提交的意图。
-    ActionIntent Intent,
-    // PlanRequest 时提交的 plan 激活请求；其他结果为 default。
-    PlanRequest PlanRequest = default)
+    ActionIntent Intent)
 {
     /// <summary>无决策，继续。</summary>
     public static ResolverResult NoDecision => new(ResolverOutcome.NoDecision, default);
@@ -323,8 +317,6 @@ public readonly record struct ResolverResult(
     public static ResolverResult StopForFrame => new(ResolverOutcome.StopForFrame, default);
     /// <summary>提交一个动作意图。</summary>
     public static ResolverResult Execute(ActionIntent intent) => new(ResolverOutcome.Execute, intent);
-    /// <summary>请求激活一个 plan；宿主按既有 RequestPlan 语义处理（Busy/UnknownPlan 结构化拒绝，激活后序列从下一帧接管）。</summary>
-    public static ResolverResult RequestPlan(PlanRequest request) => new(ResolverOutcome.PlanRequest, default, request);
 }
 
 /// <summary>Resolver 声明；同一 lane 内按声明顺序调用。</summary>
@@ -375,13 +367,11 @@ public readonly record struct ExecutionWindow(
     // 本 GCD 后半段是否已开（进入后本周期剩余插槽都按 Asap 处理）。
     bool SecondHalfOpen,
     // 本 GCD 周期是否已关闸：本周期不再提交任何动作，等下个周期。
-    bool ClosedForCycle,
-    // 预拉窗口剩余毫秒（倒计时进入 PrePullLeadMs 之内时非空），供显式声明 PrePull 的意图使用。
-    long? PrePullOpenMs = null)
+    bool ClosedForCycle)
 {
-    /// <summary>GCD 空闲、无在途动作、没有服务器回包栅栏且没有倒计时限制时，可提交显式声明的能力技。</summary>
+    /// <summary>GCD 空闲、无在途动作且没有服务器回包栅栏时，可提交显式声明的能力技。</summary>
     public bool CanSubmitIdleOgcd => OgcdQueueOpen && !ClosedForCycle && !ServerAckPending && GcdRemainingMs == 0
-        && SubmittedReservations == 0 && PrePullOpenMs is not > 0;
+        && SubmittedReservations == 0;
     /// <summary>当前是否处于开怪准备窗口。</summary>
     public bool PullWindowOpen { get; init; }
     /// <summary>是否有尚未收到服务器 ActionEffect 确认的在途动作栅栏阻塞新提交。</summary>

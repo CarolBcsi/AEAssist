@@ -1,6 +1,8 @@
 {
   "ai.sam.section.combat": "战斗控制",
   "ai.sam.section.dungeon": "副本与日随",
+  "ai.sam.opener.standard": "标准明镜起手",
+  "ai.sam.opener.standard_desc": "14秒及以上倒计时预开明镜止水（可选爆发药与真北）并开怪；5秒短倒计时速开明镜；0秒直接交还常规循环。",
   "ai.sam.overlay.controls_title": "AI 控制",
   "ai.sam.overlay.hotkeys_title": "AI 热键",
   "ai.sam.hotkey.feint": "牵制",

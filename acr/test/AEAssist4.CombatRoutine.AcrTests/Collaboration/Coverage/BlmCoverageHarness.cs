@@ -44,7 +44,7 @@ internal static class BlmCoverageHarness
             source.Resolvers,
             handlers,
             source.Ui,
-            source.Plans,
+            source.Openers,
             source.Commands,
             source.CommandHandlers,
             source.Enter,

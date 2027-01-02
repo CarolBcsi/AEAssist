@@ -9,8 +9,6 @@ namespace AEAssist.ACR.DarkKnightAI;
 /// <summary>暗黑骑士 GCD 分层优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class DarkKnightGcdRules
 {
-    private const long UnmendLeadMs = 500;
-
     internal static readonly PriorityRule<DarkKnightGcdContext>[] DeliriumAndDisesteemRules =
     [
         new("drk.gcd.disesteem-urgent", GcdDisesteemUrgent),
@@ -34,7 +32,6 @@ internal static class DarkKnightGcdRules
 
     internal static readonly PriorityPhase<DarkKnightGcdContext>[] Phases =
     [
-        PriorityPhase<DarkKnightGcdContext>.Rule("drk.gcd.countdown-pull", GcdCountdownPull, CanEvaluateCountdownPull),
         PriorityPhase<DarkKnightGcdContext>.Rule(
             "drk.gcd.residual-override",
             DarkKnightResidualOverride.EvaluateGcd,
@@ -54,26 +51,11 @@ internal static class DarkKnightGcdRules
     public static ResolverResult Evaluate(in DarkKnightGcdContext ctx, out string? matchedRuleId) =>
         PriorityChain.EvaluatePhases<DarkKnightGcdContext>(Phases, in ctx, out matchedRuleId);
 
-    private static bool CanEvaluateCountdownPull(in DarkKnightGcdContext ctx) =>
-        ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0;
-
     private static bool CanEvaluateDeliriumOrDisesteem(in DarkKnightGcdContext ctx) =>
         ctx.DeliriumNewStacks > 0 || ctx.DeliriumOldStacks > 0 || HasStatus(ctx.Frame, ScornStatus);
 
     private static bool CanEvaluateBloodSpender(in DarkKnightGcdContext ctx) =>
         ctx.Blood >= BloodCost && ctx.DeliriumNewStacks == 0 && !ctx.DeliriumPending;
-
-    private static ResolverResult GcdCountdownPull(in DarkKnightGcdContext ctx)
-    {
-        if (ctx.Frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown))
-            return ResolverResult.NoDecision;
-
-        return countdown <= UnmendLeadMs
-            && TargetQuery.IsBossOrHighEndTarget(ctx.Frame, ctx.Target)
-            && ReadyOnTarget(ctx.Frame, Unmend, ctx.Target, ctx.WithinRangedReach)
-            ? IntentBuild.Gcd(Unmend.Key, ctx.Hostile, prePull: true)
-            : ResolverResult.StopLane;
-    }
 
     private static ResolverResult GcdDisesteemUrgent(in DarkKnightGcdContext ctx) =>
         ctx.DisesteemReady && ctx.ScornRemainingMs <= ctx.GcdMs + ProcMarginMs

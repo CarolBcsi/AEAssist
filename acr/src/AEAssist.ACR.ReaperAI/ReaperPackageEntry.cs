@@ -35,6 +35,7 @@ public sealed class ReaperPackageEntry : IRoutinePackage, ICombatRoutinePackageH
         return Rotation.Create()
             .ActionCatalog(ReaperActions.Catalog)
             .Ui(ReaperSettings.Ui)
+            .Openers(ReaperOpeners.All)
             .StandalonePanels(debugPanel)
             .ManagesAutoTrueNorth()
             .Facts(new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64))

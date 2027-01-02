@@ -18,7 +18,7 @@ public static partial class MultiLogPhaseAnalyzer
         using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("schemaVersion", TimelineDocumentValidator.SupportedSchemaVersion);
+            writer.WriteNumber("schemaVersion", TimelineDocumentValidator.SupportedEncounterSchemaVersion);
             writer.WriteString("kind", "encounter");
             writer.WriteString("id", result.EncounterId);
             writer.WriteString("title", result.Title);

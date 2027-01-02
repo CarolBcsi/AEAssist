@@ -25,7 +25,7 @@ namespace AEAssist4.CombatRoutine;
 [Service]
 public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IFaceAwayControl, AEAssist4.Movement.ICombatPositioningRangeFeedbackSource, AEAssist4.Movement.IExternalFacingSource, IEncounterForecastSource, IDisposable
 {
-    private const int SnapshotSchemaVersion = 7;
+    private const int SnapshotSchemaVersion = 8;
     private readonly CombatActionServices _api;
     private readonly CombatFrameInputs _inputs;
     private readonly ICombatFrameTargetSelector? _targetSelector;
@@ -177,7 +177,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             timelineMitigationCoverage: IsTimelineMitigationCovered,
             onMechanicActionSubmitted: actuation is not null ? actuation.ConfirmDutyActionSubmitted : null,
             outlookPreview: collaboration.Outlook,
-            mobilitySource: actuation)
+            mobilitySource: actuation,
+            invokeOpenerCommand: name => InvokeNamedCommand(name, "opener"))
         {
             ActionEffectTargetSource = inputs.EventCapture as IActionEffectTargetSource,
             MovementApi = api.Movement
@@ -639,7 +640,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 ResetQueuedGcdTracking();
                 ClearDesiredPositional();
             }
-            // 使用帧时间而非 IClock，确保与 PlanStateMachine.Resume 处于同一时基；且每次调用均刷新以便暂停恢复对齐。
+            // 使用帧时间而非 IClock，确保与 OpenerRuntime.ResumeFromPause 处于同一时基；且每次调用均刷新以便暂停恢复对齐。
             _execution.SetPaused(
                 value
                     || _noCastingStatusId.HasValue
@@ -874,11 +875,100 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _collaboration.Positionals?.Publish(in snapshot);
     }
 
-    public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts, _targetSelectionDiagnostics)
+    public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.OpenerPhase, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.OpenerSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts, _targetSelectionDiagnostics)
     {
         NoCastingStatusId = _noCastingStatusId,
         DesiredPositional = _ipc?.DesiredPositional ?? MeleePositionalAdvisor.None
     };
+
+    /// <summary>读取当前生效起手与可选内置预设、倒计时档位、时间轴/自定义覆盖的只读快照。</summary>
+    public OpenerSelectorSnapshot GetOpenerSelectorSnapshot()
+    {
+        if (_rotation is null)
+            return OpenerSelectorSnapshot.Empty;
+        int level = _execution.LastFrame.Player.Level ?? (int)(_api.Client.LocalPlayer?.Level ?? 100);
+        return _execution.GetOpenerSelectorSnapshot(level);
+    }
+
+    /// <summary>选择当前循环的 ACR 内置起手预设（null=自动默认，OpenerSelectorSnapshot.OffPresetId=显式关闭）。</summary>
+    public void SetSelectedOpenerPreset(string? openerId)
+    {
+        var normalized = string.IsNullOrWhiteSpace(openerId) ? null : openerId;
+        _execution.SetSelectedOpenerPreset(normalized);
+        if (_rotation is { } active)
+        {
+            var pref = _configuration.CombatRoutine.GetOrCreateOpenerPreference(active.Identity);
+            pref.SelectedPresetId = normalized;
+            _configuration.Save(_pluginInterface);
+        }
+    }
+
+    /// <summary>设置倒计时起手轨道模式及可选显式倒计时长度（毫秒）。</summary>
+    public void SetOpenerCountdownMode(OpenerCountdownMode mode, long? explicitCountdownMs = null)
+    {
+        var normalizedMode = Enum.IsDefined(mode) ? mode : OpenerCountdownMode.Auto;
+        var normalizedMs = explicitCountdownMs is > 0 ? explicitCountdownMs : null;
+        _execution.SetOpenerCountdownMode(normalizedMode, normalizedMs);
+        if (_rotation is { } active)
+        {
+            var pref = _configuration.CombatRoutine.GetOrCreateOpenerPreference(active.Identity);
+            pref.CountdownMode = normalizedMode;
+            pref.ExplicitCountdownMs = normalizedMs;
+            _configuration.Save(_pluginInterface);
+        }
+    }
+
+    /// <summary>设置是否忽略当前活跃时间轴覆盖的起手。</summary>
+    public void SetIgnoreTimelineOpener(bool ignore)
+    {
+        _execution.SetIgnoreTimelineOpener(ignore);
+        if (_rotation is { } active)
+        {
+            var pref = _configuration.CombatRoutine.GetOrCreateOpenerPreference(active.Identity);
+            pref.IgnoreTimelineOpener = ignore;
+            _configuration.Save(_pluginInterface);
+        }
+    }
+
+    /// <summary>导入或清除当前循环的用户自定义起手 JSON（与 .job.json v5 "opener" 同源）；传入 null 清除。</summary>
+    public bool TrySetUserCustomOpenerJson(string? name, string? json, out string? error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            _execution.SetUserCustomOpener(null, null);
+            if (_rotation is { } activeClear)
+            {
+                var pref = _configuration.CombatRoutine.GetOrCreateOpenerPreference(activeClear.Identity);
+                pref.UserCustomOpenerName = null;
+                pref.UserCustomOpenerJson = null;
+                _configuration.Save(_pluginInterface);
+            }
+            return true;
+        }
+
+        TimelineOpenerOverrideSpec spec;
+        try
+        {
+            spec = TimelineOpenerSpecReader.Read(json, string.IsNullOrWhiteSpace(name) ? "<user>" : name);
+        }
+        catch (FormatException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+
+        var normalizedName = string.IsNullOrWhiteSpace(name) ? spec.DisplayName : name.Trim();
+        _execution.SetUserCustomOpener(normalizedName, spec);
+        if (_rotation is { } active)
+        {
+            var pref = _configuration.CombatRoutine.GetOrCreateOpenerPreference(active.Identity);
+            pref.UserCustomOpenerName = normalizedName;
+            pref.UserCustomOpenerJson = json;
+            _configuration.Save(_pluginInterface);
+        }
+        return true;
+    }
 
     private bool CanCaptureManualActions => _configuration.CombatRoutine.QueueManualActions
         && IsEnabled && !IsPaused && !IsStopped && _rotation is not null;
@@ -1225,6 +1315,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 NextPartyRaidBuffInMs = nextPartyBuffInMs,
                 AnyPartyInterruptReady = anyPartyInterruptReady
             };
+        _execution.ObserveCountdownClock(ref frame);
+        _api.ManualActions?.SetPullWindowOpen(frame.Encounter.PullWindowOpen);
         _telemetry.ObserveCombatLogStartAndScope(in frame);
         _telemetry.EmitFrameEventsAndLoss(in frame);
         _telemetry.ObserveCountdownLog(in frame);
@@ -1257,6 +1349,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             && !betweenAreas && frame.Encounter.IsPvp != true)
         {
             phaseCoordinator.SyncPhaseStateBeforeFrameConsumers(in frame, activeForPhase, timeline);
+            SyncTimelineOpenerToScheduler(phaseCoordinator);
         }
 
         // 将时间轴停手预测前移至帧消费者与 CompositeWorldHintsProvider.Evaluate 之前合入。
@@ -2317,7 +2410,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     {
         try
         {
-            var provider = !frame.AoeDisabled && IsEnabled && !IsPaused && !IsStopped && _execution.PlanState != PlanState.Active
+            var provider = !frame.AoeDisabled && IsEnabled && !IsPaused && !IsStopped && !_execution.IsCountdownOpenerActive
                 ? _rotation?.Rotation : null;
             var targetingFrame = frame with
             {
@@ -2645,9 +2738,63 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         if (rotation != null)
         {
             _execution.InstallPublication(rotation.Rotation);
+            ApplyPersistedOpenerPreferences(rotation.Identity);
             // RotationManager 在选定后立即调用 Enter；之后的停止/重启切换由调度器负责。
             _execution.MarkEntered(true);
         }
+    }
+
+    private TimelineOpenerOverrideSpec? _lastSyncedTimelineOpener;
+    private long _lastSyncedTimelineOpenerVersion = -1;
+    private string? _lastSyncedTimelineName;
+
+    private void SyncTimelineOpenerToScheduler(TimelineSessionCoordinator coordinator)
+    {
+        var version = coordinator.OpenerStateVersion;
+        var currentOpener = coordinator.ActiveTimelineOpenerOverride;
+        var currentName = coordinator.ActiveTimelineName;
+        if (version == _lastSyncedTimelineOpenerVersion
+            && ReferenceEquals(_lastSyncedTimelineOpener, currentOpener)
+            && string.Equals(_lastSyncedTimelineName, currentName, StringComparison.Ordinal))
+            return;
+        _lastSyncedTimelineOpenerVersion = version;
+        _lastSyncedTimelineOpener = currentOpener;
+        _lastSyncedTimelineName = currentName;
+        _execution.InstallTimelineOpener(
+            currentOpener,
+            coordinator.ActiveOptionValuesReadOnly,
+            currentName);
+    }
+
+    private void ApplyPersistedOpenerPreferences(RotationIdentity identity)
+    {
+        var pref = _configuration.CombatRoutine.GetOpenerPreference(identity);
+        if (pref is null)
+        {
+            _execution.ApplyUserOpenerPreferences(null, OpenerCountdownMode.Auto, null, false, null, null);
+            return;
+        }
+
+        TimelineOpenerOverrideSpec? customSpec = null;
+        if (!string.IsNullOrWhiteSpace(pref.UserCustomOpenerJson))
+        {
+            try
+            {
+                customSpec = TimelineOpenerSpecReader.Read(pref.UserCustomOpenerJson, pref.UserCustomOpenerName ?? "<user>");
+            }
+            catch (FormatException ex)
+            {
+                CoreLogger.Warning($"Failed to parse persisted user custom opener for {identity}: {ex.Message}");
+            }
+        }
+
+        _execution.ApplyUserOpenerPreferences(
+            pref.SelectedPresetId,
+            pref.CountdownMode,
+            pref.ExplicitCountdownMs,
+            pref.IgnoreTimelineOpener,
+            pref.UserCustomOpenerName,
+            customSpec);
     }
 
 }

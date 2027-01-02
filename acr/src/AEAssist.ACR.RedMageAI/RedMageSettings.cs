@@ -7,7 +7,6 @@ namespace AEAssist.ACR.RedMageAI;
 /// <summary>赤魔法师面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配倒计时开怪开关、更新日志与浮层窗格。</summary>
 internal static class RedMageSettings
 {
-    public const string CustomOpener = "custom-opener";
     public const string Corps = "auto-corps";
     public const string Displace = "auto-displacement";
     public const string ReserveCorps = "reserve-corps";
@@ -24,8 +23,6 @@ internal static class RedMageSettings
     public const double MaxRaiseDelaySec = 10d;
     public const string RaiseSkipMeleeCombo = "raise-skip-melee-combo";
 
-    public const string MutCustomOpenerOn = "mut.custom_opener.on";
-    public const string MutCustomOpenerOff = "mut.custom_opener.off";
     public const string MutHoldDisplacementMovingOn = "mut.hold_displacement_moving.on";
     public const string MutHoldDisplacementMovingOff = "mut.hold_displacement_moving.off";
     public const string MutHealOff = "mut.heal.off";
@@ -47,8 +44,6 @@ internal static class RedMageSettings
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
             .ConfigureStandardOverlayPanes("ai.rdm", controlsPerRow: 4)
-            .AddToggleSetting(CustomOpener, "ai.rdm.custom_opener", defaultValue: true,
-                sectionKey: "ai.rdm.section.opener", descriptionKey: "ai.rdm.custom_opener_hint")
             .AddToggle(Corps, "ai.rdm.corps", "ai.rdm.short.corps", defaultValue: true,
                 sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.corps_hint", includeInOverlay: true)
             .AddToggle(Displace, "ai.rdm.displace", "ai.rdm.short.displace", defaultValue: false,
@@ -124,12 +119,6 @@ internal static class RedMageSettings
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
                 RedMageActions.Surecast.CanonicalId)
             .AddBoolMutations(
-                MutCustomOpenerOn,
-                MutCustomOpenerOff,
-                CustomOpener,
-                "Use custom Lv100 Acceleration precast opener",
-                "Use standard Veraero III countdown precast")
-            .AddBoolMutations(
                 MutHoldDisplacementMovingOn,
                 MutHoldDisplacementMovingOff,
                 HoldDisplacementWhileMoving,
@@ -144,12 +133,10 @@ internal static class RedMageSettings
                 "Disable automatic Verraise")
             .AddPreset(
                 PresetHighEnd,
-                MutCustomOpenerOn,
                 MutHoldDisplacementMovingOn,
                 MutHealOff)
             .AddPreset(
                 PresetDungeon,
-                MutCustomOpenerOff,
                 MutHoldDisplacementMovingOn,
                 MutHealOff)
             .AddChangelog(

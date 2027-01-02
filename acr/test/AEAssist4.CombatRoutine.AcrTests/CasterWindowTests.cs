@@ -197,12 +197,12 @@ public sealed class CasterWindowTests
             {
                 Resolvers = new() { [key] = registry.Register(session, PackageCallbackKind.Resolve, frozen.ResolverHandlers[key]) },
                 Commands = [],
-                Plans = [],
+                OpenerHooks = null,
                 CandidateBuilds = new() { [key] = registry.Register(session, PackageCallbackKind.CandidateBuild, build) },
                 CandidateAccepted = new() { [key] = registry.Register(session, PackageCallbackKind.CandidateAccepted, registration.Accepted) }
             };
             var metadata = new RotationMetadata(new RotationIdentity(package.PackageId, info.RotationId), info.Name,
-                info.Author, info.SupportedJobs, info.MinLevel, info.MaxLevel, info.Kind, frozen.Resolvers, frozen.Plans,
+                info.Author, info.SupportedJobs, info.MinLevel, info.MaxLevel, info.Kind, frozen.Resolvers, frozen.Openers,
                 frozen.Commands, frozen.ActionCatalog) { ContentKind = info.ContentKind, ContractVersion = CombatRoutineContractVersion.Current };
             var facts = new RotationFactStore(frozen.Facts, new TimelineInterpreter());
             using var proxy = new PackageRotationProxy(registry, session, metadata, callbacks, facts);

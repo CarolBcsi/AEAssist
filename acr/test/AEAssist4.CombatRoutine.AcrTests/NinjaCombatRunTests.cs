@@ -1580,13 +1580,13 @@ public sealed class NinjaCombatRunTests
         var resolverCtx = new ResolverContext(1, default);
         var gcd = frozen.ResolverHandlers["Gcd:ninja-gcd"];
 
-        // 1. 倒计时仍远超 3.5s 结印窗口（PrePullOpenMs == 4000）时，保持脱战静默。
+        // 1. 倒计时仍处于激活状态（CountdownRemainingMs == 4000）时，保持脱战静默。
         var stillCountdownFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: false,
             targetInCombat: false, prePullOpenMs: 4_000, pullWindowOpen: true);
         frozen.Update?.Invoke(stillCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(stillCountdownFrame, resolverCtx).Outcome);
 
-        // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：立即接战。
+        // 2. 倒计时自然归零开窗（PullWindowOpen == true 且无活动倒计时）：立即接战。
         var pullWindowFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: false,
             targetInCombat: false, prePullOpenMs: null, pullWindowOpen: true);
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
@@ -2211,7 +2211,9 @@ public sealed class NinjaCombatRunTests
             dutyState, 1, false, !isDungeon, false, level)
         {
             IsDungeon = isDungeon,
-            InBossBattle = inBossBattle
+            InBossBattle = inBossBattle,
+            CountdownState = prePullOpenMs is > 0 ? CountdownLifecycleState.Active : CountdownLifecycleState.Inactive,
+            PullWindowOpen = pullWindowOpen,
         };
         harness.Entities.Clear();
         harness.Entities.AddRange(resolvedEntities);
@@ -2254,8 +2256,7 @@ public sealed class NinjaCombatRunTests
                 OgcdQueueOpen: ogcdQueueOpen ?? canSubmitOgcd,
                 CanSubmitOgcd: canSubmitOgcd,
                 SecondHalfOpen: false,
-                ClosedForCycle: false,
-                PrePullOpenMs: prePullOpenMs)
+                ClosedForCycle: false)
             {
                 PullWindowOpen = pullWindowOpen
             }

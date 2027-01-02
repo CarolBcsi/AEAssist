@@ -51,7 +51,9 @@ public enum ExecutionOrigin : byte
     /// <summary>宿主位移/疾跑调度。</summary>
     HostMobility = 5,
     /// <summary>时间轴脚本/指令提交。</summary>
-    Timeline = 6
+    Timeline = 6,
+    /// <summary>未拦截的本地玩家原生热栏施法或物品/药水效果（经规范键归一）。</summary>
+    HostManualExternal = 7
 }
 
 /// <summary>单次执行历史条目。</summary>
@@ -85,8 +87,8 @@ public readonly record struct ExecutionHistoryEntry(
     /// <summary>条目的结构化来源分类；默认 <see cref="ExecutionOrigin.Routine"/>。</summary>
     public ExecutionOrigin Origin { get; init; }
 
-    /// <summary>是否源自手动热栏按键或自定义热键。</summary>
-    public bool IsManualOrHotkey => Origin is ExecutionOrigin.HostManual or ExecutionOrigin.HostCustomHotkey;
+    /// <summary>是否源自手动热栏按键、外部原生手动施法或自定义热键。</summary>
+    public bool IsManualOrHotkey => Origin is ExecutionOrigin.HostManual or ExecutionOrigin.HostManualExternal or ExecutionOrigin.HostCustomHotkey;
 
     /// <summary>生效时刻未知时的哨兵值。</summary>
     public const long UnknownEffectiveAtMs = long.MinValue;

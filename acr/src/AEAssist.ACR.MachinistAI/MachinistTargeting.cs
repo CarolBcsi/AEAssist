@@ -280,8 +280,8 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         public PlayerSnapshot Player => _source!.Player with { CurrentTargetObjectId = _target.ObjectId };
         public CurrentTargetSnapshot CurrentTarget => new(_target.ObjectId);
         public ExecutionWindow ExecutionWindow => _weave
-            ? _source!.ExecutionWindow with { CanSubmitOgcd = true, PrePullOpenMs = null }
-            : _source!.ExecutionWindow with { CanSubmitGcd = true, PrePullOpenMs = null, GcdRemainingMs = 0 };
+            ? _source!.ExecutionWindow with { CanSubmitOgcd = true }
+            : _source!.ExecutionWindow with { CanSubmitGcd = true, GcdRemainingMs = 0 };
         public CombatFrameHeader Header => _source!.Header;
         public ReadOnlyMemory<PartyMemberSnapshot> Party => _source!.Party;
         public ReadOnlyMemory<StatusSnapshot> Statuses => _source!.Statuses;
@@ -317,5 +317,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         public TargetSignSnapshot TargetSigns => _source!.TargetSigns;
         public long? NextPartyRaidBuffInMs => _source!.NextPartyRaidBuffInMs;
         public bool AnyPartyInterruptReady => _source!.AnyPartyInterruptReady;
+        public OpenerRuntimeSnapshot Opener => _source!.Opener;
+        public ManualInterventionSnapshot ManualIntervention => _source!.ManualIntervention;
     }
 }

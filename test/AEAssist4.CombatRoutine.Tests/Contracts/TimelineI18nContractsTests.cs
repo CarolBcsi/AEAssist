@@ -163,7 +163,7 @@ public sealed class TimelineI18nContractsTests
 
         const string jobJson = """
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "id": "bard-m9s",
               "title": "M9S Bard",
@@ -217,7 +217,7 @@ public sealed class TimelineI18nContractsTests
 
         var jobJson = $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "titleI18n": {{invalidMapJson}},
               "acrId": "ai.bard",

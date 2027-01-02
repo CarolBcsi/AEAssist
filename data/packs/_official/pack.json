@@ -105,7 +105,7 @@
       "cfcId": 1094,
       "encounterId": "dmad",
       "path": "index/duties/dmad.index.json",
-      "sha256": "0fabe911e4fcd18c617646ea70e06e4d91c35822af1fe02ccf1112546f99710d",
+      "sha256": "f7a41d293325843dc3155230a145792666f1b191f765516902280172957b4def",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -123,7 +123,7 @@
       "cfcId": 788,
       "encounterId": "dsw2",
       "path": "index/duties/dsw2.index.json",
-      "sha256": "4580c88b6c1318d69c9b6f5eff649b0edc7103fe1493b00add7a9c4a57e8572f",
+      "sha256": "b7cb0db999aef4bb458ad5d167e266533f404a3e47b0d63fa6fc98268ecd0eb6",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -141,7 +141,7 @@
       "cfcId": 1077,
       "encounterId": "ex74",
       "path": "index/duties/ex74.index.json",
-      "sha256": "316410121845115e029b68efcf8542662093184145d6533908dad2a2d3a90a69",
+      "sha256": "062a740d884544ffd65f25455f10f0f75c06107121982c49c871ac7f6193c777",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -159,7 +159,7 @@
       "cfcId": 1116,
       "encounterId": "ex75",
       "path": "index/duties/ex75.index.json",
-      "sha256": "a942f67e4cb276633c2dc0c1b595c2cf07f1272744f87627dab5dc456bdc9f02",
+      "sha256": "81a01ae6b430bb660252a441712875596a50b99bf3ddf772a4194121c4a2f5b4",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -177,7 +177,7 @@
       "cfcId": 1006,
       "encounterId": "fru",
       "path": "index/duties/fru.index.json",
-      "sha256": "031fa1057aead65532df54bc1ff90f35a14c1a43da20a7a8b88d9193ea22d4e0",
+      "sha256": "c3965a44657375610e7bf0eebfb089c50dd21dcf1e6a425385aaaa8754776c9f",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -195,7 +195,7 @@
       "cfcId": 1071,
       "encounterId": "m10s",
       "path": "index/duties/m10s.index.json",
-      "sha256": "5efcf58ffeb0adb9553b511a0c70636c152044bf3fca3bec00826f2ec391fd01",
+      "sha256": "e3f32faadc4adec604b817747a36a01f18b94883f9abfafeae269e7e18373010",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -213,7 +213,7 @@
       "cfcId": 1073,
       "encounterId": "m11s",
       "path": "index/duties/m11s.index.json",
-      "sha256": "5f7b60350a645f6c15dac5766983ac48a656a25cdad91a2331aa82ec2790f135",
+      "sha256": "1af1c2fb76edb1d95fbd346ba8b77687e9d43daa5d3dcabb06efa8abe0ccf551",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -231,7 +231,7 @@
       "cfcId": 1075,
       "encounterId": "m12s",
       "path": "index/duties/m12s.index.json",
-      "sha256": "2a5f5eecf4a7eb888c266562833f6f954c0125c66c828b3fbbcf088030184261",
+      "sha256": "eaf81c9407154b218a7afb3486192335635665d821bb03c9b07bbd8db4d621b8",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -249,7 +249,7 @@
       "cfcId": 1069,
       "encounterId": "m9s",
       "path": "index/duties/m9s.index.json",
-      "sha256": "cdc6d179ef104e1637af8d002a59b95302abb8a082f9fefdb68ac346bfc9f63a",
+      "sha256": "38a479018e6de738cf9000a877746c9e31831d6451f7bcbe170aacea9f948d5d",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -267,7 +267,7 @@
       "cfcId": 694,
       "encounterId": "tea",
       "path": "index/duties/tea.index.json",
-      "sha256": "6ef8a929cc89456e725ab4e4da3098a576d4c939e5cf149d42f40739063f4f73",
+      "sha256": "2777e0042e3dc051d2f7bafd6b3f94f1a0ecc8822f965c7b655e97a7eaff1279",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -285,7 +285,7 @@
       "cfcId": 908,
       "encounterId": "top",
       "path": "index/duties/top.index.json",
-      "sha256": "006a15dcb5491833f62a932b4a9fe9186d8a4f3e6a25aa060428526e3153a741",
+      "sha256": "c49616ab589b927dbc073dad94389df3b8b0c9c896cf03b47f5a7dd52f821789",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -303,7 +303,7 @@
       "cfcId": 280,
       "encounterId": "ucob",
       "path": "index/duties/ucob.index.json",
-      "sha256": "ede981c95ac8d94515981939676d18087b60b3a2de4d402c0666b13e718ed291",
+      "sha256": "cf3ae783fca11c7b694093512b4302ce277e0cc5230177a9a378c4570176920e",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -321,7 +321,7 @@
       "cfcId": 539,
       "encounterId": "uwu",
       "path": "index/duties/uwu.index.json",
-      "sha256": "1629bf1bff153a0ddaa556ce7098035e1b53e52ece556cf052943e4f28aca5a8",
+      "sha256": "49249863f55add5d7363edd11387f8f24d4f9225636510981111b7c404518666",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [

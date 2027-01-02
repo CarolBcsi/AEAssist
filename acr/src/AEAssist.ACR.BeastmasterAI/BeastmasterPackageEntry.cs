@@ -56,6 +56,7 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
         return Rotation.Create()
             .ActionCatalog(BeastmasterActions.Catalog)
             .Ui(BeastmasterSettings.Ui)
+            .Openers(BeastmasterPolicy.Openers)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .Command(BeastmasterCommands.CommandBattlehorn1, BeastmasterCommands.Battlehorn1, BeastmasterCommands.SpecBattlehorn1)

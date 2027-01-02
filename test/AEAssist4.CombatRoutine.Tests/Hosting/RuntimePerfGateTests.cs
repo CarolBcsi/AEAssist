@@ -330,7 +330,6 @@ public sealed class RuntimePerfGateTests
         for (var i = 0; i < WarmupIterations; i++)
         {
             diagnostics.RecordResolver("r1", ResolverOutcome.StopForFrame);
-            diagnostics.RecordPlanRequest("burst", PlanRequestResult.Busy);
             diagnostics.RecordSubmitted(1, 42);
             diagnostics.RecordAttemptState(ActionAttemptState.Confirmed, 42);
         }
@@ -339,7 +338,6 @@ public sealed class RuntimePerfGateTests
         for (var i = 0; i < MeasureIterations; i++)
         {
             diagnostics.RecordResolver("r1", ResolverOutcome.StopForFrame);
-            diagnostics.RecordPlanRequest("burst", PlanRequestResult.Busy);
             diagnostics.RecordSubmitted(1, 42);
             diagnostics.RecordAttemptState(ActionAttemptState.Confirmed, 42);
         }

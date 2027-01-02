@@ -718,7 +718,7 @@ public sealed class TimelineCombatLogTests : IDisposable
 
         File.WriteAllText(Path.Combine(jobDirA, "alpha.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -730,7 +730,7 @@ public sealed class TimelineCombatLogTests : IDisposable
         File.WriteAllText(Path.Combine(jobDirB, "Broken.cs"), "not valid c# syntax");
         File.WriteAllText(Path.Combine(jobDirB, "beta.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s-beta",

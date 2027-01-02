@@ -12,7 +12,7 @@
       "variant": "ai.drg",
       "root": "bundle",
       "path": "duties/dmad/timeline/jobs/ai.drg/dmad.job.json",
-      "sha256": "c42caf1ed52de1cae07665ed0f6d9f203ca42814bf25ae83ff0999b0deda4c87",
+      "sha256": "26e5d5c231c36961d721c4daac3acb897a6786ed7380e080eb761a76c2dffb72",
       "sourceId": "_official",
       "territoryId": 1363,
       "encounterId": "dmad",

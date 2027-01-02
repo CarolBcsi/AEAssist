@@ -325,6 +325,7 @@ public sealed class EncounterTimelineLoaderTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
     public void RejectsLegacySchemaVersions(int version)
     {
         using var dir = new TemporaryDirectory();
@@ -733,7 +734,7 @@ public sealed class EncounterTimelineLoaderTests
         var jobPath = Path.Combine(jobDir, fileName);
         File.WriteAllText(jobPath, $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "{{acrId}}",
               "encounterId": "{{encounterId}}",

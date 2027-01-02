@@ -1,5 +1,7 @@
 {
   "ai.drg.section.combat": "Combat & Burst",
+  "ai.drg.opener.standard": "Standard Dragoon Opener",
+  "ai.drg.opener.standard_desc": "1s+ supports optional -1.5s pre-potion and True Thrust/Piercing Talon pull; 0s hands straight to priority rotation.",
   "ai.drg.overlay.controls_title": "AI Controls",
   "ai.drg.overlay.hotkeys_title": "Hotkeys",
   "ai.drg.hold_jump_moving": "Hold jumps while moving",

@@ -12,7 +12,7 @@
       "variant": "ai.sam",
       "root": "bundle",
       "path": "duties/dmad/timeline/jobs/ai.sam/dmad.job.json",
-      "sha256": "3f81decf36e2a92c89fc5a9d8c40b40677619b2c9a551faf3471180edad9e06d",
+      "sha256": "0344ed5fa9f9b6acec933c791eed436afc54e9e029bdb7b6c8827c8350a6d95c",
       "sourceId": "_official",
       "territoryId": 1363,
       "encounterId": "dmad",

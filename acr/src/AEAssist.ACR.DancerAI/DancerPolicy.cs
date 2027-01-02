@@ -18,6 +18,28 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
     internal static readonly uint[] FinishingMoveFollowUpIds = [FinishingMoveId, StandardStepId];
     internal static readonly uint[] StarfallFollowUpIds = [StarfallDanceId];
+    internal static readonly uint[] DanceStepFollowUpIds =
+    [
+        EmboiteId,
+        EntrechatId,
+        JeteId,
+        PirouetteId,
+        StandardFinishId,
+        SingleStandardFinishId,
+        DoubleStandardFinishId,
+        TechnicalFinishId,
+        SingleTechnicalFinishId,
+        DoubleTechnicalFinishId,
+        TripleTechnicalFinishId,
+        QuadrupleTechnicalFinishId,
+    ];
+    private static readonly uint[] ComboLinkIds = [CascadeId, WindmillId];
+    private static readonly ActionCatalogEntry[] FeatherSpenderActions = [FanDance, FanDanceII];
+
+    internal static bool IsDanceStartPending(ICombatFrame frame, in DancerGauge gauge) =>
+        !gauge.IsDancing
+        && (FollowUpGuard.IsAwaitingStatus(frame, in StandardStep, TransitionGraceMs, DanceStepFollowUpIds)
+            || FollowUpGuard.IsAwaitingStatus(frame, in TechnicalStep, TransitionGraceMs, DanceStepFollowUpIds));
 
     private readonly record struct AdviceEvalState(
         DancerPolicy Policy,
@@ -234,8 +256,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return DancerGcdRules.Evaluate(in pullCtx, out matchedRuleId);
         }
 
-        var pullWindowFallback = frame.ExecutionWindow.PullWindowOpen
-            && frame.ExecutionWindow.PrePullOpenMs is not > 0;
+        var pullWindowFallback = OpenerStateQuery.CanPullAtZero(frame, allowEarlyPull: false, leadMs: 0);
         if (frame.Encounter.InCombat != true
             && !frame.IsProactiveAttack
             && !FrameQuery.IsCurrentTargetInCombat(frame)
@@ -295,8 +316,8 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         bool commitFlourishWait = false)
     {
         matchedRuleId = null;
-        // 跳舞中禁止穿插进攻型能力技（只允许减伤/职能命令）。
-        if (!TryState(frame, out var level, out var gauge) || gauge.IsDancing
+        // 跳舞中或刚起舞等待状态落地时禁止穿插进攻型能力技（只允许减伤/职能命令）。
+        if (!TryState(frame, out var level, out var gauge) || gauge.IsDancing || IsDanceStartPending(frame, in gauge)
             || (frame.Encounter.InCombat != true && !frame.IsProactiveAttack && !FrameQuery.IsCurrentTargetInCombat(frame)))
         {
             if (commitFlourishWait)
@@ -357,36 +378,13 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         return null;
     }
 
-    internal static int PendingSubmittedFeatherCost(ICombatFrame frame)
-    {
-        var entries = frame.ExecutionHistory.Entries.Span;
-        if (entries.IsEmpty)
-            return 0;
-
-        var sinceMs = frame.Header.SampledAtMs - FeatherDebounceMs;
-        Span<AttemptId> seenAttempts = stackalloc AttemptId[12];
-        var seenCount = 0;
-        var pending = 0;
-
-        for (var i = entries.Length - 1; i >= 0; i--)
-        {
-            ref readonly var entry = ref entries[i];
-            if (entry.OccurredAtMs < sinceMs)
-                continue;
-            if (entry.AttemptId != default && ContainsAttempt(seenAttempts[..seenCount], entry.AttemptId))
-                continue;
-            if (entry.AttemptId != default && seenCount < seenAttempts.Length)
-                seenAttempts[seenCount++] = entry.AttemptId;
-
-            if (entry.State == ExecutionHistoryState.Submitted
-                && (entry.ActionKey == FanDance.Key || entry.ActionKey == FanDanceII.Key))
-            {
-                pending++;
-            }
-        }
-
-        return pending;
-    }
+    internal static int PendingSubmittedFeatherCost(ICombatFrame frame) =>
+        PendingResourceQuery.PendingResourceCost(
+            frame,
+            FeatherSpenderActions,
+            costPerAction: 1,
+            windowMs: FeatherDebounceMs,
+            includeNonEffectConfirmed: false);
 
     internal static bool IsRecentlyFinishedImprovisation(ICombatFrame frame)
     {
@@ -414,9 +412,9 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             if (entry.State is not (ExecutionHistoryState.Submitted or ExecutionHistoryState.Confirmed))
                 continue;
 
-            if (entry.ActionKey == ImprovisedFinish.Key || entry.ActualId == ImprovisedFinishId)
+            if (PendingResourceQuery.MatchesAction(frame, in entry, in ImprovisedFinish))
                 return true;
-            if (entry.ActionKey == Improvisation.Key && entry.ActualId == ImprovisationId)
+            if (PendingResourceQuery.MatchesAction(frame, in entry, in Improvisation))
                 return false;
         }
 
@@ -628,7 +626,8 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
     internal static ActionCatalogEntry? PickComboFinisher(ICombatFrame frame, bool aoeFiller, int selfHits, in EntitySnapshot target, ulong? native, bool forecast)
     {
-        if (frame.Player.Combo is not { RemainingMs: > 0, LastActionId: var lastActionId })
+        var lastActionId = ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
+        if (lastActionId == 0)
             return null;
 
         if (aoeFiller && lastActionId == WindmillId && Ready(frame, Bladeshower, null, forecast))
@@ -639,11 +638,14 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         return null;
     }
 
-    internal static long ComboRemainingMs(ICombatFrame frame, long nextGcdMs) =>
-        frame.Player.Combo is { LastActionId: CascadeId or WindmillId, RemainingMs: var remaining }
-        && remaining > nextGcdMs
-            ? remaining
-            : 0;
+    internal static long ComboRemainingMs(ICombatFrame frame, long nextGcdMs)
+    {
+        if (frame.Player.Combo is { LastActionId: CascadeId or WindmillId, RemainingMs: var remaining })
+            return remaining > nextGcdMs ? remaining : 0;
+
+        var effective = ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
+        return effective is CascadeId or WindmillId ? 30_000L : 0L;
+    }
 
     internal static ulong? BestPartner(ICombatFrame frame)
     {

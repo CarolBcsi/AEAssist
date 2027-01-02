@@ -426,7 +426,7 @@ public sealed class CollaborationOutlookTests
         {
             Plan = PlanForMode(mode),
             ThrowInOutlook = mode == "throw",
-            OldResult = ResolverResult.Execute(Intent(10, ActionLane.Gcd)),
+            OldResult = ResolverResult.Execute(Intent(10, ActionLane.Gcd))
         };
         var previewChannel = new OutlookCastPreviewChannel();
         var proxy = CreateProxy(probe, 3, withCandidates: false, withOutlook: true, out _, out _);
@@ -478,7 +478,7 @@ public sealed class CollaborationOutlookTests
         var rotation = new DirectOutlookRotation
         {
             OldResult = ResolverResult.Execute(Intent(10, ActionLane.Gcd)),
-            ThrowInOutlook = true,
+            ThrowInOutlook = true
         };
         var previewChannel = new OutlookCastPreviewChannel();
         var scheduler = new CombatScheduler(outlookPreview: previewChannel);
@@ -503,7 +503,7 @@ public sealed class CollaborationOutlookTests
         var rotation = new DirectOutlookRotation
         {
             OldResult = ResolverResult.Execute(Intent(10, ActionLane.Gcd)),
-            ThrowInSupportsOutlook = true,
+            ThrowInSupportsOutlook = true
         };
         var scheduler = new CombatScheduler(outlookPreview: new OutlookCastPreviewChannel());
 
@@ -524,7 +524,7 @@ public sealed class CollaborationOutlookTests
         var rotation = new DirectOutlookRotation
         {
             OldResult = ResolverResult.Execute(Intent(10, ActionLane.Gcd)),
-            Outcome = OutlookInvocationOutcome.Rejected,
+            Outcome = OutlookInvocationOutcome.Rejected
         };
         var previewChannel = new OutlookCastPreviewChannel();
         var scheduler = new CombatScheduler(outlookPreview: previewChannel);
@@ -547,7 +547,7 @@ public sealed class CollaborationOutlookTests
         var steps = new[]
         {
             new PlannedGcdStep { ActionKey = new ActionCatalogKey("action-10"), Target = ActionTarget.ForObjectId(EnemyId), StartOffsetMs = 0, CastTimeMs = 1300 },
-            new PlannedGcdStep { ActionKey = new ActionCatalogKey("action-11"), Target = ActionTarget.ForObjectId(EnemyId), StartOffsetMs = 1_300, CastTimeMs = 0 },
+            new PlannedGcdStep { ActionKey = new ActionCatalogKey("action-11"), Target = ActionTarget.ForObjectId(EnemyId), StartOffsetMs = 1_300, CastTimeMs = 0 }
         };
         var probe = new OutlookProbe { Plan = new OutlookPlan { HorizonMs = 500, Gcd = PlannedGcdPlan.Create(steps) } };
         var previewChannel = new OutlookCastPreviewChannel();
@@ -573,7 +573,7 @@ public sealed class CollaborationOutlookTests
         var probe = new OutlookProbe
         {
             Plan = CastPlan(),
-            OldResult = ResolverResult.Execute(Intent(10, ActionLane.Gcd)),
+            OldResult = ResolverResult.Execute(Intent(10, ActionLane.Gcd))
         };
         var previewChannel = new OutlookCastPreviewChannel();
         var proxy = CreateProxy(probe, 2, withCandidates: false, withOutlook: true, out _, out _);
@@ -600,7 +600,7 @@ public sealed class CollaborationOutlookTests
     {
         var probe = new OutlookProbe
         {
-            OldResult = ResolverResult.Execute(Intent(10, ActionLane.Gcd)),
+            OldResult = ResolverResult.Execute(Intent(10, ActionLane.Gcd))
         };
         var previewChannel = new OutlookCastPreviewChannel();
         var proxy = CreateProxy(probe, 3, withCandidates: false, withOutlook: false, out _, out _);
@@ -1070,7 +1070,7 @@ public sealed class CollaborationOutlookTests
                 StartOffsetMs = startMs,
                 EffectOffsetMs = startMs + castMs,
                 CastTimeMs = castMs,
-                PositionLockMs = positionLockMs,
+                PositionLockMs = positionLockMs
             }
         };
         return new OutlookPlan { HorizonMs = horizonMs, Gcd = PlannedGcdPlan.Create(steps) };
@@ -1094,12 +1094,12 @@ public sealed class CollaborationOutlookTests
                     ActionKey = new ActionCatalogKey("missing-action"),
                     Target = ActionTarget.ForObjectId(EnemyId),
                     StartOffsetMs = 0,
-                    CastTimeMs = 1300,
+                    CastTimeMs = 1300
                 }
             })
         },
         "late-start" => CastPlan(startMs: 700),
-        _ => CastPlan(),
+        _ => CastPlan()
     };
 
     private static ActionCatalog OutlookCatalog() => new(
@@ -1150,17 +1150,16 @@ public sealed class CollaborationOutlookTests
             ResolverRegistrations: resolverRegistrations,
             ActionCatalog: OutlookCatalog())
         {
-            ContractVersion = contractVersion,
+            ContractVersion = contractVersion
         };
         var callbacks = new PackageCallbackMap
         {
             Resolvers = resolverIds,
             Commands = new(StringComparer.Ordinal),
-            Plans = new(StringComparer.Ordinal),
             ExecutionEvent = executionEventId,
             CandidateBuilds = buildIds,
             CandidateAccepted = acceptedIds,
-            Outlook = outlookId,
+            Outlook = outlookId
         };
         return new PackageRotationProxy(registry, session, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
     }
@@ -1206,7 +1205,7 @@ public sealed class CollaborationOutlookTests
             ManualActionsEnabled = manualActionsEnabled,
             RuntimeSessionId = runtimeSessionId,
             CurrentTarget = currentTarget,
-            Events = events,
+            Events = events
         };
     }
 
@@ -1223,7 +1222,7 @@ public sealed class CollaborationOutlookTests
         var state = State(nowMs, gcd: options.Gcd, duration: options.Duration, cycle: options.Cycle, casting: options.Casting) with
         {
             HoldCasts = options.HoldCasts,
-            ManualActionsEnabled = options.ManualActionsEnabled,
+            ManualActionsEnabled = options.ManualActionsEnabled
         };
         var trigger = new List<string>();
         CombatFrame built = default;
@@ -1238,7 +1237,7 @@ public sealed class CollaborationOutlookTests
                 EntityIndex = default,
                 ActionStates = options.ActionStates ?? [],
                 Encounter = options.Encounter ?? new EncounterSnapshot(true, 0, null, 1, 1, DutyState.InProgress, 0, false, false, false, null) { IsBetweenAreas = false },
-                AoeDisabled = options.AoeDisabled || frame.AoeDisabled,
+                AoeDisabled = options.AoeDisabled || frame.AoeDisabled
             };
             scheduler.ExecuteFrame(built, state, host, rotation, enabled, paused);
         }, options.Events, nowMs);
@@ -1255,7 +1254,7 @@ public sealed class CollaborationOutlookTests
         StartOffsetMs = startMs,
         PositionLockMs = 0,
         HorizonMs = 500,
-        StopFlushMarginMs = marginMs,
+        StopFlushMarginMs = marginMs
     };
 
     private static void ConfigureMovementWorld(SimulatedCombatWorld world)
@@ -1268,7 +1267,7 @@ public sealed class CollaborationOutlookTests
             Level = 100,
             PositionYalms = Vector3.Zero,
             FacingRadians = 0f,
-            IsDead = false,
+            IsDead = false
         });
         world.SetEncounter(default(EncounterSnapshot) with
         {
@@ -1277,7 +1276,7 @@ public sealed class CollaborationOutlookTests
             IsPvp = false,
             DutyState = DutyState.InProgress,
             IsDutyStarted = true,
-            IsBetweenAreas = false,
+            IsBetweenAreas = false
         });
         world.SetEntities([new SimEntity(MakeHostile(EnemyId, new Vector3(0f, 0f, 5f), inCombat: true, dataId: 100u, isBoss: false), "Boss")]);
         world.SetCurrentTarget(EnemyId);
@@ -1301,7 +1300,7 @@ public sealed class CollaborationOutlookTests
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDirectory, "System.Runtime.dll")),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDirectory, "System.Collections.dll")),
-            MetadataReference.CreateFromFile(typeof(IRoutinePackage).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(IRoutinePackage).Assembly.Location)
         };
         var compilation = CSharpCompilation.Create(
             Path.GetFileNameWithoutExtension(outputPath),
@@ -1317,7 +1316,7 @@ public sealed class CollaborationOutlookTests
         using System.Collections.Generic;
         using AEAssist4.CombatRoutine.Contracts;
 
-        [assembly: CombatRoutinePackage("test.b13.outlook", ContractVersion = 3)]
+        [assembly: CombatRoutinePackage("test.b13.outlook", ContractVersion = 4)]
 
         namespace TestOutlookPackage;
 
@@ -1327,14 +1326,14 @@ public sealed class CollaborationOutlookTests
 
             public IReadOnlyList<RotationInfo> GetRotations() => new RotationInfo[]
             {
-                new RotationInfo(new RotationId("main"), "Outlook Bridge", "Tests", new[] { JobId.Bard }, 1, 100),
+                new RotationInfo(new RotationId("main"), "Outlook Bridge", "Tests", new[] { JobId.Bard }, 1, 100)
             };
 
             public Rotation CreateRotation(RotationId rotationId) => Rotation.Create()
                 .ActionCatalog(new ActionCatalog(new[]
                 {
                     new ActionCatalogEntry(new ActionCatalogKey("outlook-cast"), ActionKind.Gcd, 101, ActionTargetCompatibility.Hostile, false),
-                    new ActionCatalogEntry(new ActionCatalogKey("outlook-instant"), ActionKind.Gcd, 102, ActionTargetCompatibility.Hostile, false),
+                    new ActionCatalogEntry(new ActionCatalogKey("outlook-instant"), ActionKind.Gcd, 102, ActionTargetCompatibility.Hostile, false)
                 }))
                 .Resolver(ResolverLane.Gcd, "main", OldGcd)
                 .WithCandidates(ResolverLane.Gcd, "main", Build, Accepted)
@@ -1381,7 +1380,7 @@ public sealed class CollaborationOutlookTests
                         Target = ActionTarget.CurrentTarget,
                         StartOffsetMs = startMs,
                         EffectOffsetMs = startMs + castMs,
-                        CastTimeMs = castMs,
+                        CastTimeMs = castMs
                     }
                 };
                 return PlannedGcdPlan.Create(steps);

@@ -106,6 +106,116 @@ public static class TimelineL3Validator
             ["mit.self.tempera_coat"] = (120_000, 10_000, "self", ["TankBuster", "Raidwide", "MultiHit", "Stack", "Spread"], [], null, "pct-tempera", 1),
         };
 
+    private static readonly Dictionary<uint, string> BuiltInMitigationByActionId = new()
+    {
+        [7405u] = "mit.party.troubadour",
+        [7408u] = "mit.party.natures_minne",
+        [16889u] = "mit.party.tactician",
+        [2887u] = "mit.party.dismantle",
+        [7535u] = "mit.party.reprisal",
+        [7388u] = "mit.party.shake_it_off",
+        [25751u] = "mit.self.bloodwhetting",
+        [16464u] = "mit.ally.nascent_flash",
+        [7531u] = "mit.self.rampart",
+        [44u] = "mit.self.vengeance",
+        [36923u] = "mit.self.vengeance",
+        [40u] = "mit.self.thrill",
+        [43u] = "mit.self.holmgang",
+        [3540u] = "mit.party.divine_veil",
+        [7385u] = "mit.party.passage_of_arms",
+        [3542u] = "mit.self.sheltron",
+        [25746u] = "mit.self.sheltron",
+        [17u] = "mit.self.sentinel",
+        [36920u] = "mit.self.sentinel",
+        [30u] = "mit.self.hallowed_ground",
+        [7382u] = "mit.ally.intervention",
+        [27u] = "mit.ally.cover",
+        [16536u] = "mit.party.temperance",
+        [25862u] = "mit.party.liturgy",
+        [7433u] = "mit.party.plenary",
+        [25861u] = "mit.ally.aquaveil",
+        [7432u] = "mit.ally.benison",
+        [3613u] = "mit.party.collective_unconscious",
+        [16559u] = "mit.party.neutral_sect",
+        [25874u] = "mit.party.macrocosmos",
+        [7439u] = "mit.party.earthly_star",
+        [25873u] = "mit.ally.exaltation",
+        [16556u] = "mit.ally.celestial_intersection",
+        [188u] = "mit.party.sacred_soil",
+        [16538u] = "mit.party.fey_illumination",
+        [16545u] = "mit.party.seraph",
+        [37014u] = "mit.party.seraphism",
+        [25868u] = "mit.party.expedient",
+        [7434u] = "mit.ally.excogitation",
+        [25867u] = "mit.ally.protraction",
+        [24298u] = "mit.party.kerachole",
+        [24310u] = "mit.party.holos",
+        [24311u] = "mit.party.panhaima",
+        [37035u] = "mit.party.philosophia",
+        [24303u] = "mit.ally.taurochole",
+        [24305u] = "mit.ally.haima",
+        [24317u] = "mit.ally.krasis",
+        [7548u] = "util.anti_kb",
+        [7559u] = "util.anti_kb",
+        [7549u] = "mit.party.feint",
+        [7560u] = "mit.party.addle",
+        [157u] = "mit.self.manaward",
+        [7498u] = "mit.self.tengentsu",
+        [36962u] = "mit.self.tengentsu",
+        [3634u] = "mit.self.dark_mind",
+        [16140u] = "mit.self.camouflage",
+        [22u] = "mit.self.bulwark",
+        [16471u] = "mit.party.dark_missionary",
+        [7393u] = "mit.self.blackest_night",
+        [25754u] = "mit.self.oblation",
+        [3636u] = "mit.self.shadow_wall",
+        [36927u] = "mit.self.shadow_wall",
+        [3638u] = "mit.self.living_dead",
+        [16160u] = "mit.party.heart_of_light",
+        [25758u] = "mit.self.heart_of_corundum",
+        [16151u] = "mit.self.aurora",
+        [16148u] = "mit.self.nebula",
+        [36935u] = "mit.self.nebula",
+        [16152u] = "mit.self.superbolide",
+        [16012u] = "mit.party.shield_samba",
+        [16015u] = "mit.party.curing_waltz",
+        [16014u] = "mit.party.improvisation",
+        [65u] = "mit.party.mantra",
+        [7394u] = "mit.self.riddle_of_earth",
+        [2241u] = "mit.self.shade_shift",
+        [24404u] = "mit.self.arcane_crest",
+        [25857u] = "mit.party.magick_barrier",
+        [25799u] = "mit.self.radiant_aegis",
+        [34686u] = "mit.party.tempera_grassa",
+        [34685u] = "mit.self.tempera_coat",
+    };
+
+    private static readonly HashSet<uint> KnownCommonRawActionIds =
+    [
+        3u,    // Sprint
+        7531u, // Rampart
+        7533u, // Provoke
+        7535u, // Reprisal
+        7537u, // Shirk
+        7538u, // Interject
+        7540u, // Low Blow
+        7541u, // Second Wind
+        7542u, // Bloodbath
+        7546u, // True North
+        7548u, // Arm's Length
+        7549u, // Feint
+        7551u, // Head Graze
+        7553u, // Foot Graze
+        7554u, // Leg Graze
+        7557u, // Peloton
+        7559u, // Surecast
+        7560u, // Addle
+        7561u, // Swiftcast
+        7562u, // Lucid Dreaming
+        7568u, // Esuna
+        7571u, // Rescue
+    ];
+
     /// <summary>查询给定命令的已知冷却时间（毫秒）。</summary>
     internal static long? ResolveCooldownMs(string command, JobProfileDocument? profile)
         => ResolveMitigationMetadata(command, profile)?.CooldownMs;
@@ -160,30 +270,41 @@ public static class TimelineL3Validator
             if (!context.ScriptCompileAttempted && context.ResolvedScriptSources.Count > 0)
             {
                 standaloneCacheDir = Path.Combine(Path.GetTempPath(), "ae-l3-cache-" + Guid.NewGuid().ToString("N"));
-                effectiveContext = TimelineValidatorRunner.CompileAndExtractContext(context, standaloneCacheDir, compiledOverride: null);
+                effectiveContext = TimelineValidatorRunner.CompileAndExtractContext(context, standaloneCacheDir, compiledOverride: null, jobOrigin);
                 standaloneCompiled = effectiveContext.CompiledScript;
             }
 
             var jobPlan = publication?.JobPlan ?? effectiveContext.JobPlan;
-            if (jobPlan is null)
+            var effectiveOpener = publication?.OpenerOverride ?? jobPlan?.OpenerOverride ?? effectiveContext.JsonOpenerOverride;
+            if (jobPlan is null && effectiveOpener is null)
                 return findings;
 
-            // 1. 能力清单与命令参数规格引用校验（直接监听 + 回调传递副作用）。
-            ValidateCapabilityBindings(jobPlan, manifest, commandSpecs, findings);
+            // 1. 能力清单与命令参数规格引用校验（直接监听 + 回调传递副作用 + 起手引用绑定）。
+            if (jobPlan is not null)
+                ValidateCapabilityBindings(jobPlan, manifest, commandSpecs, findings);
+            if (effectiveOpener is not null)
+                ValidateOpenerCapabilityBindings(effectiveOpener, jobPlan, manifest, origin, findings);
 
-            // 2. 减伤与爆发药 CD 可达性、互斥组、机制种类/伤害属性匹配、爆发停手重叠及近战真北充能可行性检查。
+            // 2. 减伤与爆发药 CD 可达性（含起手联合 CD 推演）、互斥组、机制种类/伤害属性匹配、爆发停手重叠及近战真北充能可行性检查。
             var profile = explicitProfile ?? TryLoadDefaultProfile(acrId);
             var schedule = publication?.Schedule ?? effectiveContext.Schedule;
             var positionalPlan = effectiveContext.PositionalScriptPlan
                 ?? (effectiveContext.ResolvedScriptSources.Count > 0
                     ? TimelinePositionalScriptAnalyzer.Analyze(effectiveContext.ResolvedScriptSources, jobPlan)
                     : TimelinePositionalScriptPlan.Empty);
+
+            if (effectiveOpener is not null && jobPlan is not null)
+                ValidateOpenerOnCountdownDuplicates(effectiveOpener, jobPlan, manifest, origin, findings);
+
             if (schedule is not null)
             {
-                ValidateMitigationPlan(jobPlan, schedule, profile, findings);
-                ValidatePotionCooldowns(jobPlan, schedule, profile, findings);
-                ValidateBurstDowntimeOverlap(jobPlan, schedule, findings);
-                ValidateTrueNorthBudget(jobPlan, positionalPlan, schedule, manifest, profile, acrId, origin, findings);
+                ValidateMitigationPlan(jobPlan, effectiveOpener, manifest, schedule, profile, origin, findings);
+                ValidatePotionCooldowns(jobPlan, effectiveOpener, manifest, schedule, profile, origin, findings);
+                if (jobPlan is not null)
+                    ValidateBurstDowntimeOverlap(jobPlan, schedule, findings);
+                if (effectiveOpener is not null)
+                    ValidateOpenerUntargetableOverlap(effectiveOpener, manifest, schedule, origin, findings);
+                ValidateTrueNorthBudget(jobPlan, effectiveOpener, positionalPlan, schedule, manifest, profile, acrId, origin, findings);
             }
             else if (positionalPlan.HasAny && !IsMeleeAcr(acrId, profile, manifest))
             {
@@ -556,16 +677,24 @@ public static class TimelineL3Validator
     }
 
     private static void ValidateMitigationPlan(
-        TimelineCompiledJobPlan plan,
+        TimelineCompiledJobPlan? plan,
+        TimelineOpenerOverrideSpec? opener,
+        AcrCapabilityManifest manifest,
         TimelineSchedule schedule,
         JobProfileDocument? profile,
+        string jobOrigin,
         List<ValidationFinding> findings)
     {
         var eventLookup = BuildEventLookup(schedule);
         var navigator = JobTimelineGenerator.PhaseGraphNavigator.Build(schedule);
-        var monotonicFalseFlags = ComputeMonotonicFalseFlags(plan);
+        var monotonicFalseFlags = plan is not null ? ComputeMonotonicFalseFlags(plan) : new HashSet<string>(StringComparer.Ordinal);
         var entries = new List<ResolvedMitigationUse>();
 
+        // 0. 联合 CD 推演：注入起手阶段消耗的减伤/功能技能冷却（含倒计时预置与进战前 N 步）。
+        if (opener is not null)
+            SeedOpenerMitigationUses(opener, manifest, schedule, profile, jobOrigin, entries);
+
+        if (plan is not null)
         foreach (var watch in plan.Watches)
         {
             if (watch.Kind is not (TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime))
@@ -667,7 +796,7 @@ public static class TimelineL3Validator
                     continue;
                 }
 
-                if (navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out var gapMs)
+                if (TryMinElapsedBetweenMitigations(navigator, schedule, a, b, out var gapMs)
                     && gapMs < a.Meta.DurationMs)
                 {
                     findings.Add(new ValidationFinding(
@@ -717,7 +846,9 @@ public static class TimelineL3Validator
                             continue;
                         if (SharesMonotonicOnceGuard(a.MonotonicOnceGuardFlags, b.MonotonicOnceGuardFlags))
                             continue;
-                        if (navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out var gapMs)
+                        if (!AreMitigationTracksCompatible(a, b))
+                            continue;
+                        if (TryMinElapsedBetweenMitigations(navigator, schedule, a, b, out var gapMs)
                             && gapMs < cooldownMs)
                         {
                             var severity = (a.IsConditional || b.IsConditional)
@@ -727,7 +858,7 @@ public static class TimelineL3Validator
                                 ValidationLevel.L3,
                                 severity,
                                 "L3-CD-CONFLICT",
-                                $"Cooldown conflict for '{b.Command}': min elapsed from '{a.PhaseId ?? "global"}@{a.TriggerOffsetMs}ms' ({a.EventId}) to '{b.PhaseId ?? "global"}@{b.TriggerOffsetMs}ms' ({b.EventId}) is {gapMs}ms < cooldown {cooldownMs}ms.",
+                                $"Cooldown conflict for '{b.Command}': min elapsed from '{a.PhaseId ?? "global"}@{(a.PrePullLeadMs > 0 ? -a.PrePullLeadMs : a.TriggerOffsetMs)}ms' ({a.EventId}) to '{b.PhaseId ?? "global"}@{(b.PrePullLeadMs > 0 ? -b.PrePullLeadMs : b.TriggerOffsetMs)}ms' ({b.EventId}) is {gapMs}ms < cooldown {cooldownMs}ms.",
                                 b.SourceOrigin,
                                 new Dictionary<string, string>(StringComparer.Ordinal)
                                 {
@@ -741,7 +872,7 @@ public static class TimelineL3Validator
             }
             else if (group.Count > charges)
             {
-                ValidateMultiChargeGroup(group, charges, cooldownMs, navigator, findings);
+                ValidateMultiChargeGroup(group, charges, cooldownMs, navigator, schedule, findings);
             }
         }
     }
@@ -751,6 +882,7 @@ public static class TimelineL3Validator
         int charges,
         long cooldownMs,
         JobTimelineGenerator.PhaseGraphNavigator navigator,
+        TimelineSchedule schedule,
         List<ValidationFinding> findings)
     {
         const int MaxVisitsPerStart = 10_000;
@@ -786,7 +918,7 @@ public static class TimelineL3Validator
                 var start = group[startIdx];
                 var end = group[currentIdx];
                 var effectiveGap = accumulatedMs;
-                if (navigator.TryMinElapsedMs(start.PhaseId, start.TriggerOffsetMs, end.PhaseId, end.TriggerOffsetMs, out var directGap))
+                if (TryMinElapsedBetweenMitigations(navigator, schedule, start, end, out var directGap))
                     effectiveGap = Math.Max(effectiveGap, directGap);
 
                 if (effectiveGap < requiredMs)
@@ -828,7 +960,9 @@ public static class TimelineL3Validator
                     continue;
                 if (next.MonotonicOnceGuardFlags.Any(activeOnceFlags.Contains))
                     continue;
-                if (!navigator.TryMinElapsedMs(cur.PhaseId, cur.TriggerOffsetMs, next.PhaseId, next.TriggerOffsetMs, out var stepGap))
+                if (!AreMitigationTracksCompatible(cur, next))
+                    continue;
+                if (!TryMinElapsedBetweenMitigations(navigator, schedule, cur, next, out var stepGap))
                     continue;
                 if (stepGap == 0 && next.Index <= cur.Index)
                     continue;
@@ -898,16 +1032,24 @@ public static class TimelineL3Validator
     }
 
     private static void ValidatePotionCooldowns(
-        TimelineCompiledJobPlan plan,
+        TimelineCompiledJobPlan? plan,
+        TimelineOpenerOverrideSpec? opener,
+        AcrCapabilityManifest manifest,
         TimelineSchedule schedule,
         JobProfileDocument? profile,
+        string jobOrigin,
         List<ValidationFinding> findings)
     {
         var potionCdMs = profile?.BurstProfile.PotionCooldownMs ?? DefaultPotionCooldownMs;
-        var monotonicFalseFlags = ComputeMonotonicFalseFlags(plan);
+        var monotonicFalseFlags = plan is not null ? ComputeMonotonicFalseFlags(plan) : new HashSet<string>(StringComparer.Ordinal);
         var initialPhaseId = schedule.PhaseGraph?.InitialPhaseId;
-        var potionUses = new List<(string? PhaseId, long OffsetMs, long PrePullLeadMs, bool IsCountdown, string Source, bool IsConditional, IReadOnlyList<string> MonotonicOnceGuardFlags)>();
+        var potionUses = new List<(string? PhaseId, long OffsetMs, long PrePullLeadMs, bool IsCountdown, string Source, bool IsConditional, IReadOnlyList<string> MonotonicOnceGuardFlags, string? OpenerVariant, string? OpenerTrackId)>();
 
+        // 0. 联合 CD 推演：注入起手阶段消耗的爆发药（270s 冷却），验证 0:15..4:30 战斗监听。
+        if (opener is not null)
+            SeedOpenerPotionUses(opener, manifest, initialPhaseId, jobOrigin, potionUses);
+
+        if (plan is not null)
         foreach (var watch in plan.Watches)
         {
             if (watch.Kind is not (TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime or TimelineWatchKind.Countdown))
@@ -938,7 +1080,7 @@ public static class TimelineL3Validator
 
             if (!string.IsNullOrWhiteSpace(directKey) && directKey!.Contains("potion", StringComparison.OrdinalIgnoreCase))
             {
-                potionUses.Add((phaseId, offsetMs, prePullLeadMs, isCountdown, FormatLocation(watch.SourceSpan), IsConditional: false, []));
+                potionUses.Add((phaseId, offsetMs, prePullLeadMs, isCountdown, FormatLocation(watch.SourceSpan), IsConditional: false, [], null, null));
                 continue;
             }
 
@@ -957,7 +1099,9 @@ public static class TimelineL3Validator
                         isCountdown,
                         FormatLocation(watch.HandlerMethodSpan ?? watch.SourceSpan),
                         IsConditional: true,
-                        FilterMonotonicOnceFlags(fx.OnceGuardFlags, monotonicFalseFlags)));
+                        FilterMonotonicOnceFlags(fx.OnceGuardFlags, monotonicFalseFlags),
+                        null,
+                        null));
                 }
             }
         }
@@ -977,6 +1121,10 @@ public static class TimelineL3Validator
                 var b = potionUses[j];
                 if (SharesMonotonicOnceGuard(a.MonotonicOnceGuardFlags, b.MonotonicOnceGuardFlags))
                     continue;
+                if (!AreOpenerScopesCompatible(a.OpenerVariant, a.OpenerTrackId, b.OpenerVariant, b.OpenerTrackId))
+                {
+                    continue;
+                }
 
                 long gapMs;
                 if (a.IsCountdown && b.IsCountdown)
@@ -1335,7 +1483,8 @@ public static class TimelineL3Validator
     }
 
     private static void ValidateTrueNorthBudget(
-        TimelineCompiledJobPlan jobPlan,
+        TimelineCompiledJobPlan? jobPlan,
+        TimelineOpenerOverrideSpec? opener,
         TimelinePositionalScriptPlan positionalPlan,
         TimelineSchedule schedule,
         AcrCapabilityManifest manifest,
@@ -1351,8 +1500,12 @@ public static class TimelineL3Validator
             return;
         }
 
-        var monotonicFalseFlags = ComputeMonotonicFalseFlags(jobPlan);
+        var monotonicFalseFlags = jobPlan is not null ? ComputeMonotonicFalseFlags(jobPlan) : new HashSet<string>(StringComparer.Ordinal);
         var demands = new List<TrueNorthDemandEntry>();
+
+        // 0. 联合 CD 推演：注入起手中显式消耗的真北充能。
+        if (opener is not null)
+            SeedOpenerTrueNorthDemands(opener, manifest, schedule, jobOrigin, demands);
 
         // 1. 收集脚本 PlanTrueNorthWindow(...) 声明的锁窗需求。
         foreach (var win in positionalPlan.WatchBoundPlannedWindows)
@@ -2071,5 +2224,680 @@ public static class TimelineL3Validator
         string SourceOrigin,
         bool IsConditional,
         IReadOnlyList<string> MonotonicOnceGuardFlags,
-        PartyPositionMask AllowedPositions = PartyPositionMask.All);
+        PartyPositionMask AllowedPositions = PartyPositionMask.All,
+        long PrePullLeadMs = 0,
+        string? OpenerTrackId = null,
+        string? OpenerVariant = null);
+
+    private static void ValidateOpenerCapabilityBindings(
+        TimelineOpenerOverrideSpec spec,
+        TimelineCompiledJobPlan? plan,
+        AcrCapabilityManifest manifest,
+        string origin,
+        List<ValidationFinding> findings,
+        string? variantContext = null)
+    {
+        var actionKeys = new HashSet<string>(manifest.ActionKeys, StringComparer.Ordinal);
+        var commandNames = new HashSet<string>(manifest.CommandNames, StringComparer.Ordinal);
+        foreach (var hostCmd in FrameworkHostCommands.All)
+            commandNames.Add(hostCmd);
+        var presetIds = new HashSet<string>(manifest.OpenerPresets.Select(static p => p.Id), StringComparer.Ordinal);
+        var scopeLabel = string.IsNullOrEmpty(variantContext) ? "opener" : $"opener.variants['{variantContext}']";
+
+        if (spec.Mode == TimelineOpenerOverrideMode.SelectPreset && !string.IsNullOrWhiteSpace(spec.PresetId))
+        {
+            if (!presetIds.Contains(spec.PresetId!))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-OPENER-UNKNOWN-PRESET",
+                    $"{scopeLabel} references undeclared opener preset '{spec.PresetId}' for ACR '{manifest.AcrId}'.",
+                    origin,
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["presetId"] = spec.PresetId! }));
+            }
+        }
+
+        if (spec.Countdown is { Mode: TimelineOpenerPartMode.Preset, PresetId: { Length: > 0 } cdPresetId } && !presetIds.Contains(cdPresetId))
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L3,
+                ValidationSeverity.Error,
+                "L3-OPENER-UNKNOWN-PRESET",
+                $"{scopeLabel}.countdown references undeclared opener preset '{cdPresetId}' for ACR '{manifest.AcrId}'.",
+                origin,
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["presetId"] = cdPresetId }));
+        }
+
+        if (spec.CombatOpening is { Mode: TimelineOpenerPartMode.Preset, PresetId: { Length: > 0 } openPresetId } && !presetIds.Contains(openPresetId))
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L3,
+                ValidationSeverity.Error,
+                "L3-OPENER-UNKNOWN-PRESET",
+                $"{scopeLabel}.combatOpening references undeclared opener preset '{openPresetId}' for ACR '{manifest.AcrId}'.",
+                origin,
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["presetId"] = openPresetId }));
+        }
+
+        if (string.IsNullOrEmpty(variantContext) && !string.IsNullOrWhiteSpace(spec.OptionKey))
+        {
+            var option = plan?.Options.FirstOrDefault(o => string.Equals(o.Key, spec.OptionKey, StringComparison.Ordinal));
+            if (option is null)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-OPENER-UNKNOWN-OPTION",
+                    $"opener.optionKey '{spec.OptionKey}' is not declared via DeclareOption in the timeline plan.",
+                    origin));
+            }
+            else
+            {
+                foreach (var v in spec.Variants)
+                {
+                    if (!option.AllowedValues.Contains(v.OptionValue, StringComparer.Ordinal))
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L3,
+                            ValidationSeverity.Error,
+                            "L3-OPENER-UNKNOWN-OPTION",
+                            $"opener.variants value '{v.OptionValue}' is not in AllowedValues of option '{spec.OptionKey}'.",
+                            origin));
+                    }
+                }
+            }
+        }
+
+        if (spec.Countdown is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } countdown })
+        {
+            foreach (var track in countdown.Tracks)
+            {
+                foreach (var step in track.Steps)
+                {
+                    var stepScope = $"{scopeLabel}.countdown['{track.TrackId}'].step['{step.StepId}']";
+                    ValidateOpenerActionRef(step.Action, stepScope, manifest.AcrId, actionKeys, commandNames, origin, findings);
+                    ValidateOpenerCondition(step.Condition, stepScope, manifest.AcrId, actionKeys, origin, findings);
+                }
+            }
+        }
+
+        if (spec.CombatOpening is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } opening })
+        {
+            foreach (var step in opening.Steps)
+            {
+                var stepScope = $"{scopeLabel}.combatOpening.step['{step.StepId}']";
+                ValidateOpenerActionRef(step.Action, stepScope, manifest.AcrId, actionKeys, commandNames, origin, findings);
+                if (step.FallbackAction is { } fallback)
+                    ValidateOpenerActionRef(fallback, $"{stepScope}.fallbackAction", manifest.AcrId, actionKeys, commandNames, origin, findings);
+                ValidateOpenerCondition(step.Condition, stepScope, manifest.AcrId, actionKeys, origin, findings);
+            }
+        }
+
+        foreach (var variant in spec.Variants)
+            ValidateOpenerCapabilityBindings(variant.Spec, plan, manifest, origin, findings, variant.OptionValue);
+    }
+
+    private static void ValidateOpenerActionRef(
+        OpenerActionRef action,
+        string stepScope,
+        string acrId,
+        HashSet<string> actionKeys,
+        HashSet<string> commandNames,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        switch (action.Kind)
+        {
+            case OpenerActionRefKind.ActionCatalogKey:
+                if (string.IsNullOrWhiteSpace(action.ActionKey.Value) || !actionKeys.Contains(action.ActionKey.Value))
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L3,
+                        ValidationSeverity.Error,
+                        "L3-OPENER-UNKNOWN-ACTION",
+                        $"{stepScope} references undeclared actionKey '{action.ActionKey.Value}' for ACR '{acrId}'.",
+                        origin,
+                        new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = acrId, ["key"] = action.ActionKey.Value ?? string.Empty }));
+                }
+                break;
+
+            case OpenerActionRefKind.Command:
+                if (string.IsNullOrWhiteSpace(action.CommandName) || !commandNames.Contains(action.CommandName))
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L3,
+                        ValidationSeverity.Error,
+                        "L3-OPENER-UNKNOWN-COMMAND",
+                        $"{stepScope} references undeclared command '{action.CommandName}' for ACR '{acrId}'.",
+                        origin,
+                        new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = acrId, ["key"] = action.CommandName ?? string.Empty }));
+                }
+                break;
+
+            case OpenerActionRefKind.RawActionId:
+                if (action.RawActionId == 0 || !IsKnownGameActionId(action.RawActionId))
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L3,
+                        ValidationSeverity.Error,
+                        "L3-OPENER-UNKNOWN-RAW-ACTION",
+                        $"{stepScope} references unknown rawActionId {action.RawActionId} not present in AEAssist4.Jobs.",
+                        origin,
+                        new Dictionary<string, string>(StringComparer.Ordinal) { ["rawActionId"] = action.RawActionId.ToString(CultureInfo.InvariantCulture) }));
+                }
+                break;
+        }
+    }
+
+    private static void ValidateOpenerCondition(
+        OpenerCondition condition,
+        string stepScope,
+        string acrId,
+        HashSet<string> actionKeys,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        if (condition.Kind == OpenerConditionKind.ActionReady
+            && (string.IsNullOrWhiteSpace(condition.ActionKey.Value) || !actionKeys.Contains(condition.ActionKey.Value)))
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L3,
+                ValidationSeverity.Error,
+                "L3-OPENER-UNKNOWN-ACTION",
+                $"{stepScope} condition ActionReady references undeclared actionKey '{condition.ActionKey.Value}' for ACR '{acrId}'.",
+                origin));
+        }
+    }
+
+    private static bool IsKnownGameActionId(uint actionId)
+    {
+        if (KnownCommonRawActionIds.Contains(actionId) || BuiltInMitigationByActionId.ContainsKey(actionId))
+            return true;
+        return TimelineL2Validator.TryLookupJobActionSpec(actionId, out _);
+    }
+
+    private static bool AreMitigationTracksCompatible(ResolvedMitigationUse a, ResolvedMitigationUse b)
+        => AreOpenerScopesCompatible(a.OpenerVariant, a.OpenerTrackId, b.OpenerVariant, b.OpenerTrackId);
+
+    private static bool AreOpenerScopesCompatible(
+        string? variantA,
+        string? trackA,
+        string? variantB,
+        string? trackB)
+    {
+        if (variantA is not null && variantB is not null
+            && !string.Equals(variantA, variantB, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (trackA is not null && trackB is not null
+            && !string.Equals(trackA, trackB, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryMinElapsedBetweenMitigations(
+        JobTimelineGenerator.PhaseGraphNavigator navigator,
+        TimelineSchedule schedule,
+        ResolvedMitigationUse a,
+        ResolvedMitigationUse b,
+        out long gapMs)
+    {
+        var initialPhaseId = schedule.PhaseGraph?.InitialPhaseId;
+        if (a.PrePullLeadMs > 0 && b.PrePullLeadMs > 0)
+        {
+            if (a.PrePullLeadMs > b.PrePullLeadMs || (a.PrePullLeadMs == b.PrePullLeadMs && a.Index < b.Index))
+            {
+                gapMs = a.PrePullLeadMs - b.PrePullLeadMs;
+                return true;
+            }
+            gapMs = 0;
+            return false;
+        }
+
+        if (a.PrePullLeadMs > 0)
+        {
+            if (!navigator.TryMinElapsedMs(initialPhaseId, 0L, b.PhaseId, b.TriggerOffsetMs, out var postPullMs))
+            {
+                gapMs = 0;
+                return false;
+            }
+            gapMs = a.PrePullLeadMs + postPullMs;
+            return true;
+        }
+
+        if (b.PrePullLeadMs > 0)
+        {
+            gapMs = 0;
+            return false;
+        }
+
+        return navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out gapMs);
+    }
+
+    private static void SeedOpenerMitigationUses(
+        TimelineOpenerOverrideSpec spec,
+        AcrCapabilityManifest manifest,
+        TimelineSchedule schedule,
+        JobProfileDocument? profile,
+        string jobOrigin,
+        List<ResolvedMitigationUse> entries,
+        string? variantTag = null)
+    {
+        var initialPhaseId = schedule.PhaseGraph?.InitialPhaseId;
+        var actionMetaByKey = manifest.ActionMetadata.Count > 0
+            ? manifest.ActionMetadata.ToDictionary(static m => m.Key, StringComparer.Ordinal)
+            : null;
+
+        var variantScope = string.IsNullOrEmpty(variantTag) ? string.Empty : variantTag;
+
+        if (spec.Countdown is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } countdown })
+        {
+            foreach (var track in countdown.Tracks)
+            {
+                long prevOffset = -Math.Max(track.MinStartCountdownMs, 15_000L);
+                foreach (var step in track.Steps)
+                {
+                    var offsetMs = JobPlanProjector.EstimateCountdownStepOffsetMs(step, prevOffset, actionMetaByKey);
+                    prevOffset = offsetMs;
+                    var prePullLeadMs = Math.Max(0L, -offsetMs);
+                    if (TryResolveOpenerMitigationCommand(step.Action, actionMetaByKey, profile, out var cmd, out var meta))
+                    {
+                        entries.Add(new ResolvedMitigationUse(
+                            entries.Count,
+                            $"opener.countdown:{track.TrackId}:{step.StepId}",
+                            initialPhaseId,
+                            0L,
+                            cmd,
+                            meta,
+                            jobOrigin,
+                            IsConditional: !string.IsNullOrEmpty(variantTag) || step.Condition.Kind != OpenerConditionKind.None,
+                            [],
+                            PartyPositionMask.All,
+                            PrePullLeadMs: Math.Max(1L, prePullLeadMs),
+                            OpenerTrackId: track.TrackId,
+                            OpenerVariant: variantScope));
+                    }
+                }
+            }
+        }
+
+        if (spec.CombatOpening is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } opening })
+        {
+            var projected = JobPlanProjector.ProjectOpener(spec, null, manifest);
+            var stepOffsets = projected?.CombatOpeningSteps;
+            for (var i = 0; i < opening.Steps.Count; i++)
+            {
+                var step = opening.Steps[i];
+                var estOffsetMs = stepOffsets is not null && i < stepOffsets.Count ? stepOffsets[i].EstimatedOffsetMs : i * 1_200L;
+                if (TryResolveOpenerMitigationCommand(step.Action, actionMetaByKey, profile, out var cmd, out var meta))
+                {
+                    entries.Add(new ResolvedMitigationUse(
+                        entries.Count,
+                        $"opener.opening:{step.StepId}",
+                        initialPhaseId,
+                        estOffsetMs,
+                        cmd,
+                        meta,
+                        jobOrigin,
+                        IsConditional: !string.IsNullOrEmpty(variantTag) || step.Condition.Kind != OpenerConditionKind.None,
+                        [],
+                        PartyPositionMask.All,
+                        PrePullLeadMs: 0,
+                        OpenerTrackId: null,
+                        OpenerVariant: variantScope));
+                }
+            }
+        }
+
+        foreach (var variant in spec.Variants)
+            SeedOpenerMitigationUses(variant.Spec, manifest, schedule, profile, jobOrigin, entries, variant.OptionValue);
+    }
+
+    private static bool TryResolveOpenerMitigationCommand(
+        OpenerActionRef action,
+        Dictionary<string, ActionCatalogManifestEntry>? actionMetaByKey,
+        JobProfileDocument? profile,
+        out string command,
+        out MitigationSkillMeta meta)
+    {
+        if (action.Kind == OpenerActionRefKind.Command && !string.IsNullOrWhiteSpace(action.CommandName))
+        {
+            var resolved = ResolveMitigationMetadata(action.CommandName!, profile);
+            if (resolved is not null)
+            {
+                command = action.CommandName!;
+                meta = resolved;
+                return true;
+            }
+        }
+
+        uint canonicalId = 0;
+        if (action.Kind == OpenerActionRefKind.RawActionId)
+        {
+            canonicalId = action.RawActionId;
+        }
+        else if (action.Kind == OpenerActionRefKind.ActionCatalogKey
+                 && actionMetaByKey is not null
+                 && !string.IsNullOrWhiteSpace(action.ActionKey.Value)
+                 && actionMetaByKey.TryGetValue(action.ActionKey.Value, out var entry))
+        {
+            canonicalId = entry.CanonicalId;
+        }
+
+        if (canonicalId != 0 && BuiltInMitigationByActionId.TryGetValue(canonicalId, out var mappedCmd))
+        {
+            var resolved = ResolveMitigationMetadata(mappedCmd, profile);
+            if (resolved is not null)
+            {
+                command = mappedCmd;
+                meta = resolved;
+                return true;
+            }
+        }
+
+        command = string.Empty;
+        meta = null!;
+        return false;
+    }
+
+    private static void SeedOpenerPotionUses(
+        TimelineOpenerOverrideSpec spec,
+        AcrCapabilityManifest manifest,
+        string? initialPhaseId,
+        string jobOrigin,
+        List<(string? PhaseId, long OffsetMs, long PrePullLeadMs, bool IsCountdown, string Source, bool IsConditional, IReadOnlyList<string> MonotonicOnceGuardFlags, string? OpenerVariant, string? OpenerTrackId)> potionUses,
+        string? variantTag = null)
+    {
+        var actionMetaByKey = manifest.ActionMetadata.Count > 0
+            ? manifest.ActionMetadata.ToDictionary(static m => m.Key, StringComparer.Ordinal)
+            : null;
+        var variantScope = string.IsNullOrEmpty(variantTag) ? string.Empty : variantTag;
+
+        if (spec.Countdown is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } countdown })
+        {
+            foreach (var track in countdown.Tracks)
+            {
+                long prevOffset = -Math.Max(track.MinStartCountdownMs, 15_000L);
+                foreach (var step in track.Steps)
+                {
+                    var offsetMs = JobPlanProjector.EstimateCountdownStepOffsetMs(step, prevOffset, actionMetaByKey);
+                    prevOffset = offsetMs;
+                    if (IsOpenerPotionAction(step.Action, actionMetaByKey))
+                    {
+                        potionUses.Add((
+                            initialPhaseId,
+                            0L,
+                            Math.Max(0L, -offsetMs),
+                            true,
+                            $"{jobOrigin} (opener.countdown:{track.TrackId}:{step.StepId})",
+                            !string.IsNullOrEmpty(variantTag),
+                            [],
+                            variantScope,
+                            track.TrackId));
+                    }
+                }
+            }
+        }
+
+        if (spec.CombatOpening is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } opening })
+        {
+            var projected = JobPlanProjector.ProjectOpener(spec, null, manifest);
+            var stepOffsets = projected?.CombatOpeningSteps;
+            for (var i = 0; i < opening.Steps.Count; i++)
+            {
+                var step = opening.Steps[i];
+                if (IsOpenerPotionAction(step.Action, actionMetaByKey))
+                {
+                    var estOffsetMs = stepOffsets is not null && i < stepOffsets.Count ? stepOffsets[i].EstimatedOffsetMs : i * 1_200L;
+                    potionUses.Add((
+                        initialPhaseId,
+                        estOffsetMs,
+                        0L,
+                        false,
+                        $"{jobOrigin} (opener.opening:{step.StepId})",
+                        !string.IsNullOrEmpty(variantTag),
+                        [],
+                        variantScope,
+                        null));
+                }
+            }
+        }
+
+        foreach (var variant in spec.Variants)
+            SeedOpenerPotionUses(variant.Spec, manifest, initialPhaseId, jobOrigin, potionUses, variant.OptionValue);
+    }
+
+    private static bool IsOpenerPotionAction(
+        OpenerActionRef action,
+        Dictionary<string, ActionCatalogManifestEntry>? actionMetaByKey)
+    {
+        if (action.Kind == OpenerActionRefKind.Potion)
+            return true;
+        if (action.Kind == OpenerActionRefKind.Command
+            && !string.IsNullOrWhiteSpace(action.CommandName)
+            && action.CommandName.Contains("potion", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (action.Kind == OpenerActionRefKind.ActionCatalogKey
+            && !string.IsNullOrWhiteSpace(action.ActionKey.Value))
+        {
+            if (action.ActionKey.Value.Contains("potion", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (actionMetaByKey is not null
+                && actionMetaByKey.TryGetValue(action.ActionKey.Value, out var entry)
+                && entry.Kind == ActionKind.Potion)
+                return true;
+        }
+        return false;
+    }
+
+    private static void SeedOpenerTrueNorthDemands(
+        TimelineOpenerOverrideSpec spec,
+        AcrCapabilityManifest manifest,
+        TimelineSchedule schedule,
+        string jobOrigin,
+        List<TrueNorthDemandEntry> demands,
+        string? variantTag = null)
+    {
+        var initialPhaseId = schedule.PhaseGraph?.InitialPhaseId;
+        var actionMetaByKey = manifest.ActionMetadata.Count > 0
+            ? manifest.ActionMetadata.ToDictionary(static m => m.Key, StringComparer.Ordinal)
+            : null;
+
+        bool IsTrueNorth(OpenerActionRef action)
+        {
+            if (action.Kind == OpenerActionRefKind.RawActionId && action.RawActionId == JobActionPositional.TrueNorthActionId)
+                return true;
+            if (action.Kind == OpenerActionRefKind.Command
+                && string.Equals(action.CommandName, "util.true_north", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (action.Kind == OpenerActionRefKind.ActionCatalogKey && !string.IsNullOrWhiteSpace(action.ActionKey.Value))
+            {
+                if (action.ActionKey.Value.Contains("true_north", StringComparison.OrdinalIgnoreCase)
+                    || action.ActionKey.Value.Contains("truenorth", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (actionMetaByKey is not null
+                    && actionMetaByKey.TryGetValue(action.ActionKey.Value, out var entry)
+                    && entry.CanonicalId == JobActionPositional.TrueNorthActionId)
+                    return true;
+            }
+            return false;
+        }
+
+        if (spec.CombatOpening is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } opening })
+        {
+            var projected = JobPlanProjector.ProjectOpener(spec, null, manifest);
+            var stepOffsets = projected?.CombatOpeningSteps;
+            for (var i = 0; i < opening.Steps.Count; i++)
+            {
+                var step = opening.Steps[i];
+                if (!IsTrueNorth(step.Action))
+                    continue;
+                var estOffsetMs = stepOffsets is not null && i < stepOffsets.Count ? stepOffsets[i].EstimatedOffsetMs : i * 1_200L;
+                demands.Add(new TrueNorthDemandEntry(
+                    demands.Count,
+                    "opener-step",
+                    $"opener.opening:{step.StepId}",
+                    initialPhaseId,
+                    estOffsetMs,
+                    JobActionPositional.TrueNorthDurationMs,
+                    1,
+                    jobOrigin,
+                    IsConditional: !string.IsNullOrEmpty(variantTag) || step.Condition.Kind != OpenerConditionKind.None,
+                    [],
+                    PartyPositionMask.All));
+            }
+        }
+
+        foreach (var variant in spec.Variants)
+            SeedOpenerTrueNorthDemands(variant.Spec, manifest, schedule, jobOrigin, demands, variant.OptionValue);
+    }
+
+    private static void ValidateOpenerOnCountdownDuplicates(
+        TimelineOpenerOverrideSpec spec,
+        TimelineCompiledJobPlan plan,
+        AcrCapabilityManifest manifest,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        var countdownWatches = plan.Watches.Where(static w => w.Kind == TimelineWatchKind.Countdown).ToList();
+        if (countdownWatches.Count == 0)
+            return;
+
+        var actionMetaByKey = manifest.ActionMetadata.Count > 0
+            ? manifest.ActionMetadata.ToDictionary(static m => m.Key, StringComparer.Ordinal)
+            : null;
+
+        var openerTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void CollectCountdownTokens(TimelineOpenerOverrideSpec current)
+        {
+            if (current.Countdown is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } countdown })
+            {
+                foreach (var track in countdown.Tracks)
+                {
+                    foreach (var step in track.Steps)
+                    {
+                        if (IsOpenerPotionAction(step.Action, actionMetaByKey))
+                            openerTokens.Add("potion");
+                        if (step.Action.Kind == OpenerActionRefKind.Command && !string.IsNullOrWhiteSpace(step.Action.CommandName))
+                            openerTokens.Add($"cmd:{step.Action.CommandName}");
+                        if (step.Action.Kind == OpenerActionRefKind.ActionCatalogKey && !string.IsNullOrWhiteSpace(step.Action.ActionKey.Value))
+                            openerTokens.Add($"act:{step.Action.ActionKey.Value}");
+                    }
+                }
+            }
+            foreach (var v in current.Variants)
+                CollectCountdownTokens(v.Spec);
+        }
+
+        CollectCountdownTokens(spec);
+        if (openerTokens.Count == 0)
+            return;
+
+        foreach (var w in countdownWatches)
+        {
+            var loc = FormatLocation(w.SourceSpan);
+            var matched = false;
+            var label = string.Empty;
+
+            if (!string.IsNullOrWhiteSpace(w.CommandName))
+            {
+                if (openerTokens.Contains($"cmd:{w.CommandName}")
+                    || (w.CommandName.Contains("potion", StringComparison.OrdinalIgnoreCase) && openerTokens.Contains("potion")))
+                {
+                    matched = true;
+                    label = w.CommandName!;
+                }
+            }
+            if (!matched && !string.IsNullOrWhiteSpace(w.ConfirmActionKey) && openerTokens.Contains($"act:{w.ConfirmActionKey}"))
+            {
+                matched = true;
+                label = w.ConfirmActionKey!;
+            }
+            if (!matched && w.HandlerEffects is { Commands.Count: > 0 } fx)
+            {
+                foreach (var cmd in fx.Commands)
+                {
+                    if (openerTokens.Contains($"cmd:{cmd.CommandName}")
+                        || (cmd.CommandName.Contains("potion", StringComparison.OrdinalIgnoreCase) && openerTokens.Contains("potion")))
+                    {
+                        matched = true;
+                        label = cmd.CommandName;
+                        break;
+                    }
+                }
+            }
+
+            if (matched)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Warning,
+                    "L3-OPENER-COUNTDOWN-DUPLICATE",
+                    $"Action '{label}' is declared in both Opener.Countdown and OnCountdown watch ({loc}); move pre-pull job actions exclusively into Opener.Countdown to avoid duplicate dispatch.",
+                    loc));
+            }
+        }
+    }
+
+    private static void ValidateOpenerUntargetableOverlap(
+        TimelineOpenerOverrideSpec spec,
+        AcrCapabilityManifest manifest,
+        TimelineSchedule schedule,
+        string origin,
+        List<ValidationFinding> findings,
+        string? variantTag = null)
+    {
+        if (spec.CombatOpening is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { Steps.Count: > 0 } })
+        {
+            var projected = JobPlanProjector.ProjectOpener(spec, null, manifest);
+            var estDurationMs = projected?.EstimatedCombatOpeningMs ?? 0L;
+            if (estDurationMs > 0)
+            {
+                var initialPhase = schedule.PhaseGraph?.Phases.FirstOrDefault(
+                    p => string.Equals(p.Id, schedule.PhaseGraph.InitialPhaseId, StringComparison.Ordinal));
+                long? firstDowntimeStartMs = null;
+                if (initialPhase is not null)
+                {
+                    foreach (var w in initialPhase.Windows)
+                    {
+                        if (w.TargetId is not null
+                            || (w.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) == TimelineWindowFlags.None)
+                        {
+                            continue;
+                        }
+                        if (w.OffsetMs < estDurationMs && (firstDowntimeStartMs is null || w.OffsetMs < firstDowntimeStartMs.Value))
+                            firstDowntimeStartMs = w.OffsetMs;
+                    }
+                }
+                else
+                {
+                    foreach (var d in JobTimelineGenerator.TypicalDowntime(schedule))
+                    {
+                        if (d.StartMs < estDurationMs && (firstDowntimeStartMs is null || d.StartMs < firstDowntimeStartMs.Value))
+                            firstDowntimeStartMs = d.StartMs;
+                    }
+                }
+
+                if (firstDowntimeStartMs is { } downtimeStart)
+                {
+                    var scope = string.IsNullOrEmpty(variantTag) ? "opener.combatOpening" : $"opener.variants['{variantTag}'].combatOpening";
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L3,
+                        ValidationSeverity.Warning,
+                        "L3-OPENER-UNTARGETABLE-OVERLAP",
+                        $"{scope} estimated duration (~{estDurationMs}ms) extends into untargetable/invulnerable window starting at {downtimeStart}ms.",
+                        origin));
+                }
+            }
+        }
+
+        foreach (var variant in spec.Variants)
+            ValidateOpenerUntargetableOverlap(variant.Spec, manifest, schedule, origin, findings, variant.OptionValue);
+    }
 }

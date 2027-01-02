@@ -156,7 +156,7 @@ public sealed class ExportApiCommandTests
             var jobPath = Path.Combine(tempDir, "m1s.job.json");
             var jobJson = $$"""
                 {
-                  "schemaVersion": 4,
+                  "schemaVersion": 5,
                   "kind": "job",
                   "acrId": "ai.bard",
                   "id": "m1s-bard",

@@ -104,7 +104,7 @@ internal sealed partial class RotationPanel
         {
             UiText.Label(App.Loc("combat.state", $"epoch {combatSnapshot.Epoch}")); // 状态：{0}
             UiText.Label(App.Loc("combat.runtime_flags", combatSnapshot.IsEnabled, combatSnapshot.IsPaused, combatSnapshot.IsStopped)); // 运行标记
-            UiText.Label(App.Loc("combat.plan_state", combatSnapshot.PlanState)); // 当前计划：{0}
+            UiText.Label(App.Loc("combat.plan_state", combatSnapshot.OpenerPhase)); // 当前起手：{0}
             var attempts = combatSnapshot.Attempts;
             UiText.Label(App.Loc("combat.current_action", attempts.Count == 0 ? 0u : attempts[^1].ActualId)); // 当前动作：{0}
             UiText.Label(App.Loc("combat.current_action_detail", combatSnapshot.Window.CanSubmitGcd, combatSnapshot.Window.CanSubmitOgcd)); // 当前动作详情
@@ -195,26 +195,18 @@ internal sealed partial class RotationPanel
             UiText.Label(App.Loc("combat.diag_window_second_half", window.SecondHalfOpen)); // 后半窗开放
         });
 
-        // ── 计划 ──
-        UiLayout.TreeNode(App.Loc("combat.diag_plan_section"), () => // 计划
+        // ── 起手 ──
+        UiLayout.TreeNode(App.Loc("combat.diag_plan_section"), () => // 起手
         {
-            if (snapshot.Plan is { } plan)
+            var opener = snapshot.Opener;
+            if (opener.Phase != Contracts.OpenerPhase.Inactive)
             {
-                UiText.Label(App.Loc("combat.diag_plan_key_state", plan.PlanKey, plan.State)); // 标识与状态
-                UiText.Label(App.Loc("combat.diag_plan_step", plan.StepKey, plan.StepIndex, plan.RetryCount)); // 步骤与重试
-                UiText.Label(App.Loc("combat.diag_plan_abort_cancel", plan.AbortReason, plan.CancellationReason)); // 中止与取消
-
-                if (plan.History.Count > 0)
-                {
-                    UiLayout.Spacer();
-                    UiText.Label(App.Loc("combat.diag_plan_history", plan.History.Count)); // 计划迁移（共 {0} 条）
-                    foreach (var transition in plan.History)
-                        UiText.Bullet(App.Loc("combat.diag_plan_transition_entry", transition.Sequence, transition.OccurredAtMs, transition.Kind, transition.StepKey, transition.RetryCount, transition.AbortReason, transition.CancellationReason)); // 计划迁移明细
-                }
+                UiText.Label(App.Loc("combat.diag_plan_key_state", opener.ActiveOpenerId ?? "-", opener.Phase)); // 标识与状态
+                UiText.Label(App.Loc("combat.diag_plan_step", opener.ActiveTrackId ?? "-", opener.StepIndex, opener.StepCount)); // 轨道与步骤
             }
             else
             {
-                UiText.Label(App.Loc("combat.diag_plan_none", snapshot.PlanState)); // 状态：{0}（当前无激活计划）
+                UiText.Label(App.Loc("combat.diag_plan_none", snapshot.OpenerPhase)); // 状态：{0}（当前无激活起手）
             }
         });
 
@@ -297,17 +289,17 @@ internal sealed partial class RotationPanel
                     return;
                 }
 
-                UiText.Label(App.Loc("combat.why_verdicts_counts", verdicts.SubmitOkCount, verdicts.SubmitFailureCount, verdicts.PlanAbortCount)); // 提交/被拒/中止计数
+                UiText.Label(App.Loc("combat.why_verdicts_counts", verdicts.SubmitOkCount, verdicts.SubmitFailureCount, verdicts.OpenerAbortCount)); // 提交/被拒/中止计数
                 if (verdicts.LastFault is { } fault)
                     UiBanner.Error(App.Loc("combat.why_last_fault", fault.Kind, fault.Detail, fault.ExceptionType)); // 边界异常
                 if (verdicts.LastSubmitFailure is { } fail)
                     UiText.Bullet(App.Loc("combat.why_last_submit_fail", fail.Code, fail.ActionKey, fail.Lane, fail.CanSubmitGcd, fail.CanSubmitOgcd, fail.Source)); // 最近提交被拒
                 if (verdicts.LastCastBlock is { } castBlock)
                     UiText.Bullet(App.Loc("combat.why_last_cast_block", castBlock.ActionKey.Value, castBlock.CastTimeMs, castBlock.Movement)); // 最近读条暂缓
-                if (verdicts.LastPlanWindowBlock is { } planWin)
-                    UiText.Bullet(App.Loc("combat.why_last_plan_window", planWin.PlanKey, planWin.StepKey, planWin.ActionKey)); // 计划窗口受阻
-                if (verdicts.LastPlanWait is { } planWait)
-                    UiText.Bullet(App.Loc("combat.why_last_plan_wait", planWait.PlanKey, planWait.StepKey)); // 计划等待中
+                if (verdicts.LastOpenerWindowBlock is { } openerWin)
+                    UiText.Bullet(App.Loc("combat.why_last_plan_window", openerWin.OpenerId, openerWin.StepId, openerWin.ActionKey)); // 起手窗口受阻
+                if (verdicts.LastOpenerWait is { } openerWait)
+                    UiText.Bullet(App.Loc("combat.why_last_plan_wait", openerWait.OpenerId, openerWait.StepId)); // 起手等待中
                 if (verdicts.LastNoDecision is { } noDec)
                     UiText.Bullet(App.Loc("combat.why_last_no_decision", noDec.ForMs, noDec.Stopped, noDec.RulesDecided, noDec.RulesEvaluated)); // 无决策输出
                 if (verdicts.LastRequestRejected is { } reqRej)

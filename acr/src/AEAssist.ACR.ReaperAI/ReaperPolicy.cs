@@ -170,40 +170,25 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
 
     private static ResolverResult PickPull(ICombatFrame frame, ICallbackContext? context)
     {
+        _ = context;
         if (frame.Encounter.InCombat == true
             || frame.Encounter.DutyState == DutyState.Complete
             || frame.Encounter.IsBetweenAreas == true
             || FrameQuery.IsCurrentTargetInCombat(frame)
-            || (frame.ExecutionWindow.PullWindowOpen && frame.ExecutionWindow.PrePullOpenMs is not > 0)
+            || OpenerStateQuery.WaitingForPull(frame)
+            || OpenerStateQuery.CanPullAtZero(frame, allowEarlyPull: false, leadMs: 0)
             || !frame.ExecutionWindow.CanSubmitGcd
             || !TryState(frame, out var level, out _))
         {
             return ResolverResult.NoDecision;
         }
 
-        var countdown = frame.ExecutionWindow.PrePullOpenMs;
-        if (countdown is > 0 and <= HarpePullLeadMs)
-        {
-            var hasEnhancedHarpe = HasStatus(frame, EnhancedHarpeStatus);
-            var pullLeadMs = hasEnhancedHarpe ? EnhancedHarpePullLeadMs : HarpePullLeadMs;
-            if (countdown <= pullLeadMs
-                && (hasEnhancedHarpe || !HardcastGuard.CannotHardcast(frame, 1_300L))
-                && TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedRange)
-                && TargetQuery.IsBossOrHighEndTarget(frame, in target)
-                && ReadyOnTarget(frame, Harpe, target, FrameQuery.HitboxDistanceYalms(frame.Player, target) is <= RangedRange, native))
-            {
-                return IntentBuild.Gcd(Harpe.Key, ActionTarget.ForObjectId(target.ObjectId), prePull: true);
-            }
-
-            return ResolverResult.NoDecision;
-        }
-
         if (level >= SoulsowLevel && !HasStatus(frame, SoulsowStatus)
-            && !FrameQuery.RecentlyUsedAction(frame, Soulsow.Key, 1_500)
+            && !PendingResourceQuery.HasRecentActiveAction(frame, in Soulsow, 1_500)
             && ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, Soulsow.Key), Soulsow, frame.AoeDisabled, out var soulsowResolved)
             && soulsowResolved == SoulsowId)
         {
-            return IntentBuild.Gcd(Soulsow.Key, ActionTarget.Self, prePull: countdown is > 0);
+            return IntentBuild.Gcd(Soulsow.Key, ActionTarget.Self);
         }
 
         return ResolverResult.NoDecision;
@@ -273,8 +258,8 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (!enshrouded && simProcStacks == 0 && IsReaverOrExecutionerPending(frame))
         {
             var gluttonyPending = level >= GluttonyLevel
-                && OpenerAndManualRecoveryPolicy.AwaitingFollowUp(
-                    frame, Gluttony, TransitionEffectGraceMs, ReaverSpenderIds, allowCooldown: true);
+                && FollowUpGuard.IsAwaitingStatus(
+                    frame, in Gluttony, TransitionEffectGraceMs, ReaverSpenderIds, allowCooldown: true);
             simProcStacks = gluttonyPending ? GluttonyStacks : SoulReaverStacks;
             simHasExec = gluttonyPending && level >= ExecutionerLevel;
         }
@@ -554,7 +539,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        var pullWindowEngage = frame.ExecutionWindow.PullWindowOpen && frame.ExecutionWindow.PrePullOpenMs is not > 0;
+        var pullWindowEngage = OpenerStateQuery.CanPullAtZero(frame, allowEarlyPull: false, leadMs: 0);
         if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack && !FrameQuery.IsCurrentTargetInCombat(frame) && !pullWindowEngage)
         {
             if (mode != GcdEvalMode.Execute)
@@ -871,10 +856,17 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
         FrameQuery.HasOwnedPlayerStatus(in frame, statusId);
 
-    private static readonly ActionCatalogKey[] AvatarTriggerKeys =
+    private static readonly uint[] ComboLinkIds =
     [
-        BloodStalk.Key, UnveiledGibbet.Key, UnveiledGallows.Key, GrimSwathe.Key
+        SliceId,
+        WaxingSliceId,
+        InfernalSlice.CanonicalId,
+        SpinningScytheId,
+        NightmareScythe.CanonicalId,
     ];
+
+    internal static uint CurrentCombo(ICombatFrame frame) =>
+        ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
 
     private static ReadOnlySpan<uint> EnshroudSpenderIds =>
         [VoidReapingId, CrossReapingId, GrimReapingId, CommunioId];
@@ -887,8 +879,8 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (HasStatus(frame, EnshroudedStatus))
             return false;
 
-        return OpenerAndManualRecoveryPolicy.AwaitingFollowUp(
-            frame, Enshroud, TransitionEffectGraceMs, EnshroudSpenderIds, allowCooldown: true);
+        return FollowUpGuard.IsAwaitingStatus(
+            frame, in Enshroud, TransitionEffectGraceMs, EnshroudSpenderIds, allowCooldown: true);
     }
 
     internal static bool IsReaverOrExecutionerPending(ICombatFrame frame)
@@ -900,29 +892,20 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return false;
         }
 
-        var gluttonyPending = OpenerAndManualRecoveryPolicy.AwaitingFollowUp(
-            frame, Gluttony, TransitionEffectGraceMs, ReaverSpenderIds, allowCooldown: true);
-        if (gluttonyPending)
+        if (FollowUpGuard.IsAwaitingStatus(
+            frame, in Gluttony, TransitionEffectGraceMs, ReaverSpenderIds, allowCooldown: true))
+        {
             return true;
+        }
 
-        if (PendingEffectQuery.IsTransitionPending(frame, AvatarTriggerKeys, TransitionEffectGraceMs, ReaverSpenderIds))
-            return true;
+        // 仅在未紧邻夜游魂切割/钐割时允许化身系冷却起转回退，避免刚退出夜游魂附体时误判共组冷却。
+        var allowAvatarCooldown = !PendingEffectQuery.IsActionOnDebounce(frame, in LemuresSlice, AvatarRecastMs)
+            && !PendingEffectQuery.IsActionOnDebounce(frame, in LemuresScythe, AvatarRecastMs);
 
-        if (FrameQuery.TryFindLatestActiveAction(frame, AvatarTriggerKeys, TransitionEffectGraceMs, out _))
-            return false;
-
-        // 仅在未紧邻夜游魂切割/钐割时检查化身系冷却起转，避免刚退出夜游魂附体时误判共组冷却。
-        return !PendingEffectQuery.IsActionOnDebounce(frame, LemuresSlice.Key, AvatarRecastMs)
-            && !PendingEffectQuery.IsActionOnDebounce(frame, LemuresScythe.Key, AvatarRecastMs)
-            && (PendingEffectQuery.IsSingleChargeCooldownRecentlyStarted(
-                    frame, BloodStalk.Key, TransitionEffectGraceMs,
-                    [BloodStalkId, UnveiledGibbetId, UnveiledGallowsId, GrimSwatheId])
-                || PendingEffectQuery.IsSingleChargeCooldownRecentlyStarted(
-                    frame, UnveiledGibbet.Key, TransitionEffectGraceMs, [UnveiledGibbetId])
-                || PendingEffectQuery.IsSingleChargeCooldownRecentlyStarted(
-                    frame, UnveiledGallows.Key, TransitionEffectGraceMs, [UnveiledGallowsId])
-                || PendingEffectQuery.IsSingleChargeCooldownRecentlyStarted(
-                    frame, GrimSwathe.Key, TransitionEffectGraceMs, [GrimSwatheId]));
+        return FollowUpGuard.IsAwaitingStatus(frame, in BloodStalk, TransitionEffectGraceMs, ReaverSpenderIds, allowCooldown: allowAvatarCooldown)
+            || FollowUpGuard.IsAwaitingStatus(frame, in UnveiledGibbet, TransitionEffectGraceMs, ReaverSpenderIds, allowCooldown: allowAvatarCooldown)
+            || FollowUpGuard.IsAwaitingStatus(frame, in UnveiledGallows, TransitionEffectGraceMs, ReaverSpenderIds, allowCooldown: allowAvatarCooldown)
+            || FollowUpGuard.IsAwaitingStatus(frame, in GrimSwathe, TransitionEffectGraceMs, ReaverSpenderIds, allowCooldown: allowAvatarCooldown);
     }
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>

@@ -23,6 +23,12 @@ public sealed record ParsedValidationContext(
     /// <summary>已完成路径与存在性校验的脚本源码集合。</summary>
     public IReadOnlyList<TimelineScriptSource> ResolvedScriptSources { get; init; } = [];
 
+    /// <summary>从 <c>.job.json</c> 顶层 <c>"opener"</c> 块解析出的声明式起手覆写规格。</summary>
+    public TimelineOpenerOverrideSpec? JsonOpenerOverride { get; init; }
+
+    /// <summary>是否已在脚本计划提取阶段合并过 <see cref="JsonOpenerOverride"/>（避免重复合并）。</summary>
+    public bool OpenerMergedInExtraction { get; init; }
+
     /// <summary>共享编译后的脚本实例（可由 Runner 统一释放）。</summary>
     public CompiledTimelineScript? CompiledScript { get; init; }
 
@@ -77,7 +83,8 @@ public sealed record ParsedValidationContext(
 
 /// <summary>
 /// L1 校验器（结构与指纹）：委托宿主 <see cref="TimelineDocumentValidator"/>、
-/// <see cref="TimelineScheduleReader"/> 与 <see cref="TimelineScheduleHash"/>，校验 schema v4、
+/// <see cref="TimelineScheduleReader"/>、<see cref="TimelineOpenerSpecReader"/> 与 <see cref="TimelineScheduleHash"/>，
+/// 校验副本轴 schema v4 与职业轴 schema v5（含顶层 <c>"opener"</c> 声明及存在 <c>"opener"</c> 时允许空/省略 <c>scripts[]</c>）、
 /// 顶层字段白名单、职业轴与副本轴之间的 <c>encounterHash</c> 指纹匹配，以及 <c>scripts[]</c> 路径与存在性。
 /// </summary>
 public static class TimelineL1Validator
@@ -96,6 +103,7 @@ public static class TimelineL1Validator
         TimelineSchedule? schedule = null;
         string? encounterId = null;
         string? acrId = null;
+        TimelineOpenerOverrideSpec? jsonOpenerOverride = null;
         var scriptPaths = new List<string>();
         var resolvedSources = new List<TimelineScriptSource>();
         var encScriptPaths = new List<string>();
@@ -168,7 +176,11 @@ public static class TimelineL1Validator
                     ? kindEl.GetString()
                     : null;
                 var isEncounterOnly = encounterJson is null && (docKind == "encounter"
-                    || (docKind is null && !root.TryGetProperty("acrId", out _) && !root.TryGetProperty("scripts", out _) && root.TryGetProperty("schedule", out _)));
+                    || (docKind is null
+                        && !root.TryGetProperty("acrId", out _)
+                        && !root.TryGetProperty("scripts", out _)
+                        && !root.TryGetProperty("opener", out _)
+                        && root.TryGetProperty("schedule", out _)));
 
                 TimelineDocumentValidator.Validate(
                     root,
@@ -178,6 +190,13 @@ public static class TimelineL1Validator
 
                 if (root.TryGetProperty("acrId", out var acrEl) && acrEl.ValueKind == JsonValueKind.String)
                     acrId = acrEl.GetString();
+
+                if (!isEncounterOnly
+                    && root.TryGetProperty("opener", out var openerEl)
+                    && openerEl.ValueKind != JsonValueKind.Null)
+                {
+                    jsonOpenerOverride = TimelineOpenerSpecReader.Read(openerEl, origin);
+                }
 
                 if (schedule is null && root.TryGetProperty("schedule", out var inlineScheduleEl))
                 {
@@ -271,6 +290,7 @@ public static class TimelineL1Validator
             ScriptPaths = scriptPaths,
             ScriptOverrides = scriptOverrides,
             ResolvedScriptSources = resolvedSources,
+            JsonOpenerOverride = jsonOpenerOverride,
             EncounterScriptPaths = encScriptPaths,
             ResolvedEncounterScriptSources = resolvedEncSources,
         };

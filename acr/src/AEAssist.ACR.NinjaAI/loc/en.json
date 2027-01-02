@@ -1,6 +1,10 @@
 {
   "ai.nin.section.pull": "Pull Controls",
   "ai.nin.section.combat": "Combat Controls",
+  "ai.nin.opener.standard": "Standard Suiton Opener",
+  "ai.nin.opener.standard_desc": "16s+ refreshes Mudras with Hide if needed before -3.5s Suiton pull; 5s runs Suiton-only; 0s hands straight to priority rotation.",
+  "ai.nin.opener.doton_16s": "Doton + Hide Opener (16s)",
+  "ai.nin.opener.doton_16s_desc": "16s+ pre-casts Doton and Hide to reset charges before -3.5s Suiton pull; 5s falls back to Suiton-only; 0s hands to rotation.",
   "ai.nin.overlay.controls_title": "AI Controls",
   "ai.nin.overlay.hotkeys_title": "AI Hotkeys",
   "ai.nin.auto_ranged_filler": "Auto Throwing Dagger",

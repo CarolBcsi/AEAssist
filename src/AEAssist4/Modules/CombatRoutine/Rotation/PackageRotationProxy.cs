@@ -22,13 +22,12 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     private readonly ResolverContext _mitigationContext = new();
     private readonly ResolverContext _aoeTargetingContext = new();
     private readonly NamedCommandContext _commandContext = new();
-    private readonly PlanContext _planContext = new();
     private readonly LifecycleContext _updateContext = new();
     private readonly LifecycleContext _noticeContext = new();
     private readonly ExecutionEventContext _eventContext = new();
     private readonly Dictionary<string, InvocationIdentity> _resolverInvocations;
     private readonly Dictionary<string, InvocationIdentity> _commandInvocations;
-    private readonly Dictionary<(string PlanKey, string StepKey), InvocationIdentity> _planStepInvocations;
+    private readonly Dictionary<(string OpenerId, bool IsCountdown, string TrackId, string StepId), InvocationIdentity> _openerHookInvocations;
     private readonly InvocationIdentity _mitigationInvocation;
     private readonly InvocationIdentity _tankBusterInvocation;
     private readonly InvocationIdentity _aoeTargetingInvocation;
@@ -82,17 +81,42 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
             _commandInvocations[name] = new(metadata.Identity, InvocationKind.NamedCommand, name);
         }
 
-        var totalPlanSteps = 0;
-        for (var i = 0; i < metadata.Plans.Count; i++)
-            totalPlanSteps += metadata.Plans[i].Steps.Count;
-        _planStepInvocations = new(totalPlanSteps);
-        for (var p = 0; p < metadata.Plans.Count; p++)
+        var totalOpenerSteps = 0;
+        for (var i = 0; i < metadata.Openers.Count; i++)
         {
-            var plan = metadata.Plans[p];
-            for (var s = 0; s < plan.Steps.Count; s++)
+            var opener = metadata.Openers[i];
+            if (opener.Countdown is { } cd)
             {
-                var stepKey = plan.Steps[s].Key;
-                _planStepInvocations[(plan.Key, stepKey)] = new(metadata.Identity, InvocationKind.PlanStep, $"{plan.Key}:{stepKey}");
+                for (var t = 0; t < cd.Tracks.Count; t++)
+                    totalOpenerSteps += cd.Tracks[t].Steps.Count;
+            }
+            if (opener.CombatOpening is { } opening)
+                totalOpenerSteps += opening.Steps.Count;
+        }
+        _openerHookInvocations = new(totalOpenerSteps);
+        for (var i = 0; i < metadata.Openers.Count; i++)
+        {
+            var opener = metadata.Openers[i];
+            if (opener.Countdown is { } cd)
+            {
+                for (var t = 0; t < cd.Tracks.Count; t++)
+                {
+                    var track = cd.Tracks[t];
+                    var trackId = track.TrackId ?? string.Empty;
+                    for (var s = 0; s < track.Steps.Count; s++)
+                    {
+                        var stepId = track.Steps[s].StepId;
+                        _openerHookInvocations[(opener.Id, true, trackId, stepId)] = new(metadata.Identity, InvocationKind.OpenerHook, $"{opener.Id}:cd:{trackId}:{stepId}");
+                    }
+                }
+            }
+            if (opener.CombatOpening is { } opening)
+            {
+                for (var s = 0; s < opening.Steps.Count; s++)
+                {
+                    var stepId = opening.Steps[s].StepId;
+                    _openerHookInvocations[(opener.Id, false, string.Empty, stepId)] = new(metadata.Identity, InvocationKind.OpenerHook, $"{opener.Id}:op:{stepId}");
+                }
             }
         }
 
@@ -169,7 +193,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public string Kind => Metadata.Kind;
     public RotationContentKind ContentKind => Metadata.ContentKind;
     public IReadOnlyList<ResolverRegistration> ResolverRegistrations => _resolverRegistrations;
-    public IReadOnlyList<PlanDefinition> Plans => Metadata.Plans;
+    public IReadOnlyList<OpenerProgram> Openers => Metadata.Openers;
     public IReadOnlyList<Command> NamedCommands => Metadata.Commands;
     public PackageSessionKey SessionKey => _sessionKey;
     public ActionCatalog ActionCatalog => Metadata.ActionCatalog;
@@ -479,39 +503,90 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         }
     }
 
-    public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation)
+    public OpenerHookResult InvokeOpenerHook(
+        string openerId,
+        string stepId,
+        ICombatFrame frame,
+        int stepIndex,
+        int gcdElapsedCount,
+        OpenerPhase phase,
+        long epoch,
+        OpenerStepHook? directHook = null)
     {
-        // 未命中或回调失败视为 callback 故障 Abort。
-        if (Faulted || !_callbacks.Plans.TryGetValue(invocation.PlanKey, out var id))
-            return PlanStepResult.Abort(PlanAbortReason.CallbackFault);
-        if (!CanExecuteJob(frame.Player.JobId))
-            return PlanStepResult.Wait;
-        var identity = _planStepInvocations.TryGetValue((invocation.PlanKey, invocation.StepKey), out var cached)
+        var trackId = string.Empty;
+        if (phase == OpenerPhase.Countdown && _callbacks.OpenerHooks is { } hookMap)
+        {
+            string? matchedTrack = null;
+            var matches = 0;
+            foreach (var key in hookMap.Keys)
+            {
+                if (key.IsCountdown
+                    && string.Equals(key.OpenerId, openerId, StringComparison.Ordinal)
+                    && string.Equals(key.StepId, stepId, StringComparison.Ordinal))
+                {
+                    matchedTrack = key.TrackId;
+                    matches++;
+                    if (matches > 1)
+                        break;
+                }
+            }
+            if (matches == 1 && matchedTrack is not null)
+                trackId = matchedTrack;
+            else if (matches > 1 && directHook is not null)
+                return InvokeOpenerHook(openerId, OpenerSourceKind.None, string.Empty, stepId, frame, stepIndex, gcdElapsedCount, phase, epoch, directHook);
+        }
+
+        return InvokeOpenerHook(openerId, OpenerSourceKind.AcrPreset, trackId, stepId, frame, stepIndex, gcdElapsedCount, phase, epoch, directHook);
+    }
+
+    public OpenerHookResult InvokeOpenerHook(
+        string openerId,
+        OpenerSourceKind sourceKind,
+        string trackId,
+        string stepId,
+        ICombatFrame frame,
+        int stepIndex,
+        int gcdElapsedCount,
+        OpenerPhase phase,
+        long epoch,
+        OpenerStepHook? directHook)
+    {
+        if (Faulted || !CanExecuteJob(frame.Player.JobId))
+            return OpenerHookResult.CompleteOpener;
+
+        var isCountdown = phase == OpenerPhase.Countdown;
+        var normalizedTrackId = isCountdown ? (trackId ?? string.Empty) : string.Empty;
+        var hookKey = (openerId, isCountdown, normalizedTrackId, stepId);
+        var identity = sourceKind == OpenerSourceKind.AcrPreset && _openerHookInvocations.TryGetValue(hookKey, out var cached)
             ? cached
-            : Invocation(InvocationKind.PlanStep, $"{invocation.PlanKey}:{invocation.StepKey}");
-        var rented = _planContext.TryRentPlan(epoch, identity, invocation.ActivationId, invocation.StepKey, invocation.PreviousOutcome, invocation.RetryCount, SettingsValues, _facts, _mobilityLeaseSink);
-        PlanContext context;
-        if (rented)
+            : Invocation(InvocationKind.OpenerHook, stepId);
+        var settings = new DecisionSettingsRead(SettingsValues);
+
+        if (sourceKind == OpenerSourceKind.AcrPreset
+            && _callbacks.OpenerHooks is { } hookMap
+            && hookMap.TryGetValue(hookKey, out var id))
         {
-            context = _planContext;
+            var state = (Frame: frame, Settings: settings, StepIndex: stepIndex, StepId: stepId, GcdElapsedCount: gcdElapsedCount, Phase: phase, Epoch: epoch, Identity: identity);
+            var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.OpenerHook, in state,
+                static (callback, s) =>
+                {
+                    var context = new OpenerStepContext(s.Frame, s.Settings, s.StepIndex, s.StepId, s.GcdElapsedCount, s.Phase, s.Epoch, s.Identity);
+                    return ((OpenerStepHook)callback)(in context);
+                });
+            Observe(result);
+            return result.Succeeded ? result.Value : OpenerHookResult.CompleteOpener;
         }
-        else
-        {
-            context = new PlanContext(epoch, identity, invocation.ActivationId, invocation.StepKey, invocation.PreviousOutcome, invocation.RetryCount, SettingsValues, _facts);
-            context.SetMobilityLeaseSink(_mobilityLeaseSink);
-        }
+
+        if (directHook is null)
+            return OpenerHookResult.Wait;
         try
         {
-            var state = (Frame: frame, Context: context);
-            var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.PlanStep, in state,
-                static (callback, s) => ((PlanStepCallback)callback)(s.Frame, s.Context));
-            Observe(result);
-            return result.Succeeded ? result.Value : PlanStepResult.Abort(PlanAbortReason.CallbackFault);
+            var context = new OpenerStepContext(frame, settings, stepIndex, stepId, gcdElapsedCount, phase, epoch, identity);
+            return directHook(in context);
         }
-        finally
+        catch
         {
-            if (rented)
-                _planContext.Release();
+            return OpenerHookResult.CompleteOpener;
         }
     }
 
@@ -696,7 +771,8 @@ public sealed class PackageCallbackMap
     public bool ManagesAutoTrueNorth { get; init; }
     public required Dictionary<string, CallbackId> Resolvers { get; init; }
     public required Dictionary<string, CallbackId> Commands { get; init; }
-    public required Dictionary<string, CallbackId> Plans { get; init; }
+    /// <summary>起手步骤动态钩子 cell 映射（(openerId, isCountdown, trackId, stepId) → cell）；未声明为 null。</summary>
+    public Dictionary<(string OpenerId, bool IsCountdown, string TrackId, string StepId), CallbackId>? OpenerHooks { get; init; }
     /// <summary>"进入"通知 cell；作者没声明 OnEnter 时为 null。</summary>
     public CallbackId? Enter { get; init; }
     /// <summary>"退出"通知 cell；作者没声明 OnExit 时为 null。它是关闭阶段唯一被放行的 cell。</summary>

@@ -23,8 +23,8 @@ public sealed class RotationManager : IDisposable
 {
     public const int ActionStateCapacity = 256;
     public const int ResolverCapacity = 256;
-    public const int PlanCapacity = 64;
-    public const int PlanStepCapacity = 512;
+    public const int OpenerCapacity = 64;
+    public const int OpenerStepCapacity = 512;
     public const int CommandCapacity = 128;
     public const int FactCapacity = 32;
     private readonly ICombatRoutineService _combatRoutine;
@@ -590,9 +590,9 @@ public sealed class RotationManager : IDisposable
                 // v1/v2 包声明 v3 协作能力（WithCandidates/WithOutlook）整目录拒绝：不降级启用，也不静默忽略声明。
                 RotationCandidateValidator.ValidateCollaborationCapabilities(frozen, declaredContractVersion);
                 var resolverRegistrations = frozen.Resolvers.ToArray();
-                var plans = frozen.Plans.ToArray();
+                var openers = frozen.Openers.ToArray();
                 var namedCommands = frozen.Commands.ToArray();
-                RotationCandidateValidator.ValidateRegistrations(resolverRegistrations, plans, namedCommands);
+                RotationCandidateValidator.ValidateRegistrations(resolverRegistrations, openers, namedCommands);
                 var identity = new RotationIdentity(packageId, definition.RotationId);
                 var settingsDirectory = ResolveSettingsDirectory(identity);
                 Directory.CreateDirectory(settingsDirectory);
@@ -609,7 +609,7 @@ public sealed class RotationManager : IDisposable
                 var factStore = new RotationFactStore(frozen.Facts, _timeline);
                 // 不把 frozen.CustomUiTabs 实例传进 RotationMetadata：自定义页签通过 registry 租约回调派发，
                 // 避免元数据长期持有旧包 ALC 中的 ICustomUiTab 实例引用阻塞卸载。
-                var metadata = new RotationMetadata(identity, definition.Name, definition.Author, definition.SupportedJobs.ToArray(), definition.MinLevel, definition.MaxLevel, definition.Kind, resolverRegistrations, plans, namedCommands, frozen.ActionCatalog)
+                var metadata = new RotationMetadata(identity, definition.Name, definition.Author, definition.SupportedJobs.ToArray(), definition.MinLevel, definition.MaxLevel, definition.Kind, resolverRegistrations, openers, namedCommands, frozen.ActionCatalog)
                 {
                     ContentKind = definition.ContentKind,
                     ContractVersion = declaredContractVersion,
@@ -669,11 +669,37 @@ public sealed class RotationManager : IDisposable
         var commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal);
         foreach (var kv in rotation.CommandHandlers)
             commands[kv.Key] = _registry.Register(sessionKey, PackageCallbackKind.NamedCommand, kv.Value);
-        var plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal);
-        foreach (var plan in rotation.Plans)
+        Dictionary<(string OpenerId, bool IsCountdown, string TrackId, string StepId), CallbackId>? openerHooks = null;
+        for (var i = 0; i < rotation.Openers.Count; i++)
         {
-            if (plan.Callback is { } callback)
-                plans[plan.Key] = _registry.Register(sessionKey, PackageCallbackKind.PlanStep, callback);
+            var opener = rotation.Openers[i];
+            if (opener.Countdown is { } cd)
+            {
+                for (var t = 0; t < cd.Tracks.Count; t++)
+                {
+                    var track = cd.Tracks[t];
+                    var trackId = track.TrackId ?? string.Empty;
+                    for (var s = 0; s < track.Steps.Count; s++)
+                    {
+                        if (track.Steps[s].Hook is { } hook)
+                        {
+                            openerHooks ??= new();
+                            openerHooks[(opener.Id, true, trackId, track.Steps[s].StepId)] = _registry.Register(sessionKey, PackageCallbackKind.OpenerHook, hook);
+                        }
+                    }
+                }
+            }
+            if (opener.CombatOpening is { } opening)
+            {
+                for (var s = 0; s < opening.Steps.Count; s++)
+                {
+                    if (opening.Steps[s].Hook is { } hook)
+                    {
+                        openerHooks ??= new();
+                        openerHooks[(opener.Id, false, string.Empty, opening.Steps[s].StepId)] = _registry.Register(sessionKey, PackageCallbackKind.OpenerHook, hook);
+                    }
+                }
+            }
         }
         // 三个时机的 kind 必须与注册的这个 cell 一一对应：PackageInvocationRegistry 用 kind 复核
         // 接线，注册错了不会报错，只会让对应回调静默不派发（Enter/Exit 的 kind 还是关闭期的放行凭据）。
@@ -717,7 +743,7 @@ public sealed class RotationManager : IDisposable
             candidateAccepted[candidate.ResolverKey] = _registry.Register(sessionKey, PackageCallbackKind.CandidateAccepted, candidate.Accepted);
         }
         CallbackId? outlook = rotation.Outlook is null ? null : _registry.Register(sessionKey, PackageCallbackKind.Outlook, rotation.Outlook);
-        return new PackageCallbackMap { Resolvers = resolvers, Commands = commands, Plans = plans, Enter = enter, Exit = exit, Update = update,
+        return new PackageCallbackMap { Resolvers = resolvers, Commands = commands, OpenerHooks = openerHooks, Enter = enter, Exit = exit, Update = update,
             ExecutionEvent = executionEvent, AoeTargeting = targeting, Mitigation = mitigation, TankBusterMitigation = tankBusterMitigation,
             IncludePartyTankBusterTargets = rotation.IncludePartyTankBusterTargets,
             ManagesAutoTrueNorth = rotation.ManagesAutoTrueNorth,

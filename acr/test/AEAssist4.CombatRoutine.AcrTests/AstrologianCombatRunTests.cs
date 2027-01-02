@@ -584,7 +584,7 @@ public sealed class AstrologianCombatRunTests
     public void CountdownPlacesStarBeforePullAndReservesTheNextOneForSecondDivination()
     {
         var world = World();
-        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 8_000 });
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 10_000 });
         var self = Self();
         var enemy = Hostile(Enemy, 3, dummy: true);
         world.SetEntities([self with { Snapshot = self.Snapshot with { InCombat = false } },
@@ -596,7 +596,7 @@ public sealed class AstrologianCombatRunTests
             combat.IsEnabled = true;
             var stars = new HashSet<long>();
             var buffs = new HashSet<long>();
-            for (var elapsed = -8_000; elapsed < 145_000; elapsed += 100)
+            for (var elapsed = -10_000; elapsed < 145_000; elapsed += 100)
             {
                 world.Advance(100);
                 if (elapsed == 0)
@@ -622,7 +622,8 @@ public sealed class AstrologianCombatRunTests
             }
             Assert.Equal(2, stars.Count);
             Assert.Equal(2, buffs.Count);
-            Assert.InRange(buffs.Min() - stars.Min(), 8_000L, 13_000L);
+            // v4 倒计时起手在 -10s（或进入 8s 倒计时时于 -8s）即落首颗地星，因此距首轮 4.5s 占卜间隔约 12s..15s。
+            Assert.InRange(buffs.Min() - stars.Min(), 8_000L, 15_000L);
             Assert.InRange(buffs.Max() - stars.Max(), 7_000L, 13_000L);
             return true;
         }, linked: true);
@@ -681,19 +682,23 @@ public sealed class AstrologianCombatRunTests
     }
 
     [Fact]
-    public void StarPrepullUsesCurrentHostileAndWaitsUntilFiveAndAHalfSeconds()
+    public void StarPrepullUsesCurrentHostileAndTriggersInTenSecondCountdownTrack()
     {
         InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
         {
-            var pull = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Always).Key;
+            var opener = Assert.Single(rotation.Openers);
+            var track10s = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "10s");
+            var starStep = Assert.Single(track10s.Steps, s => s.StepId == "earthly-star");
+            Assert.Equal(10_000, starStep.TriggerAtRemainingMs);
+
             var frame = WithStarTarget(default(CombatFrame) with
             {
-                Header = new(500, 1, 1),
+                Header = new(1_000, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    ObjectId = 1, JobId = JobId.Astrologian, Level = 100, IsDead = false, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
+                    ObjectId = 1, JobId = JobId.Astrologian, Level = 100, IsDead = false, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f, IsMoving = true
                 },
-                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 6_000 },
+                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 5_500, CountdownState = CountdownLifecycleState.Active },
                 ActionStates = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is DivinationId or EarthlyStarId)
                     .Select(e => default(ActionStateSnapshot) with
                     {
@@ -701,18 +706,12 @@ public sealed class AstrologianCombatRunTests
                         ResolvedId = e.CanonicalId, IsUnlocked = true, IsUsable = true, CooldownRemainingMs = 0
                     }).ToArray()
             });
+            frame = frame with { Entities = new[] { frame.Entities.Span[0] with { IsBoss = false, IsDummy = false } } };
             var epoch = combat.Snapshot.Epoch;
-            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, pull, epoch).Outcome);
-            frame = frame with { Header = new(1_000, 1, 1), Encounter = frame.Encounter with { CountdownRemainingMs = 5_500 } };
-            frame = frame with
-            {
-                Player = frame.Player with { IsMoving = true },
-                Entities = new[] { frame.Entities.Span[0] with { IsBoss = false, IsDummy = false } }
-            };
-            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame with { CurrentTarget = default }, pull, epoch).Outcome);
-            var placed = rotation.Resolve(frame, pull, epoch);
+            Assert.Equal(OpenerHookOutcome.Skip, rotation.InvokeOpenerHook(opener.Id, starStep.StepId, frame with { CurrentTarget = default }, 1, 0, OpenerPhase.Countdown, epoch, starStep.Hook).Outcome);
+            var placed = rotation.InvokeOpenerHook(opener.Id, starStep.StepId, frame, 1, 0, OpenerPhase.Countdown, epoch, starStep.Hook);
+            Assert.Equal(OpenerHookOutcome.Execute, placed.Outcome);
             Assert.Equal("earthly-star", placed.Intent.ActionKey.Value);
-            Assert.True(placed.Intent.PrePull);
             Assert.Equal(ActionTarget.ForLocation(new Vector3(8, 0, 0)), placed.Intent.Target);
             return true;
         }, linked: true);
@@ -1153,7 +1152,6 @@ public sealed class AstrologianCombatRunTests
         {
             var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:astrologian-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
-            var countdownKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Always).Key;
             var ally = Ally(FirstAlly, 2, 20, 4, JobId.Paladin, JobRole.Tank);
 
             var baseFrame = WithStarTarget(default(CombatFrame) with
@@ -1199,9 +1197,14 @@ public sealed class AstrologianCombatRunTests
 
             var countdown = afterUse with
             {
-                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 4_000 }
+                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 4_000, CountdownState = CountdownLifecycleState.Active }
             };
-            Assert.Equal(wait, rotation.Resolve(countdown, countdownKey, combat.Snapshot.Epoch).Outcome == ResolverOutcome.StopLane);
+            var opener = Assert.Single(rotation.Openers);
+            var starStep = Assert.Single(
+                Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "10s").Steps,
+                s => s.StepId == "earthly-star");
+            var starOutcome = rotation.InvokeOpenerHook(opener.Id, starStep.StepId, countdown, 1, 0, OpenerPhase.Countdown, combat.Snapshot.Epoch, starStep.Hook).Outcome;
+            Assert.Equal(wait ? OpenerHookOutcome.Wait : OpenerHookOutcome.Execute, starOutcome);
             return true;
         }, linked: true);
     }
@@ -1796,7 +1799,7 @@ public sealed class AstrologianCombatRunTests
             Assert.Equal(ResolverOutcome.Execute, pullResult.Outcome);
             Assert.Equal(AstrologianActions.AstralDraw.Key, pullResult.Intent.ActionKey);
 
-            // 2. 倒计时 <= 1.5s 预读落陷凶星。
+            // 2. v4 起手轨道动态预读落陷凶星。
             var prePullStates = states.ToArray();
             for (var i = 0; i < prePullStates.Length; i++)
             {
@@ -1805,17 +1808,18 @@ public sealed class AstrologianCombatRunTests
             }
             var prePullFrame = outOfCombatEmpty with
             {
+                Encounter = outOfCombatEmpty.Encounter with { CountdownRemainingMs = 1_400, CountdownState = CountdownLifecycleState.Active },
                 Entities = new[] { Self().Snapshot, Hostile(Enemy, 10, dummy: true).Snapshot with { InCombat = false } },
                 ActionStates = prePullStates,
                 ExecutionWindow = new ExecutionWindow(0, 2_500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, false)
-                {
-                    PrePullOpenMs = 1_400
-                }
             };
-            var prePullResult = rotation.Resolve(prePullFrame, gcdKey, epoch);
-            Assert.Equal(ResolverOutcome.Execute, prePullResult.Outcome);
+            var opener = Assert.Single(rotation.Openers);
+            var precastStep = Assert.Single(
+                Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "5s").Steps,
+                s => s.StepId == "precast");
+            var prePullResult = rotation.InvokeOpenerHook(opener.Id, precastStep.StepId, prePullFrame, 0, 0, OpenerPhase.Countdown, epoch, precastStep.Hook);
+            Assert.Equal(OpenerHookOutcome.Execute, prePullResult.Outcome);
             Assert.Equal(AstrologianActions.Filler.Key, prePullResult.Intent.ActionKey);
-            Assert.True(prePullResult.Intent.PrePull);
 
             // 3. 3 目标首领下即使中重力可用，仍对未挂焚灼的副目标补焚灼（700p > 420p）。
             var boss1 = Hostile(Enemy, 3, dummy: true).Snapshot;
@@ -2420,7 +2424,6 @@ public sealed class AstrologianCombatRunTests
         InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
         {
             var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
-            var pull = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Always).Key;
             var epoch = combat.Snapshot.Epoch;
             var states = rotation.ActionCatalog.Entries
                 .Where(e => e.CanonicalId is EarthlyStarId or DivinationId)
@@ -2488,15 +2491,19 @@ public sealed class AstrologianCombatRunTests
             Assert.True(HorizontalDistance(northLoc, bossPos) <= 20f + 20f);
             Assert.All(northAllies, a => Assert.True(HorizontalDistance(northLoc, a.PositionYalms!.Value) - 0.5f <= 20f));
 
-            // 倒计时预放（占卜地星）也应复用该逻辑而非丢在 (100,0,78)。
+            // 倒计时预放（v4 起手轨道地星）也应复用该逻辑而非丢在 (100,0,78)。
             var countdownFrame = normalFrame with
             {
                 Header = new(4_000, 1, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 5_500, IsHighEndDuty = true }
+                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 5_500, CountdownState = CountdownLifecycleState.Active, IsHighEndDuty = true }
             };
-            var countdownRes = rotation.Resolve(countdownFrame, pull, epoch);
+            var opener = Assert.Single(rotation.Openers);
+            var starStep = Assert.Single(
+                Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "10s").Steps,
+                s => s.StepId == "earthly-star");
+            var countdownRes = rotation.InvokeOpenerHook(opener.Id, starStep.StepId, countdownFrame, 1, 0, OpenerPhase.Countdown, epoch, starStep.Hook);
+            Assert.Equal(OpenerHookOutcome.Execute, countdownRes.Outcome);
             Assert.Equal("earthly-star", countdownRes.Intent.ActionKey.Value);
-            Assert.True(countdownRes.Intent.PrePull);
             var countdownLoc = countdownRes.Intent.Target.Location;
             Assert.NotEqual(bossPos, countdownLoc);
             Assert.True(HorizontalDistance(countdownLoc, bossPos) <= 20f + 20f);

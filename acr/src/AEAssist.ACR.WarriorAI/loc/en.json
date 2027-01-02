@@ -53,5 +53,7 @@
   "ai.war.short.auto_ranged_filler": "Tomahawk",
   "ai.war.auto_ranged_filler_hint": "Automatically uses Tomahawk when out of melee range (countdown pulls and dungeon auto-pull are unaffected).",
   "ai.war.ranged_filler_gcd_window_ms": "Tomahawk queue window (ms)",
-  "ai.war.ranged_filler_gcd_window_ms_hint": "Waits until remaining GCD is at or below this value before queuing Tomahawk when disengaged (default 150 ms; lower reduces early throws when returning to melee, higher helps with latency)."
+  "ai.war.ranged_filler_gcd_window_ms_hint": "Waits until remaining GCD is at or below this value before queuing Tomahawk when disengaged (default 150 ms; lower reduces early throws when returning to melee, higher helps with latency).",
+  "ai.war.opener.standard": "Standard (Tomahawk Pull)",
+  "ai.war.opener.pre_pot": "Pre-Potion (Tomahawk Pull)"
 }

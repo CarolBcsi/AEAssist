@@ -109,7 +109,7 @@ internal readonly ref struct DarkKnightGcdContext(
         || HasStatus(Frame, BloodWeaponStatus);
 
     public bool DeliriumPending => !HasDeliriumOrBloodWeaponStatus
-        && PendingEffectQuery.IsTransitionPending(Frame, BloodWeapon.Key, 1_500);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in BloodWeapon, 1_500, DeliriumFollowUpIds);
 
     public DungeonPackMetrics Pack => Policy.GetPackMetrics(Frame, Target);
     public bool HoldBurstForDyingTrash => Target is { } t

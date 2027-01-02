@@ -177,8 +177,7 @@ internal static class NinjaOgcdRules
         if (ctx.Level < HideLevel
             || ctx.Level < TenLevel
             || ctx.InCombat
-            || TargetSelection.PhaseOf(ctx.Frame) == TargetSelectionPhase.Countdown
-            || ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0
+            || OpenerStateQuery.WaitingForPull(ctx.Frame)
             || ctx.Frame.Player.IsDead == true
             || ctx.Frame.Encounter.IsBetweenAreas == true
             || ctx.Frame.Encounter.DutyState == DutyState.Complete
@@ -593,8 +592,7 @@ internal static class NinjaOgcdRules
 
         var mini = ctx.BuildMiniState();
         var aboutToOvercapFinisher = ctx.EffectiveNinki >= NinkiCap - 20
-            && ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: var lastComboId }
-            && lastComboId == GustSlash.CanonicalId;
+            && NinjaPolicy.CurrentCombo(ctx.Frame) == GustSlash.CanonicalId;
         var burstExpectedInMs = ctx.BurstClock.ExpectedInMs;
         var nearBurstNinkiCap = burstExpectedInMs is > 0 and <= 2_500 && !aboutToOvercapFinisher
             ? 90

@@ -38,11 +38,8 @@ internal readonly ref struct MonkGcdContext
         EvalMode = evalMode;
 
         var target = aimedAt ?? MonkPolicy.AttackTarget(frame);
-        var inCountdown = TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
-            || frame.ExecutionWindow.PrePullOpenMs is > 0
-            || frame.Encounter.CountdownRemainingMs is > 0;
-        var pullWindowFallback = frame.ExecutionWindow.PullWindowOpen
-            && frame.ExecutionWindow.PrePullOpenMs is not > 0;
+        var inCountdown = OpenerStateQuery.WaitingForPull(frame);
+        var pullWindowFallback = OpenerStateQuery.CanPullAtZero(frame, allowEarlyPull: false, leadMs: 0);
         var targetEngagedOutsideCountdown = !inCountdown
             && (target is { InCombat: true } || FrameQuery.IsCurrentTargetInCombat(frame));
         IsPullOnlyPhase = !pullWindowFallback

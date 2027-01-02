@@ -147,8 +147,6 @@ public readonly ref struct BardContext
 
     public long TimeToNextBurstMs => ComputeTimeToNextBurstMs();
 
-    public bool IsPrePull => Frame.ExecutionWindow.PrePullOpenMs is > 0;
-    public long? PrePullOpenMs => Frame.ExecutionWindow.PrePullOpenMs;
     public bool CanSubmitGcd => Frame.ExecutionWindow.CanSubmitGcd;
     public bool CanSubmitOgcd => Frame.ExecutionWindow.CanSubmitOgcd;
     public bool CanSubmitIdleOgcd => Frame.ExecutionWindow.CanSubmitIdleOgcd;
@@ -223,10 +221,10 @@ public readonly ref struct BardContext
         ReadCooldownMs(Frame, action, fallback);
 
     /// <summary>构造针对指定目标的 GCD 提交意图。</summary>
-    public ResolverResult Gcd(BardAction action, ulong targetObjectId, bool prePull = false)
+    public ResolverResult Gcd(BardAction action, ulong targetObjectId)
     {
         ref readonly var entry = ref BardActions.EntryOf(action);
-        return IntentBuild.Gcd(entry.Key, ActionTarget.ForObjectId(targetObjectId), prePull);
+        return IntentBuild.Gcd(entry.Key, ActionTarget.ForObjectId(targetObjectId));
     }
 
     /// <summary>构造针对自身或主目标的 oGCD 提交意图。</summary>

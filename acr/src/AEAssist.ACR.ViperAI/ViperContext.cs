@@ -125,9 +125,12 @@ internal readonly ref struct ViperContext
     public long ReadyToReawakenMs => Remaining(Frame, ReadyToReawakenStatus);
     public bool IsSerpentsIrePending =>
         !HasStatus(Frame, ReadyToReawakenStatus)
-        && PendingEffectQuery.IsTransitionPending(Frame, SerpentsIre.Key, SerpentsIreGraceMs, ReawakenFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in SerpentsIre, SerpentsIreGraceMs, ReawakenFollowUpIds);
     public byte MaxTribute => Level >= OuroborosLevel ? AnguineTributeCap : BaseAnguineTributeCap;
     public bool InReawakenWindow => ReawakenedMs > 0 && Gauge.AnguineTribute > 0;
+    public bool IsReawakenPending =>
+        !InReawakenWindow
+        && FollowUpGuard.IsAwaitingStatus(Frame, in Reawaken, ReawakenGraceMs, ReawakenSpenderIds, allowCooldown: false);
 
     public bool InOwnBurst => ReawakenedMs > 0
         || ReadyToReawakenMs > 0
@@ -188,7 +191,7 @@ internal readonly ref struct ViperContext
         }
     }
 
-    public bool AllowStandardGcd => !InReawakenWindow && !YieldForFollowup;
+    public bool AllowStandardGcd => !InReawakenWindow && !IsReawakenPending && !YieldForFollowup;
 
     public bool AllowWrithingSnap
     {
@@ -210,20 +213,17 @@ internal readonly ref struct ViperContext
 
     public bool AllowMeleeOrAoe => AllowStandardGcd && (MeleeReach || (Aoe && !InCoilCombo));
 
-    public bool AllowCountdownZeroPull => HasTarget
-        && TargetQuery.IsBossOrHighEndTarget(Frame, in Target)
-        && Frame.Encounter.CountdownRemainingMs is >= 0 and <= CountdownLeadMs;
-
-    public bool AllowPullWindowFallback => Frame.ExecutionWindow.PullWindowOpen
-        && Frame.ExecutionWindow.PrePullOpenMs is not > 0;
+    public bool AllowCountdownZeroPull =>
+        OpenerStateQuery.CanPullAtZero(Frame, HasTarget && TargetQuery.IsBossOrHighEndTarget(Frame, in Target), CountdownLeadMs);
 
     public bool BypassedOutOfCombatForPull => !InCombat
         && !Frame.IsProactiveAttack
         && !FrameQuery.IsCurrentTargetInCombat(Frame);
 
     public bool IsPrePullBlocked => EvalMode == GcdEvalMode.Execute
-        && (Frame.ExecutionWindow.PrePullOpenMs is > 0
-            || (BypassedOutOfCombatForPull && !AllowCountdownZeroPull && !AllowPullWindowFallback));
+        && !OpenerStateQuery.CanPullAtZero(Frame, allowEarlyPull: false, leadMs: 0)
+        && (OpenerStateQuery.WaitingForPull(Frame)
+            || (BypassedOutOfCombatForPull && !AllowCountdownZeroPull));
 
     /// <summary>构建用于第 2 层微前瞻及残差特征求值的栈上紧凑快照（零堆分配）。</summary>
     public ViperMiniState BuildMiniState()

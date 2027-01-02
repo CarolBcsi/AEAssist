@@ -91,4 +91,10 @@ public readonly record struct CombatFrame(
 
     /// <summary>小队内是否存在任意一名打断技能已就绪的存活成员。</summary>
     public bool AnyPartyInterruptReady { get; init; }
+
+    /// <summary>起手运行时只读状态快照（零堆分配）。</summary>
+    public OpenerRuntimeSnapshot Opener { get; init; }
+
+    /// <summary>手动介入只读状态快照（零堆分配）。</summary>
+    public ManualInterventionSnapshot ManualIntervention { get; init; }
 }

@@ -1,6 +1,10 @@
 {
   "ai.nin.section.pull": "开怪设置",
   "ai.nin.section.combat": "战斗控制",
+  "ai.nin.opener.standard": "标准水遁起手",
+  "ai.nin.opener.standard_desc": "16秒及以上倒计时缺印时自动隐遁刷新后接 -3.5 秒水遁开怪；5秒纯水遁；0秒交还常规循环。",
+  "ai.nin.opener.doton_16s": "土遁+隐遁起手（16s）",
+  "ai.nin.opener.doton_16s_desc": "16秒及以上倒计时预铺土遁并隐遁重置充能，再接 -3.5 秒水遁开怪；5秒回退纯水遁；0秒交还常规循环。",
   "ai.nin.overlay.controls_title": "AI 控制",
   "ai.nin.overlay.hotkeys_title": "AI 热键",
   "ai.nin.auto_ranged_filler": "自动飞刀",

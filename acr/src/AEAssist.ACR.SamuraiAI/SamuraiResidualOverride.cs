@@ -767,7 +767,7 @@ internal static class SamuraiResidualOverride
         ctx.HasKaeshiGokenReady;
 
     private static uint LastComboId(ICombatFrame frame) =>
-        frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+        SamuraiPolicy.CurrentCombo(frame);
 
     private static bool IsStarterCombo(ICombatFrame frame)
     {

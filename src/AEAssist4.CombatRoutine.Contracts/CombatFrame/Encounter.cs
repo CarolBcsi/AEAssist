@@ -25,6 +25,23 @@ public enum DutyState : byte
     Complete
 }
 
+/// <summary>开怪倒计时统一时钟的生命周期状态。</summary>
+public enum CountdownLifecycleState : byte
+{
+    /// <summary>未处于倒计时。</summary>
+    Inactive = 0,
+    /// <summary>倒计时正常进行中。</summary>
+    Active = 1,
+    /// <summary>倒计时自然归零。</summary>
+    NaturalZero = 2,
+    /// <summary>倒计时被提前取消。</summary>
+    Cancelled = 3,
+    /// <summary>倒计时被重启或重置为更长剩余时间。</summary>
+    Restarted = 4,
+    /// <summary>倒计时尚未归零即提前进入战斗（抢开）。</summary>
+    EarlyPulled = 5
+}
+
 /// <summary>
 /// 当前遭遇快照。新增事实加在下面的体属性里（具名 <c>init</c>），不要动主构造器。
 /// </summary>
@@ -68,4 +85,12 @@ public readonly record struct EncounterSnapshot(
     public ushort? ActiveFateId { get; init; }
     // 副本战斗模式覆盖（自动/日常/高难）。
     public CombatDutyMode DutyMode { get; init; }
+    /// <summary>开怪倒计时统一时钟状态。</summary>
+    public CountdownLifecycleState CountdownState { get; init; }
+    /// <summary>倒计时单调代次（每次新倒计时或重开递增）。</summary>
+    public long CountdownGeneration { get; init; }
+    /// <summary>本次倒计时的初始观测总时长（毫秒）；无倒计时时为 null。</summary>
+    public long? CountdownInitialMs { get; init; }
+    /// <summary>是否处于倒计时自然归零后的开怪衔接窗口（默认 3000ms）。</summary>
+    public bool PullWindowOpen { get; init; }
 }

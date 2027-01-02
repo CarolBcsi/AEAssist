@@ -68,8 +68,10 @@ internal sealed class WhiteMageStackPlenary
             if (entry.Sequence <= _lastHealSequence || entry.OccurredAtMs < _sinceMs
                 || entry.ActorObjectId != frame.Player.ObjectId || entry.State != ExecutionHistoryState.Confirmed)
                 continue;
-            if (entry.ActionKey == Rapture.Key || entry.ActionKey == CureIII.Key
-                || entry.ActionKey == MedicaII.Key || entry.ActionKey == Medica.Key)
+            if (PendingResourceQuery.MatchesAction(frame, in entry, in Rapture)
+                || PendingResourceQuery.MatchesAction(frame, in entry, in CureIII)
+                || PendingResourceQuery.MatchesAction(frame, in entry, in MedicaII)
+                || PendingResourceQuery.MatchesAction(frame, in entry, in Medica))
             {
                 _lastHealSequence = entry.Sequence;
                 _count = 0;

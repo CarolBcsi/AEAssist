@@ -15,9 +15,9 @@ internal static class BaseClassSupport
     /// <summary>即刻咏唱状态 ID。</summary>
     public const uint SwiftcastStatusId = 167u;
 
-    /// <summary>返回当前有效连击的上一段动作 ID（无有效连击时为 0）。</summary>
-    public static uint ActiveCombo(ICombatFrame frame) =>
-        frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0u;
+    /// <summary>返回当前有效连击的上一段动作 ID（结合近期已确认的手动与热键施法消除 1 帧滞后，无有效连击时为 0）。</summary>
+    public static uint ActiveCombo(ICombatFrame frame, ReadOnlySpan<uint> comboLinks) =>
+        ComboStateQuery.EffectiveComboAction(frame, comboLinks);
 
     /// <summary>返回目标身上由本地玩家施加的指定状态剩余毫秒数（无有效条目时为 0）。</summary>
     public static long OwnStatusRemainingMs(ICombatFrame frame, ulong targetObjectId, uint statusId)

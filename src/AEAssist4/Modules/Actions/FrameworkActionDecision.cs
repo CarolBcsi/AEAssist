@@ -264,7 +264,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             return null;
 
         return new(new(TankStanceKey, ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.Self,
-            Source: "host.action", PrePull: true), entry.ActionId);
+            Source: "host.action"), entry.ActionId);
     }
 
     // 未转职的基础职业不在内置职业目录里，用它们共用的盾姿兜底。

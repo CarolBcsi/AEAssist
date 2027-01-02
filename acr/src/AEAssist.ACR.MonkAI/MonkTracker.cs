@@ -183,7 +183,10 @@ internal sealed class MonkTracker
             var ownBurstActive = hasBrotherhood
                 ? FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, BrotherhoodStatus) is > 0
                 : FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, RiddleOfFireStatus) is > 0;
-            _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+            if (hasBrotherhood)
+                _burstCadence.ObserveOwnBurst(frame, ownBurstActive, in Brotherhood);
+            else
+                _burstCadence.ObserveOwnBurst(frame, ownBurstActive, in RiddleOfFire);
         }
         else
         {
@@ -305,10 +308,10 @@ internal sealed class MonkTracker
             var pendingKind = _pendingBlitzKind != BlitzTargetKind.None
                 ? _pendingBlitzKind
                 : ResolveRecentMasterfulBlitzKind(frame);
-            var recentMasterfulBlitz = FrameQuery.RecentlyUsedAction(frame, MasterfulBlitz.Key, 1_500);
+            var recentMasterfulBlitz = PendingResourceQuery.HasRecentActiveAction(frame, in MasterfulBlitz, 1_500);
             var consumedBoth = ((_prevNadi & MonkNadi.Lunar) != 0 && (_prevNadi & MonkNadi.Solar) != 0)
-                || FrameQuery.RecentlyUsedAction(frame, PhantomRush.Key, 1_500)
-                || FrameQuery.RecentlyUsedAction(frame, TornadoKick.Key, 1_500)
+                || PendingResourceQuery.HasRecentActiveAction(frame, in PhantomRush, 1_500)
+                || PendingResourceQuery.HasRecentActiveAction(frame, in TornadoKick, 1_500)
                 || (pendingKind == BlitzTargetKind.Phantom && recentMasterfulBlitz);
             if (consumedBoth)
             {
@@ -317,9 +320,9 @@ internal sealed class MonkTracker
                 _pendingBlitzKind = BlitzTargetKind.None;
             }
             else if (_prevNadi == MonkNadi.Lunar
-                && (FrameQuery.RecentlyUsedAction(frame, RisingPhoenix.Key, 1_500)
-                    || FrameQuery.RecentlyUsedAction(frame, FlintStrike.Key, 1_500)
-                    || FrameQuery.RecentlyUsedAction(frame, CelestialRevolution.Key, 1_500)
+                && (PendingResourceQuery.HasRecentActiveAction(frame, in RisingPhoenix, 1_500)
+                    || PendingResourceQuery.HasRecentActiveAction(frame, in FlintStrike, 1_500)
+                    || PendingResourceQuery.HasRecentActiveAction(frame, in CelestialRevolution, 1_500)
                     || (pendingKind is BlitzTargetKind.Solar or BlitzTargetKind.Celestial && recentMasterfulBlitz)))
             {
                 _lunarOpen = true;
@@ -327,9 +330,9 @@ internal sealed class MonkTracker
                 _pendingBlitzKind = BlitzTargetKind.None;
             }
             else if (_prevNadi == MonkNadi.Solar
-                && (FrameQuery.RecentlyUsedAction(frame, ElixirBurst.Key, 1_500)
-                    || FrameQuery.RecentlyUsedAction(frame, ElixirField.Key, 1_500)
-                    || FrameQuery.RecentlyUsedAction(frame, CelestialRevolution.Key, 1_500)
+                && (PendingResourceQuery.HasRecentActiveAction(frame, in ElixirBurst, 1_500)
+                    || PendingResourceQuery.HasRecentActiveAction(frame, in ElixirField, 1_500)
+                    || PendingResourceQuery.HasRecentActiveAction(frame, in CelestialRevolution, 1_500)
                     || (pendingKind is BlitzTargetKind.Lunar or BlitzTargetKind.Celestial && recentMasterfulBlitz)))
             {
                 _lunarOpen = true;
@@ -354,35 +357,58 @@ internal sealed class MonkTracker
 
     private static BlitzTargetKind ClassifyExecutionEntry(ICombatFrame frame, in ExecutionHistoryEntry entry)
     {
-        if (entry.ActionKey == MasterfulBlitz.Key)
-        {
-            var actualKind = ClassifyBlitzId(entry.ActualId);
-            return actualKind != BlitzTargetKind.None
-                ? actualKind
-                : ClassifyBlitzId(FrameQuery.Action(frame, MasterfulBlitz.Key)?.ResolvedId ?? 0);
-        }
+        var actualKind = ClassifyBlitzId(entry.ActualId);
+        if (actualKind != BlitzTargetKind.None)
+            return actualKind;
 
-        return ClassifyBlitzKey(entry.ActionKey);
+        if (PendingResourceQuery.MatchesAction(frame, in entry, in PhantomRush)
+            || PendingResourceQuery.MatchesAction(frame, in entry, in TornadoKick))
+            return BlitzTargetKind.Phantom;
+        if (PendingResourceQuery.MatchesAction(frame, in entry, in ElixirBurst)
+            || PendingResourceQuery.MatchesAction(frame, in entry, in ElixirField))
+            return BlitzTargetKind.Lunar;
+        if (PendingResourceQuery.MatchesAction(frame, in entry, in RisingPhoenix)
+            || PendingResourceQuery.MatchesAction(frame, in entry, in FlintStrike))
+            return BlitzTargetKind.Solar;
+        if (PendingResourceQuery.MatchesAction(frame, in entry, in CelestialRevolution))
+            return BlitzTargetKind.Celestial;
+        if (PendingResourceQuery.MatchesAction(frame, in entry, in MasterfulBlitz))
+            return ClassifyBlitzId(FrameQuery.Action(frame, MasterfulBlitz.Key)?.ResolvedId ?? 0);
+
+        return BlitzTargetKind.None;
     }
 
     private static BlitzTargetKind ResolveRecentMasterfulBlitzKind(ICombatFrame frame)
     {
-        var use = RecentActionUse.Find(frame.ExecutionHistory, MasterfulBlitz.Key, frame.Header.SampledAtMs - 1_500);
-        if (use.Confirmed is { } confirmed)
+        var entries = frame.ExecutionHistory.Entries.Span;
+        if (entries.IsEmpty)
+            return BlitzTargetKind.None;
+
+        var now = frame.Header.SampledAtMs;
+        var sinceMs = now - 1_500;
+        var playerId = frame.Player.ObjectId;
+        var submittedFallback = BlitzTargetKind.None;
+
+        for (var i = entries.Length - 1; i >= 0; --i)
         {
-            var kind = ClassifyBlitzId(confirmed.ActualId);
-            if (kind != BlitzTargetKind.None)
+            ref readonly var entry = ref entries[i];
+            if (entry.OccurredAtMs < sinceMs)
+                break;
+            if (entry.OccurredAtMs > now
+                || (playerId != 0 && entry.ActorObjectId != 0 && entry.ActorObjectId != playerId))
+                continue;
+
+            var kind = ClassifyExecutionEntry(frame, in entry);
+            if (kind == BlitzTargetKind.None)
+                continue;
+
+            if (entry.State == ExecutionHistoryState.Confirmed)
                 return kind;
+            if (entry.State == ExecutionHistoryState.Submitted && submittedFallback == BlitzTargetKind.None)
+                submittedFallback = kind;
         }
 
-        if (use.Submitted is { } submitted)
-        {
-            var kind = ClassifyBlitzId(submitted.ActualId);
-            if (kind != BlitzTargetKind.None)
-                return kind;
-        }
-
-        return BlitzTargetKind.None;
+        return submittedFallback;
     }
 
     private static BlitzTargetKind ClassifyBlitzId(uint resolvedId) => resolvedId switch

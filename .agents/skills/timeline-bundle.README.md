@@ -1,6 +1,6 @@
 # AEAssist4 Timeline Skills
 
-Portable user-facing skill bundle for creating, customizing, iterating on, visualizing, and verifying AEAssist4 schema v4 encounter timelines (`.encounter.json`) and phase-scoped C# job timelines (`.job.json` + `scripts/*.cs`).
+Portable user-facing skill bundle for creating, customizing, iterating on, visualizing, and verifying AEAssist4 schema v4 encounter timelines (`.encounter.json`) and schema v5 job timelines (`.job.json` with optional declarative `"opener"` overrides and phase-scoped C# `scripts/*.cs`).
 
 ## Included Skills
 

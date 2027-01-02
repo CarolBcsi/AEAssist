@@ -15,6 +15,27 @@ internal static class MarauderRotation
     private const byte BerserkLevel = 6;
     private const byte StormsPathLevel = 26;
 
+    private static readonly uint[] ComboLinks =
+    [
+        HeavySwing.CanonicalId,
+        Maim.CanonicalId,
+        StormsPath.CanonicalId,
+    ];
+
+    private static readonly OpenerProgram[] Openers =
+    [
+        CommonOpenerBuilder.StandardAtPullOpener(
+            id: "standard",
+            displayNameKey: "ai.bc.opener.standard", // 标准开怪起手
+            pullAction: in Tomahawk,
+            includePotion: false,
+            target: OpenerTargetSpec.CurrentTarget,
+            descriptionKey: "ai.bc.opener.standard_hint", // 倒计时归零自动远程拉怪并交还常规循环
+            minLevel: TomahawkLevel,
+            maxLevel: BaseClassSupport.MaxLevelCap,
+            isDefault: true),
+    ];
+
     private static readonly ActionCatalog Catalog = new([
         HeavySwing, Maim, Burst, Rampart, Overpower, Tomahawk,
         Provoke, Interject, Reprisal, StormsPath, Thrill, Potion,
@@ -48,6 +69,7 @@ internal static class MarauderRotation
     public static Rotation Create() => Rotation.Create()
         .ActionCatalog(Catalog)
         .Ui(Ui)
+        .Openers(Openers)
         .AoeTargeting(BaseClassSupport.NoOpAoeTargeting)
         .Mitigation(static (frame, _, request) => BaseClassSupport.SelectTankRaidwideMitigation(
             frame, request, Reprisal, Rampart, ReprisalStatus, RampartStatus))
@@ -100,7 +122,7 @@ internal static class MarauderRotation
                 return IntentBuild.Gcd(Overpower.Key, ActionTarget.Self);
             }
 
-            var comboActionId = BaseClassSupport.ActiveCombo(frame);
+            var comboActionId = BaseClassSupport.ActiveCombo(frame, ComboLinks);
             if (comboActionId == Maim.CanonicalId
                 && level >= StormsPathLevel
                 && BaseClassSupport.ReadyHostile(frame, StormsPath, target, MeleeRange, native))

@@ -2,5 +2,7 @@
   "starter.title": "基础设置",
   "starter.burst.enabled": "启用爆发",
   "starter.burst.enabled_hint": "控制示例循环是否允许使用爆发窗口。",
-  "starter.troubadour": "行吟 (团队减伤)"
+  "starter.troubadour": "行吟 (团队减伤)",
+  "starter.opener.standard": "标准起手",
+  "starter.opener.standard_hint": "5 秒轨道预吃爆发药并归零开怪，随后执行两步进战起手并在手动偏离时交还循环。"
 }

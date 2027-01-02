@@ -15,6 +15,8 @@
   "ai.bst.hotkey.battlehorn_2": "Summon Battlehorn II",
   "ai.bst.hotkey.battlehorn_3": "Summon Battlehorn III",
   "ai.bst.hotkey.borrow": "Borrow familiar instinct",
+  "ai.bst.opener.standard": "Standard Opener",
+  "ai.bst.opener.standard_hint": "Summons Battlehorn I at 3s before pull and hands back to rotation on pull.",
   "ai.bst.changelog.4_2_0.title": "Dungeon Trash Burst Hold, Native Reach/Settings Fixes & Dual Presets",
   "ai.bst.changelog.4_2_0.dungeon": "Added dungeon-save-burst toggle and preset.high_end / preset.dungeon presets to hold Signature Move, Cheering/Encouragement/Release/Shield Bash, and finishers on dying 4-player trash.",
   "ai.bst.changelog.4_2_0.fixes": "Migrated all settings reads to SettingQuery (P-10) and reachability checks to TargetQuery.CanReach (P-11), preventing empty-context exceptions and geometry short-circuits.",

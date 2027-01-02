@@ -98,9 +98,6 @@ public readonly struct DecisionSettingsRead
     /// <summary>读 OrderedUniqueList 设置（有序去重列表控件）；缺失或类型不符抛 <see cref="SettingAccessException"/>。</summary>
     public IReadOnlyList<string> ReadStringList(string key) => Require(key, SettingValueKind.OrderedUniqueList).Items!;
 
-    /// <summary>读 CustomOpenerSteps 设置（结构化列表控件）；缺失或类型不符抛 <see cref="SettingAccessException"/>。</summary>
-    public IReadOnlyList<CustomOpenerStep> ReadSteps(string key) => Require(key, SettingValueKind.CustomOpenerSteps).OpenerSteps!;
-
     private SettingValue Require(string key, SettingValueKind kind)
     {
         if (!TryGetSetting(key, out var value))

@@ -113,7 +113,7 @@ internal sealed class ReaperTracker
             }
 
             var arcaneCircleActive = ReaperPolicy.HasStatus(frame, ArcaneCircleStatus);
-            _burstCadence.ObserveOwnBurst(frame, arcaneCircleActive);
+            _burstCadence.ObserveOwnBurst(frame, arcaneCircleActive, in AEAssist4.Jobs.Reaper.ReaperActions.ArcaneCircle);
         }
         else
         {

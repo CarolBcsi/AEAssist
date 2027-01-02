@@ -426,7 +426,7 @@ public sealed class TimelineFaceAwayTests
             """);
         File.WriteAllText(Path.Combine(jobDir, "face-away.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "mch",
               "encounterId": "face-away",

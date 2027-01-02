@@ -7,13 +7,13 @@
 ## Requirements
 
 ### Requirement: 外部时间轴数据加载
-宿主 SHALL 只从官方内容包 `Packs/_official/timeline/`（仓库源码 `data/packs/_official/timeline/`，索引 `data/packs/_official/pack.json`）加载 schema v4 外部时间轴数据；`Packs/_official` 是唯一运行时内容根，`bundle` 是唯一根别名，旧 `Timelines/`（含 `_baseline` 与第三方仓库）、`timeline-repo.json` 安装清单与旧根回退已退役且不再扫描。内容条目 SHALL 由 `pack.json` 登记并按包内 `path`（`timeline/encounters/...`、`timeline/jobs/...`）解析，包内支持两类时间轴：
-1. 双文件职业轴：`timeline/jobs/{territoryId|分类}/{acrId}/*.job.json` 及其 `scripts[]` 引用的相对 `.cs` 脚本，按 `encounterId` 从同一官方包的 `encounterAxis` 条目解析 `timeline/encounters/{territoryId|分类}/*.encounter.json` 并校验 `encounterHash`；没有跨仓库、`_baseline` 旧目录、`timelines/default/` 或旧式扁平布局回退；
+宿主 SHALL 只从官方内容包 `Packs/_official/timeline/`（仓库源码 `data/packs/_official/timeline/`，索引 `data/packs/_official/pack.json`）加载外部时间轴数据（副本轴 `.encounter.json` 为 schema v4，职业对策轴 `.job.json` 为 schema v5）；`Packs/_official` 是唯一运行时内容根，`bundle` 是唯一根别名，旧 `Timelines/`（含 `_baseline` 与第三方仓库）、`timeline-repo.json` 安装清单与旧根回退已退役且不再扫描。内容条目 SHALL 由 `pack.json` 登记并按包内 `path`（`timeline/encounters/...`、`timeline/jobs/...`）解析，包内支持两类时间轴：
+1. 双文件职业轴：`timeline/jobs/{territoryId|分类}/{acrId}/*.job.json` 及其可选 `scripts[]` 引用的相对 `.cs` 脚本或顶层 `"opener"` 块，按 `encounterId` 从同一官方包的 `encounterAxis` 条目解析 `timeline/encounters/{territoryId|分类}/*.encounter.json` 并校验 `encounterHash`；没有跨仓库、`_baseline` 旧目录、`timelines/default/` 或旧式扁平布局回退；
 2. 独立副本轴：`timeline/encounters/{territoryId|分类}/*.encounter.json`，除必填 `schedule` 外 MAY 可选声明 `scripts[]` 指向受控副本机制感知 `.cs` 脚本；未被职业轴覆盖的独立副本轴 SHALL 作为 encounter-only 候选按 `territoryId` 列出。
 
 时间轴数据 SHALL 归主工程所有，SHALL NOT 位于 ACR 包目录内，也 SHALL NOT 随 ACR 包分发。官方包 `_official` SHALL 只读，不得被安装、卸载或覆写；用户可写内容包（`Packs/<packId>/`）与受管包/本地稿仅由 `ContentPackLifecycleService` 可测试核心提供，当前运行时只加载 `_official`（用户包授权/生命周期 UI 未接，未验证）。
 
-每份文档 SHALL 在顶层声明 `schemaVersion: 4`（拒绝 v3 及更早版本）；职业对策轴 `.job.json` SHALL 仅声明轻量元数据清单（`schemaVersion`、`kind`、`id`、`title`、`territoryId`、`acrId`、`encounterId`、`encounterHash` 与非空相对 `.cs` 路径列表 `scripts[]` 等受控顶层字段，并拒绝遗留节点树字段或未知顶层字段）；`schedule` 按 `docs/contracts/fight-schedule.md` 的 schema 4 校验。宿主 SHALL 从官方包索引列出候选：`jobAxis` 条目按 `acrId` 与 `territoryId` 过滤，另列出未被这些职业轴覆盖的独立 `encounterAxis` 条目（encounter-only，按 `territoryId`）；候选 `Name` SHALL 为文件 stem，内部 `RepositoryId` SHALL 为 `_baseline`，候选按 `Name` 排序。候选为空则本场景没有时间轴，候选一份则用它，候选多份则用用户在本会话里的临时选择、没有临时选择就取排在最前的那份。**文件名 SHALL NOT 参与识别**（`acrId` 是归属依据；候选 `Name` 只是给用户看的标签与临时选择的键）。
+每份副本轴 `.encounter.json` SHALL 在顶层声明 `schemaVersion: 4`（拒绝 v3 及更早版本），每份职业对策轴 `.job.json` SHALL 在顶层声明 `schemaVersion: 5`（拒绝 v4 及更早版本）；职业对策轴 `.job.json` SHALL 仅声明轻量元数据清单（`schemaVersion`、`kind`、`id`、`title`、`titleI18n`、`territoryId`、`acrId`、`encounterId`、`encounterHash`、`opener`、`scripts`、`evidence`、`unresolved` 等受控顶层字段，至少声明非空相对 `.cs` 路径列表 `scripts[]` 或顶层 `"opener"` 块之一，并拒绝遗留节点树字段或未知顶层字段）；`schedule` 按 `docs/contracts/fight-schedule.md` 的 schema 4 校验。宿主 SHALL 从官方包索引列出候选：`jobAxis` 条目按 `acrId` 与 `territoryId` 过滤，另列出未被这些职业轴覆盖的独立 `encounterAxis` 条目（encounter-only，按 `territoryId`）；候选 `Name` SHALL 为文件 stem，内部 `RepositoryId` SHALL 为 `_baseline`，候选按 `Name` 排序。候选为空则本场景没有时间轴，候选一份则用它，候选多份则用用户在本会话里的临时选择、没有临时选择就取排在最前的那份。**文件名 SHALL NOT 参与识别**（`acrId` 是归属依据；候选 `Name` 只是给用户看的标签与临时选择的键）。
 
 若文档声明了 `scripts[]` 相对 `.cs` 路径，宿主 SHALL 在加载期校验路径位于当前时间轴目录/包根内（拒绝 `..` 路径穿越、绝对路径与重复项），经 `TimelineScriptCompiler`（强制启用 `ScriptSafetyPolicy.CreateTimelinePolicy()` 语义安全扫描，禁用 `unsafe`/`dynamic`/`extern`、`System.IO`/`System.Net`/`System.Diagnostics`/`System.Reflection`/`System.Threading`/`System.Runtime.InteropServices`/`AEAssist4` Core/`Dalamud`/`FFXIVClientStructs`，元数据引用与 `TimelineScriptLoadContext` 仅开放安全 `System` 原语与 `Contracts`/`Jobs`/`Scripting`）、`TimelineScriptEntryAnalyzer` 与 `TimelineScriptShapeAnalyzer` 编译并校验入口类与静态注册形状（禁用内联 Lambda 与 `Configure` 内条件/循环分支以支持静态提取），按源码/契约/Roslyn/安全策略/规则与形状规则 SHA-256 哈希缓存在用户可写 `Packs/.cache/`（不改写只读官方包），并通过 `LoadFromStream` 装入可回收 `TimelineScriptLoadContext`。
 
@@ -74,8 +74,8 @@
 - **THEN** 宿主 SHALL 把同一份不可变 `TimelineSchedule`（含阶段脚本投影出的 `BurstWindows`）暴露为 `ICombatTimeline.Current`，ACR SHALL 能读到窗口、`lengthMs`（`FightEndMs`）、目标表与 DoT 黑名单
 - **AND** 换 rotation、场景或用户选择后，ACR 下一帧读到的 SHALL 是新快照；没有 `schedule` 时 `Current` SHALL 为 null
 
-#### Scenario: 职业轴清单缺少 scripts 或包含遗留节点树字段
-- **WHEN** `.job.json` 缺少非空 `scripts[]`，或包含 `root`、`variables`、`rules`、`mitigationPlan`、`burstPlan`、`jobResponse` 等遗留字段
+#### Scenario: 职业轴清单同时缺少 scripts 与 opener 或包含遗留节点树字段
+- **WHEN** `.job.json` 既缺少非空 `scripts[]` 也缺少顶层 `"opener"` 块，或包含 `root`、`variables`、`rules`、`mitigationPlan`、`burstPlan`、`jobResponse` 等遗留字段
 - **THEN** 宿主在加载期拒绝该职业轴清单，回退到无职业对策轴，职业循环照常运行
 
 #### Scenario: ACR 包里不再有时间轴数据

@@ -99,7 +99,6 @@ internal sealed class ScholarPolicy
             || frame.Encounter.InCombat == true
             || frame.Player.IsDead == true
             || frame.Encounter.DutyState == DutyState.Complete
-            || frame.ExecutionWindow.PrePullOpenMs is > 0 and <= 3_500
             || frame.Encounter.CountdownRemainingMs is > 0 and <= 3_500
             || FrameQuery.CannotHardcast(frame))
         {
@@ -263,33 +262,33 @@ internal sealed class ScholarPolicy
         AccessionId,
     ];
 
-    private static readonly ActionCatalogKey[] AlwaysSpendAetherflowKeys =
+    private static readonly ActionCatalogEntry[] AlwaysSpendAetherflowActions =
     [
-        EnergyDrain.Key,
-        Lustrate.Key,
-        SacredSoil.Key,
+        EnergyDrain,
+        Lustrate,
+        SacredSoil,
     ];
 
-    private static readonly ActionCatalogKey[] RecitationOrAetherflowKeys =
+    private static readonly ActionCatalogEntry[] RecitationOrAetherflowActions =
     [
-        Indomitability.Key,
-        Excogitation.Key,
+        Indomitability,
+        Excogitation,
     ];
 
-    private static readonly ActionCatalogKey[] RecitationGcdKeys =
+    private static readonly ActionCatalogEntry[] RecitationGcdActions =
     [
-        Adloquium.Key,
-        Succor.Key,
+        Adloquium,
+        Succor,
     ];
 
     internal static bool IsRecitationPending(ICombatFrame frame, ulong self) =>
         !HasStatus(frame, self, RecitationStatus)
-        && PendingEffectQuery.IsTransitionPending(frame, Recitation.Key, 1_500, RecitationFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(frame, in Recitation, 1_500, RecitationFollowUpIds);
 
     internal static bool HasUsableRecitation(ICombatFrame frame, ulong self) =>
         HasStatus(frame, self, RecitationStatus)
-        && CountInFlightActions(frame, RecitationOrAetherflowKeys, 1_500) == 0
-        && CountInFlightActions(frame, RecitationGcdKeys, 1_500) == 0;
+        && PendingResourceQuery.CountInFlight(frame, RecitationOrAetherflowActions, 1_500) == 0
+        && PendingResourceQuery.CountInFlight(frame, RecitationGcdActions, 1_500) == 0;
 
     internal static byte EffectiveAetherflow(ICombatFrame frame, ScholarGauge? gauge)
     {
@@ -297,11 +296,11 @@ internal sealed class ScholarPolicy
         if (raw == 0)
             return 0;
 
-        var inFlight = CountInFlightActions(frame, AlwaysSpendAetherflowKeys, 1_500);
-        var freeOrFlowInFlight = CountInFlightActions(frame, RecitationOrAetherflowKeys, 1_500);
+        var inFlight = PendingResourceQuery.CountInFlight(frame, AlwaysSpendAetherflowActions, 1_500);
+        var freeOrFlowInFlight = PendingResourceQuery.CountInFlight(frame, RecitationOrAetherflowActions, 1_500);
         if (HasStatus(frame, frame.Player.ObjectId, RecitationStatus))
         {
-            var gcdConsumingRecitation = CountInFlightActions(frame, RecitationGcdKeys, 1_500);
+            var gcdConsumingRecitation = PendingResourceQuery.CountInFlight(frame, RecitationGcdActions, 1_500);
             var freeAllowance = gcdConsumingRecitation > 0 ? 0 : 1;
             if (freeOrFlowInFlight > freeAllowance)
                 inFlight += freeOrFlowInFlight - freeAllowance;
@@ -317,56 +316,8 @@ internal sealed class ScholarPolicy
     internal static int CountInFlightActions(
         ICombatFrame frame,
         ReadOnlySpan<ActionCatalogKey> actionKeys,
-        long windowMs)
-    {
-        var entries = frame.ExecutionHistory.Entries.Span;
-        if (entries.IsEmpty || actionKeys.IsEmpty || windowMs < 0)
-            return 0;
-
-        var sinceMs = frame.Header.SampledAtMs - windowMs;
-        var count = 0;
-        for (var i = 0; i < entries.Length; i++)
-        {
-            ref readonly var entry = ref entries[i];
-            if (entry.State != ExecutionHistoryState.Submitted || entry.OccurredAtMs < sinceMs)
-                continue;
-            if (!ContainsKey(actionKeys, entry.ActionKey))
-                continue;
-
-            var attemptId = entry.AttemptId;
-            var sequence = entry.Sequence;
-            var resolved = false;
-            for (var j = 0; j < entries.Length; j++)
-            {
-                if (j == i)
-                    continue;
-                ref readonly var other = ref entries[j];
-                if (other.AttemptId == attemptId
-                    && other.State != ExecutionHistoryState.Submitted
-                    && (attemptId != default || other.Sequence > sequence))
-                {
-                    resolved = true;
-                    break;
-                }
-            }
-
-            if (!resolved)
-                count++;
-        }
-
-        return count;
-    }
-
-    private static bool ContainsKey(ReadOnlySpan<ActionCatalogKey> keys, ActionCatalogKey target)
-    {
-        for (var i = 0; i < keys.Length; i++)
-        {
-            if (keys[i] == target)
-                return true;
-        }
-
-        return false;
-    }
+        long windowMs) =>
+        PendingResourceQuery.CountInFlight(frame, actionKeys, windowMs);
 
     internal static bool IsFairyMissing(ICombatFrame frame, byte level, ScholarGauge? gauge)
     {

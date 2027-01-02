@@ -36,6 +36,7 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
         return Rotation.Create()
             .ActionCatalog(AstrologianActions.Catalog)
             .Ui(AstrologianSettings.Ui)
+            .Openers(AstrologianOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .Command("mit.party.collective_unconscious", AstrologianCommands.MitPartyCollectiveUnconscious, AstrologianCommands.SpecCollectiveUnconscious)
@@ -68,7 +69,6 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
                 monitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, ruleId ?? "ast-pull", in result);
                 return result;
             })
-            .Resolver(ResolverLane.Always, "astrologian-countdown", policy.Countdown)
             .Resolver(ResolverLane.Gcd, windowKey, static (_, _) => ResolverResult.NoDecision)
             .WithCandidates(ResolverLane.Gcd, windowKey, window.BuildCandidates, window.OnAccepted)
             .WithOutlook(window.BuildOutlook)

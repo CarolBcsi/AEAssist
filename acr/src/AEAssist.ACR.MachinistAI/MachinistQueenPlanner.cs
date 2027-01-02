@@ -201,11 +201,14 @@ internal static class MachinistQueenPlanner
             _canCombo = !state.IsPack && ReadyForGcd(frame, MachinistActions.Split, target, state.GcdMs)
                 && ReadyForGcd(frame, MachinistActions.Slug, target, state.GcdMs)
                 && ReadyForGcd(frame, MachinistActions.Clean, target, state.GcdMs);
-            _comboUntil = frame.Player.Combo?.RemainingMs ?? 0;
-            _combo = frame.Player.Combo?.LastActionId switch
+            var effectiveCombo = ComboStateQuery.EffectiveComboAction(frame, MachinistPolicy.ComboLinkIds);
+            _comboUntil = frame.Player.Combo is { RemainingMs: > 0 } rawCombo && effectiveCombo == rawCombo.LastActionId
+                ? rawCombo.RemainingMs
+                : (effectiveCombo != 0 ? 30_000L : 0L);
+            _combo = effectiveCombo switch
             {
-                MachinistJobFacts.HeatedSplitShot => 1,
-                MachinistJobFacts.HeatedSlugShot => 2,
+                MachinistJobFacts.SplitShot or MachinistJobFacts.HeatedSplitShot => 1,
+                MachinistJobFacts.SlugShot or MachinistJobFacts.HeatedSlugShot => 2,
                 _ => 0
             };
         }

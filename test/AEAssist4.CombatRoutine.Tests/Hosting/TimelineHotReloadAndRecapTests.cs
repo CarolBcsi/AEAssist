@@ -72,7 +72,7 @@ public sealed class TimelineHotReloadAndRecapTests
             "m2s.job.json",
             $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -97,7 +97,7 @@ public sealed class TimelineHotReloadAndRecapTests
             jobPath,
             """
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -135,7 +135,7 @@ public sealed class TimelineHotReloadAndRecapTests
             "m2s.job.json",
             $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -179,7 +179,7 @@ public sealed class TimelineHotReloadAndRecapTests
             "broken-ref.job.json",
             $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -257,7 +257,7 @@ public sealed class TimelineHotReloadAndRecapTests
             "m2s.job.json",
             $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -362,7 +362,7 @@ public sealed class TimelineHotReloadAndRecapTests
             "m2s.job.json",
             $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -434,7 +434,7 @@ public sealed class TimelineHotReloadAndRecapTests
             "m2s.job.json",
             $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -511,7 +511,7 @@ public sealed class TimelineHotReloadAndRecapTests
             "m2s.job.json",
             $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",
@@ -533,7 +533,7 @@ public sealed class TimelineHotReloadAndRecapTests
             "m2s.job.json",
             $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "m2s",

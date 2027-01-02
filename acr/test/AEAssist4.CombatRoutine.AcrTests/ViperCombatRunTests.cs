@@ -250,7 +250,7 @@ public sealed class ViperCombatRunTests
         var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000);
         world.SetEntities([
             Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
-            enemy with { Snapshot = enemy.Snapshot with { InCombat = false, IsDummy = dummy } }
+            enemy with { Snapshot = enemy.Snapshot with { InCombat = false, IsDummy = dummy, IsBoss = false } }
         ]);
 
         var attempts = RunWithTimeline(world, null, 1_900, null);
@@ -299,15 +299,16 @@ public sealed class ViperCombatRunTests
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 800 },
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800, CountdownState = CountdownLifecycleState.Active },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true },
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, emptyCtx).Outcome);
 
         var pullWindowFrame = idleFrame with
         {
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+            Encounter = idleFrame.Encounter with { PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
         var decision = gcd(pullWindowFrame, emptyCtx);
@@ -316,13 +317,12 @@ public sealed class ViperCombatRunTests
 
         var zeroCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0, PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
         var zeroDecision = gcd(zeroCountdownFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, zeroDecision.Outcome);
-        Assert.True(zeroDecision.Intent.PrePull);
     }
 
     [Fact]
@@ -843,6 +843,11 @@ public sealed class ViperCombatRunTests
         Assert.Equal("reawaken", gcd(bossFrame, emptyCtx).Intent.ActionKey.Value);
         Assert.Equal("serpents-ire", ogcd(bossFrame, emptyCtx).Intent.ActionKey.Value);
 
+        var opener = Assert.Single(frozen.Openers, o => o.IsDefault);
+        var pullStep = Assert.Single(
+            Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "1s").Steps,
+            s => s.StepId == "pull");
+        var pullHook = Assert.IsType<OpenerStepHook>(pullStep.Hook);
         var prePullFrame = BuildViperFrame(
             frozen.ActionCatalog,
             new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
@@ -851,8 +856,9 @@ public sealed class ViperCombatRunTests
             prePullOpenMs: 300,
             isDummy: true,
             actionOverride: DisableViperProcs);
-        var prePullDecision = gcd(prePullFrame, emptyCtx);
-        Assert.Equal(ResolverOutcome.Execute, prePullDecision.Outcome);
+        var prePullCtx = new OpenerStepContext(prePullFrame, default, 1, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var prePullDecision = pullHook(in prePullCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, prePullDecision.Outcome);
         Assert.Equal("writhing-snap", prePullDecision.Intent.ActionKey.Value);
     }
 
@@ -914,7 +920,8 @@ public sealed class ViperCombatRunTests
             DutyState.InProgress, 1, false, !isDungeon, false, 100)
         {
             IsDungeon = isDungeon,
-            InBossBattle = inBossBattle
+            InBossBattle = inBossBattle,
+            CountdownState = prePullOpenMs is > 0 ? CountdownLifecycleState.Active : CountdownLifecycleState.Inactive,
         };
         harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
         harness.Entities.Clear();
@@ -968,8 +975,7 @@ public sealed class ViperCombatRunTests
                 OgcdQueueOpen: true,
                 CanSubmitOgcd: true,
                 SecondHalfOpen: false,
-                ClosedForCycle: false,
-                PrePullOpenMs: prePullOpenMs)
+                ClosedForCycle: false)
         };
     }
 
@@ -1333,7 +1339,7 @@ public sealed class ViperCombatRunTests
         Assert.NotEqual("vicewinder", pendingDecision.Intent.ActionKey.Value);
         Assert.NotEqual("vicepit", pendingDecision.Intent.ActionKey.Value);
 
-        // 一旦 Reawaken 跟进完成或 ReadyToReawaken 落地，解除护栏。
+        // 一旦 Reawaken 跟进完成（含后续祖灵技能收尾）或 ReadyToReawaken 落地，解除护栏。
         var ireFollowedUpFrame = irePendingFrame with
         {
             ExecutionHistory = new ExecutionHistory(new[]
@@ -1341,7 +1347,9 @@ public sealed class ViperCombatRunTests
                 new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("serpents-ire"), SerpentsIreId,
                     1, null, null, 4_700, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect),
                 new ExecutionHistoryEntry(2, new AttemptId(1, 2), null, new("reawaken"), ReawakenId,
-                    1, null, null, 4_900, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
+                    1, null, null, 4_850, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect),
+                new ExecutionHistoryEntry(3, new AttemptId(1, 3), null, new("first-generation"), FirstGenerationId,
+                    1, Enemy, null, 4_950, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
             })
         };
         frozen.Update?.Invoke(ireFollowedUpFrame, lifecycleCtx);

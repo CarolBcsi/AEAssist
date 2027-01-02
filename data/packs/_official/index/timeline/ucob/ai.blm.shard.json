@@ -12,7 +12,7 @@
       "variant": "ai.blm",
       "root": "bundle",
       "path": "duties/ucob/timeline/jobs/ai.blm/ucob.job.json",
-      "sha256": "dc43e6a952171f954dff83244ed81fcd9f03c3889dac33640c35ac3e35ab3f43",
+      "sha256": "06563b032ff11fbb7df72e5b51b5bb05525602d113d3f653e7e4ad36f4f89336",
       "sourceId": "_official",
       "territoryId": 733,
       "encounterId": "ucob",

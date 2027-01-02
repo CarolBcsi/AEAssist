@@ -184,12 +184,12 @@ internal sealed class SagePolicy
         37034u,
     ];
 
-    private static readonly ActionCatalogKey[] AddersgallSpenderKeys =
+    private static readonly ActionCatalogEntry[] AddersgallSpenderActions =
     [
-        Druochole.Key,
-        Kerachole.Key,
-        Ixochole.Key,
-        Taurochole.Key,
+        Druochole,
+        Kerachole,
+        Ixochole,
+        Taurochole,
     ];
 
     internal static bool IsEukrasiaActive(ICombatFrame frame, SageGauge? gauge) =>
@@ -197,11 +197,11 @@ internal sealed class SagePolicy
 
     internal static bool IsEukrasiaPending(ICombatFrame frame, SageGauge? gauge) =>
         IsEukrasiaActive(frame, gauge)
-        || PendingEffectQuery.IsTransitionPending(frame, Eukrasia.Key, 1_200, EukrasianFollowUpIds);
+        || FollowUpGuard.IsAwaitingStatus(frame, in Eukrasia, 1_200, EukrasianFollowUpIds, allowCooldown: false);
 
     internal static bool CanStartEukrasia(ICombatFrame frame, bool eukrasia) =>
         !eukrasia
-        && !PendingEffectQuery.IsTransitionPending(frame, Eukrasia.Key, 1_200, EukrasianFollowUpIds)
+        && !FollowUpGuard.IsAwaitingStatus(frame, in Eukrasia, 1_200, EukrasianFollowUpIds, allowCooldown: false)
         && CanCast(frame, Eukrasia);
 
     internal static byte EffectiveAddersgall(ICombatFrame frame, SageGauge? gauge)
@@ -210,63 +210,15 @@ internal sealed class SagePolicy
         if (raw == 0)
             return 0;
 
-        var inFlight = CountInFlightActions(frame, AddersgallSpenderKeys, 1_500);
+        var inFlight = PendingResourceQuery.CountInFlight(frame, AddersgallSpenderActions, 1_500);
         return raw > inFlight ? (byte)(raw - inFlight) : (byte)0;
     }
 
     internal static int CountInFlightActions(
         ICombatFrame frame,
         ReadOnlySpan<ActionCatalogKey> actionKeys,
-        long windowMs)
-    {
-        var entries = frame.ExecutionHistory.Entries.Span;
-        if (entries.IsEmpty || actionKeys.IsEmpty || windowMs < 0)
-            return 0;
-
-        var sinceMs = frame.Header.SampledAtMs - windowMs;
-        var count = 0;
-        for (var i = 0; i < entries.Length; i++)
-        {
-            ref readonly var entry = ref entries[i];
-            if (entry.State != ExecutionHistoryState.Submitted || entry.OccurredAtMs < sinceMs)
-                continue;
-            if (!ContainsKey(actionKeys, entry.ActionKey))
-                continue;
-
-            var attemptId = entry.AttemptId;
-            var sequence = entry.Sequence;
-            var resolved = false;
-            for (var j = 0; j < entries.Length; j++)
-            {
-                if (j == i)
-                    continue;
-                ref readonly var other = ref entries[j];
-                if (other.AttemptId == attemptId
-                    && other.State != ExecutionHistoryState.Submitted
-                    && (attemptId != default || other.Sequence > sequence))
-                {
-                    resolved = true;
-                    break;
-                }
-            }
-
-            if (!resolved)
-                count++;
-        }
-
-        return count;
-    }
-
-    private static bool ContainsKey(ReadOnlySpan<ActionCatalogKey> keys, ActionCatalogKey target)
-    {
-        for (var i = 0; i < keys.Length; i++)
-        {
-            if (keys[i] == target)
-                return true;
-        }
-
-        return false;
-    }
+        long windowMs) =>
+        PendingResourceQuery.CountInFlight(frame, actionKeys, windowMs);
 
     internal static bool HasStatus(ICombatFrame frame, ulong target, uint id, long afterMs = 0) =>
         StatusQuery.HasActiveStatus(frame, target, id, afterMs);

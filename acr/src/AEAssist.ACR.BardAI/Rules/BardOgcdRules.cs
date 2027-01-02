@@ -8,7 +8,6 @@ namespace AEAssist.ACR.BardAI.Rules;
 /// <summary>诗人 oGCD 分层纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 public static class BardOgcdRules
 {
-    private const long PrePullPotionLeadWindowMs = 1_500;
     private const long PotionWindowTailMs = 10_000;
     private const long BurstWindowMinTailMs = 8_000;
     private const long SidewinderHoldForBurstMs = 10_000;
@@ -37,10 +36,6 @@ public static class BardOgcdRules
     /// <summary>分层路由求值的静态 oGCD 优先级阶段表。</summary>
     public static readonly PriorityPhase<BardContext>[] Phases =
     [
-        PriorityPhase<BardContext>.Rule(
-            "ogcd.pre-pull-guard",
-            PrePullGuard,
-            guard: static (in BardContext ctx) => ctx.IsPrePull),
         PriorityPhase<BardContext>.Rule(
             "ogcd.auto-cleanse",
             BardDefensiveRules.SelectAutoWardensPaean,
@@ -75,7 +70,7 @@ public static class BardOgcdRules
     {
         if (ctx.Control.HasRequestedPotion(ctx.SampledAtMs))
         {
-            var potionResult = TryExplicitPotion(in ctx, prePull: false);
+            var potionResult = TryExplicitPotion(in ctx);
             if (potionResult.Outcome == ResolverOutcome.Execute)
             {
                 matchedRuleId = "ogcd.burst-potion";
@@ -109,36 +104,7 @@ public static class BardOgcdRules
         && !ctx.SaveBurstOnDyingTrash
         && !ctx.Runtime.IsBurstLockedForRecovery(ctx.SampledAtMs);
 
-    // 1. 倒计时预拉守卫：仅允许显式或尾窗（<=1500ms）自动预喝爆发药（PrePull=true），其余战歌/爆发/伤害能力技一律拦截。
-    private static ResolverResult PrePullGuard(in BardContext ctx)
-    {
-        if (ctx.Control.HasRequestedPotion(ctx.SampledAtMs))
-        {
-            var manualPrePull = TryExplicitPotion(in ctx, prePull: true);
-            if (manualPrePull.Outcome == ResolverOutcome.Execute)
-                return manualPrePull;
-        }
-
-        if (ctx.PrePullOpenMs is > 0 and <= PrePullPotionLeadWindowMs
-            && ctx.AutoPotionEnabled
-            && !ctx.BurstBlocked
-            && ctx.Targets.HasPrimary
-            && !ctx.Runtime.IsPotionOnHold(ctx.SampledAtMs)
-            && !ctx.HasPotionBuff
-            && !FrameQuery.RecentlyUsedAction(ctx.Frame, BardActions.PotionKey, BurstPotionGuard.HoldMs)
-            && ctx.FightRemainingMs > BurstPotionGuard.DefaultMinRemainingMs
-            && ctx.NextDowntimeInMs > BurstPotionGuard.DefaultMinRemainingMs
-            && IsPotionItemReady(ctx.Frame))
-        {
-            var primary = ctx.Targets.Primary;
-            if (TargetQuery.IsBossOrHighEndTarget(ctx.Frame, in primary))
-                return BuildPotionResult(prePull: true, allowIdleOgcd: false);
-        }
-
-        return ResolverResult.StopLane;
-    }
-
-    // 2. 爆发药：响应手动/时间轴爆发药触发（无主目标停手期也生效），或在开启自动爆发药时对齐双团辅（或单开猛者）并通过 BurstPotionGuard 校验。
+    // 1. 爆发药：响应手动/时间轴爆发药触发（无主目标停手期也生效），或在开启自动爆发药时对齐双团辅（或单开猛者）并通过 BurstPotionGuard 校验。
     internal static ResolverResult BurstPotion(in BardContext ctx)
     {
         if (ctx.Runtime.IsPotionOnHold(ctx.SampledAtMs))
@@ -148,7 +114,7 @@ public static class BardOgcdRules
             return ResolverResult.NoDecision;
 
         if (ctx.Control.HasRequestedPotion(ctx.SampledAtMs))
-            return TryExplicitPotion(in ctx, prePull: false);
+            return TryExplicitPotion(in ctx);
 
         if (!ctx.Targets.HasPrimary
             || !ctx.AutoPotionEnabled
@@ -198,7 +164,7 @@ public static class BardOgcdRules
             ResolvedId: not (null or 0u)
         };
 
-    private static ResolverResult TryExplicitPotion(in BardContext ctx, bool prePull)
+    private static ResolverResult TryExplicitPotion(in BardContext ctx)
     {
         if (ctx.Runtime.IsPotionOnHold(ctx.SampledAtMs)
             || ctx.HasPotionBuff
@@ -208,16 +174,16 @@ public static class BardOgcdRules
             return ResolverResult.NoDecision;
         }
 
-        if (!prePull && !BurstPotionGuard.HasWeaveRoom(ctx.Frame.ExecutionWindow))
+        if (!BurstPotionGuard.HasWeaveRoom(ctx.Frame.ExecutionWindow))
             return ResolverResult.NoDecision;
 
-        return BuildPotionResult(prePull, allowIdleOgcd: !prePull);
+        return BuildPotionResult(allowIdleOgcd: true);
     }
 
-    private static ResolverResult BuildPotionResult(bool prePull, bool allowIdleOgcd)
+    private static ResolverResult BuildPotionResult(bool allowIdleOgcd)
     {
         var baseResult = IntentBuild.Potion(BardActions.PotionKey);
-        return ResolverResult.Execute(baseResult.Intent with { PrePull = prePull, OgcdWeavePolicy = allowIdleOgcd ? OgcdWeavePolicy.AllowIdle : OgcdWeavePolicy.Standard });
+        return ResolverResult.Execute(baseResult.Intent with { OgcdWeavePolicy = allowIdleOgcd ? OgcdWeavePolicy.AllowIdle : OgcdWeavePolicy.Standard });
     }
 
     // 3. 切歌前完美音调泄栈：放浪神即将切走、收到强切命令或 Boss 即将离场时至少 1 层诗心先打 PP 再切歌。

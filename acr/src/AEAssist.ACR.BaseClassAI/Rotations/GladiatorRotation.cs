@@ -12,6 +12,27 @@ internal static class GladiatorRotation
     public const string RotationId = "ai.gla";
     private const string AutoPullKey = "gla.auto-pull";
 
+    private static readonly uint[] ComboLinks =
+    [
+        FastBlade.CanonicalId,
+        RiotBlade.CanonicalId,
+        RageOfHalone.CanonicalId,
+    ];
+
+    private static readonly OpenerProgram[] Openers =
+    [
+        CommonOpenerBuilder.StandardAtPullOpener(
+            id: "standard",
+            displayNameKey: "ai.bc.opener.standard", // 标准开怪起手
+            pullAction: in ShieldLob,
+            includePotion: false,
+            target: OpenerTargetSpec.CurrentTarget,
+            descriptionKey: "ai.bc.opener.standard_hint", // 倒计时归零自动远程拉怪并交还常规循环
+            minLevel: ShieldLobLevel,
+            maxLevel: BaseClassSupport.MaxLevelCap,
+            isDefault: true),
+    ];
+
     private static readonly ActionCatalog Catalog = new([
         FastBlade, FightOrFlight, RiotBlade, TotalEclipse, Rampart, ShieldBash,
         LowBlow, ShieldLob, Provoke, Interject, Reprisal, RageOfHalone, Potion,
@@ -44,6 +65,7 @@ internal static class GladiatorRotation
     public static Rotation Create() => Rotation.Create()
         .ActionCatalog(Catalog)
         .Ui(Ui)
+        .Openers(Openers)
         .AoeTargeting(BaseClassSupport.NoOpAoeTargeting)
         .Mitigation(static (frame, _, request) => BaseClassSupport.SelectTankRaidwideMitigation(
             frame, request, Reprisal, Rampart, ReprisalStatus, RampartStatus))
@@ -93,7 +115,7 @@ internal static class GladiatorRotation
                 return IntentBuild.Gcd(TotalEclipse.Key, ActionTarget.Self);
             }
 
-            var comboActionId = BaseClassSupport.ActiveCombo(frame);
+            var comboActionId = BaseClassSupport.ActiveCombo(frame, ComboLinks);
             if (comboActionId == RiotBlade.CanonicalId
                 && level >= RageOfHaloneLevel
                 && BaseClassSupport.ReadyHostile(frame, RageOfHalone, target, MeleeRange, native))

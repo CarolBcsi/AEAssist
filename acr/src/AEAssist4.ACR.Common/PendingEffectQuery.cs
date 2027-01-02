@@ -94,6 +94,17 @@ public static class PendingEffectQuery
         debounceMs >= 0 && FrameQuery.HasRecentActiveAction(in frame, key, debounceMs, targetObjectId);
 
     /// <summary>
+    /// 按完整 <see cref="ActionCatalogEntry"/> 检查动作是否处于近期提交/确认防抖窗内（零堆分配），
+    /// 同时兼容规范键、规范/替换动作 ID 与四来源手动介入快照。
+    /// </summary>
+    public static bool IsActionOnDebounce(
+        ICombatFrame frame,
+        in ActionCatalogEntry action,
+        long debounceMs,
+        ulong? targetObjectId = null) =>
+        debounceMs >= 0 && PendingResourceQuery.HasRecentActiveAction(frame, in action, debounceMs, targetObjectId);
+
+    /// <summary>
     /// 检查指定动作在最近 <paramref name="windowMs"/> 毫秒内是否刚被宿主或游戏拒绝/超时（零堆分配），
     /// 供突进、跳跃与位移技能退避，防止单次拦截后高频重试饿死同车道低优先级动作。
     /// </summary>

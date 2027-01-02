@@ -194,23 +194,27 @@ public sealed class TimelineResponseWindowsTests
     }
 
     [Fact]
-    public void RotationClearDelegatesClearsPlanCallback()
+    public void RotationClearDelegatesClearsOpenerStepHooks()
     {
         var invoked = false;
-        var plan = PlanDefinition.Create("opener", PlanKind.Opener, PlanActivationPolicy.Explicit)
-            .WithSteps([new PlanStepDeclaration("s1")])
-            .WithCallback((_, _) =>
-            {
-                invoked = true;
-                return PlanStepResult.Complete;
-            });
+        var step = new OpeningStep("s1", OpenerActionRef.FromAction(new("gcd.a")), Hook: (in OpenerStepContext _) =>
+        {
+            invoked = true;
+            return OpenerHookResult.CompleteOpener;
+        });
+        var opener = OpenerProgram.Create("opener", "opener.std", combatOpening: new CombatOpeningModule([step]));
+        var catalog = new ActionCatalog([
+            new ActionCatalogEntry(new("gcd.a"), ActionKind.Gcd, 100, ActionTargetCompatibility.Hostile, false),
+        ]);
+        var frozen = Rotation.Create()
+            .ActionCatalog(catalog)
+            .Resolver(ResolverLane.Gcd, "main", static (_, _) => ResolverResult.NoDecision)
+            .Openers(opener)
+            .Freeze();
 
-        var rotation = Rotation.Create()
-            .Plans([plan]);
-
-        Assert.NotNull(plan.Callback);
-        rotation.ClearDelegates();
-        Assert.Null(plan.Callback);
+        Assert.NotNull(frozen.Openers[0].CombatOpening!.Steps[0].Hook);
+        frozen.ClearDelegates();
+        Assert.Null(frozen.Openers[0].CombatOpening!.Steps[0].Hook);
         Assert.False(invoked);
     }
 

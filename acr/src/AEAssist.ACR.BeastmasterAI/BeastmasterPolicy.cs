@@ -10,6 +10,7 @@ namespace AEAssist.ACR.BeastmasterAI;
 internal static class BeastmasterPolicy
 {
     private const long PrePullBattlehornLeadMs = 3_000;
+    private const long PrePullBattlehornExpireMs = 1_200;
     internal const long TargetExitSafetyMs = 150;
     private const long KinshipSpendGuardMs = 1_500;
     internal const float PreQueueRangeBufferYalms = 0.75f;
@@ -18,14 +19,61 @@ internal static class BeastmasterPolicy
         SelfBurstDurationMs: 20_000,
         CarryHorizonMs: 15_000);
 
+    /// <summary>驯兽师 v4 标准起手方案（3 秒轨道倒计时召唤一号兽笛 + 0 秒兜底轨道，开怪即交还常规循环）。</summary>
+    public static readonly OpenerProgram[] Openers =
+    [
+        OpenerProgram.Create(
+            id: "standard",
+            displayNameKey: "ai.bst.opener.standard", // 标准起手（倒计时召唤一号兽笛）
+            countdown: new CountdownModule(
+            [
+                CommonOpenerBuilder.Track(
+                    "3s",
+                    minStartCountdownMs: PrePullBattlehornLeadMs,
+                    maxStartCountdownMs: null,
+                    CommonOpenerBuilder.FixedWindowStep(
+                        "battlehorn-1",
+                        in Battlehorn1,
+                        triggerAtRemainingMs: PrePullBattlehornLeadMs,
+                        expireBelowRemainingMs: PrePullBattlehornExpireMs,
+                        target: OpenerTargetSpec.Self,
+                        condition: OpenerCondition.Hook,
+                        isPullInitiator: false,
+                        failurePolicy: OpenerStepFailurePolicy.Skip,
+                        hook: PrePullBattlehornHook)),
+                CommonOpenerBuilder.ZeroSecondTrack("0s", maxStartCountdownMs: PrePullBattlehornLeadMs - 1),
+            ]),
+            combatOpening: null,
+            descriptionKey: "ai.bst.opener.standard_hint", // 倒计时 3 秒自动召唤一号兽笛，开怪立即交还常规循环
+            minLevel: MinLevel,
+            maxLevel: MaxLevel,
+            isDefault: true),
+    ];
+
+    private static OpenerHookResult PrePullBattlehornHook(in OpenerStepContext context)
+    {
+        var frame = context.Frame;
+        if (!TryLevel(frame, out _) || frame.JobGauge?.Beastmaster is not { ActiveBattlehorn: 0 })
+            return OpenerHookResult.Skip;
+
+        var window = frame.ExecutionWindow;
+        if ((!window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
+            || FrameQuery.CannotHardcast(frame)
+            || !Ready(frame, Battlehorn1))
+        {
+            return OpenerHookResult.Wait;
+        }
+
+        var summon = IntentBuild.Ogcd(Battlehorn1.Key, target: ActionTarget.Self);
+        return OpenerHookResult.Execute(summon.Intent with { OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle });
+    }
+
     public static ResolverResult Always(ICombatFrame frame, IResolverContext? context)
     {
+        _ = context;
         var window = frame.ExecutionWindow;
-        var prePull = frame.Encounter.InCombat != true;
-        if (prePull && window.PrePullOpenMs is not (> 0 and <= PrePullBattlehornLeadMs))
-            return ResolverResult.NoDecision;
-
-        if ((!window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
+        if (frame.Encounter.InCombat != true
+            || (!window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
             || !TryLevel(frame, out _)
             || FrameQuery.CannotHardcast(frame)
             || frame.JobGauge?.Beastmaster is not { ActiveBattlehorn: 0 }
@@ -34,8 +82,8 @@ internal static class BeastmasterPolicy
             return ResolverResult.NoDecision;
         }
 
-        var summon = IntentBuild.Ogcd(Battlehorn1.Key, target: ActionTarget.Self, prePull: prePull);
-        return prePull ? summon : ResolverResult.Execute(summon.Intent with { OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle });
+        var summon = IntentBuild.Ogcd(Battlehorn1.Key, target: ActionTarget.Self);
+        return ResolverResult.Execute(summon.Intent with { OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle });
     }
 
     public static ResolverResult Gcd(

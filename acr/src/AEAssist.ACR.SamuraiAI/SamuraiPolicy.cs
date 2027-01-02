@@ -23,10 +23,25 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null, Func
     internal const long HiganbanaMinHorizonMs = 24_000;
     private const long IaijutsuSkipLogPeriodMs = 5_000;
 
+    private static readonly uint[] ComboLinkIds =
+    [
+        Hakaze.CanonicalId, GyofuId, Jinpu.CanonicalId, Shifu.CanonicalId, Fuga.CanonicalId, Fuko.CanonicalId,
+        Gekko.CanonicalId, Kasha.CanonicalId, Yukikaze.CanonicalId, Mangetsu.CanonicalId, Oka.CanonicalId,
+    ];
+
+    private static readonly ResourceActionCost[] KenkiSpendCosts =
+    [
+        new(Zanshin, ZanshinCost),
+        new(Senei, SeneiGurenCost),
+        new(Guren, SeneiGurenCost),
+        new(Shinten, SeneiGurenCost),
+        new(Kyuten, SeneiGurenCost),
+        new(Gyoten, GyotenCost),
+        new(Yaten, GyotenCost),
+    ];
+
     internal static uint CurrentCombo(ICombatFrame frame) =>
-        OpenerAndManualRecoveryPolicy.ComboAction(frame,
-            [Hakaze.CanonicalId, GyofuId, Jinpu.CanonicalId, Shifu.CanonicalId, Fuga.CanonicalId, Fuko.CanonicalId,
-                Gekko.CanonicalId, Kasha.CanonicalId, Yukikaze.CanonicalId, Mangetsu.CanonicalId, Oka.CanonicalId]);
+        ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
 
     internal static readonly uint[] MeikyoFinisherIds =
     [
@@ -210,7 +225,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null, Func
 
         var hasMeikyo = HasStatus(frame, MeikyoShisuiStatus);
         var isMeikyoPending = !hasMeikyo
-            && OpenerAndManualRecoveryPolicy.AwaitingFollowUp(frame, MeikyoShisui, MeikyoGraceMs, MeikyoFinisherIds);
+            && FollowUpGuard.IsAwaitingStatus(frame, in MeikyoShisui, MeikyoGraceMs, MeikyoFinisherIds);
         var meikyoState = level >= MeikyoShisuiLevel ? FrameQuery.Action(frame, MeikyoShisui.Key) : null;
         var meikyoCharges = meikyoState?.CurrentCharges ?? 0;
         var meikyoMaxCharges = meikyoState?.MaximumCharges ?? (byte)(level >= EnhancedMeikyoShisuiLevel ? 2 : 1);
@@ -650,8 +665,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null, Func
         EntitySnapshot? aimedAt,
         out string? matchedRuleId)
     {
-        if (!TryLevel(frame, out var level)
-            || (frame.Encounter.InCombat != true && frame.ExecutionWindow.PrePullOpenMs is not > 0))
+        if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
@@ -701,7 +715,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null, Func
         if (SamuraiResidualOverride.IsActive
             || !TryLevel(frame, out var level)
             || frame.Encounter.InCombat != true
-            || frame.ExecutionWindow.PrePullOpenMs is > 0
+            || OpenerStateQuery.IsInCountdown(frame)
             || frame.Player.IsCasting == true)
         {
             return default;
@@ -1044,66 +1058,8 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null, Func
     internal bool IsPostCastPending(ICombatFrame frame, in SamuraiGauge gauge) =>
         _tracker.IsPostCastPending(frame, in gauge);
 
-    internal static int PendingSubmittedKenkiCost(ICombatFrame frame)
-    {
-        var entries = frame.ExecutionHistory.Entries.Span;
-        if (entries.IsEmpty)
-            return 0;
-
-        var sinceMs = frame.Header.SampledAtMs - KenkiGuardMs;
-        Span<AttemptId> seenAttempts = stackalloc AttemptId[16];
-        var seenCount = 0;
-        var pending = 0;
-
-        for (var i = entries.Length - 1; i >= 0; i--)
-        {
-            ref readonly var entry = ref entries[i];
-            if (entry.OccurredAtMs < sinceMs)
-                continue;
-            if (entry.AttemptId != default && ContainsAttempt(seenAttempts[..seenCount], entry.AttemptId))
-                continue;
-            if (entry.AttemptId != default && seenCount < seenAttempts.Length)
-                seenAttempts[seenCount++] = entry.AttemptId;
-
-            if (entry.State == ExecutionHistoryState.Submitted
-                || (entry.State == ExecutionHistoryState.Confirmed && entry.Evidence != ExecutionEvidenceKind.ActionEffect))
-            {
-                pending += KenkiCostOf(in entry);
-            }
-        }
-
-        return pending;
-    }
-
-    private static bool ContainsAttempt(ReadOnlySpan<AttemptId> seen, AttemptId id)
-    {
-        for (var i = 0; i < seen.Length; i++)
-        {
-            if (seen[i] == id)
-                return true;
-        }
-        return false;
-    }
-
-    private static int KenkiCostOf(in ExecutionHistoryEntry entry)
-    {
-        var id = entry.ActualId;
-        if (id == Zanshin.CanonicalId)
-            return ZanshinCost;
-        if (id == Senei.CanonicalId || id == Guren.CanonicalId || id == Shinten.CanonicalId || id == Kyuten.CanonicalId)
-            return SeneiGurenCost;
-        if (id == Gyoten.CanonicalId || id == Yaten.CanonicalId)
-            return GyotenCost;
-
-        var key = entry.ActionKey;
-        if (key == Zanshin.Key)
-            return ZanshinCost;
-        if (key == Senei.Key || key == Guren.Key || key == Shinten.Key || key == Kyuten.Key)
-            return SeneiGurenCost;
-        if (key == Gyoten.Key || key == Yaten.Key)
-            return GyotenCost;
-        return 0;
-    }
+    internal static int PendingSubmittedKenkiCost(ICombatFrame frame) =>
+        PendingResourceQuery.PendingResourceCost(frame, KenkiSpendCosts, KenkiGuardMs, includeNonEffectConfirmed: true);
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
         FrameQuery.HasPlayerStatus(in frame, statusId);

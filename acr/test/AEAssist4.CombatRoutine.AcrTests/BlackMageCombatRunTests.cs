@@ -1746,15 +1746,16 @@ public sealed class BlackMageCombatRunTests
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100, CountdownState = CountdownLifecycleState.Active },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
 
         var pullWindowFrame = idleFrame with
         {
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+            Encounter = idleFrame.Encounter with { PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
         var decision = gcd(pullWindowFrame, noCountdownPullCtx);
@@ -1763,8 +1764,8 @@ public sealed class BlackMageCombatRunTests
 
         var zeroCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0, PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
         var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);

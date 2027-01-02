@@ -4,17 +4,20 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 外部副本轴与职业脚本清单 JSON（schema v4）的共享结构校验器。
+/// 外部副本轴（schema v4）与职业脚本清单 JSON（schema v5）的共享结构校验器。
 /// 仅依赖纯 BCL <see cref="System.Text.Json"/>，零宿主 Core 依赖，供宿主与离线校验工具共享唯一真相：
 /// 版本号、顶层字段白名单、副本 <c>schedule</c> 段语义，以及职业文档的 <c>acrId</c> /
-/// <c>encounterId</c> / <c>encounterHash</c> / <c>scripts[]</c> / 可选 <c>territoryId</c> 约束。
+/// <c>encounterId</c> / <c>encounterHash</c> / <c>opener</c> / <c>scripts[]</c> / 可选 <c>territoryId</c> 约束。
 /// </summary>
 public static class TimelineDocumentValidator
 {
     private static readonly SearchValues<char> InvalidPathChars = SearchValues.Create(Path.GetInvalidPathChars());
 
-    /// <summary>唯一支持的统一时间轴文档 schema 版本。</summary>
-    public const int SupportedSchemaVersion = 4;
+    /// <summary>唯一支持的副本轴（<c>.encounter.json</c>）schema 版本。</summary>
+    public const int SupportedEncounterSchemaVersion = 4;
+
+    /// <summary>唯一支持的职业对策轴（<c>.job.json</c>）schema 版本。</summary>
+    public const int SupportedJobSchemaVersion = 5;
 
     /// <summary>宿主外部职业脚本清单允许的顶层字段白名单。</summary>
     public static readonly IReadOnlyList<string> HostTopLevelProperties =
@@ -28,6 +31,7 @@ public static class TimelineDocumentValidator
         "acrId",
         "encounterId",
         "encounterHash",
+        "opener",
         "scripts",
         "evidence",
         "unresolved",
@@ -115,12 +119,6 @@ public static class TimelineDocumentValidator
             throw new FormatException($"{origin}: schemaVersion is required and must be an integer.");
         }
 
-        if (schemaVersion != SupportedSchemaVersion)
-        {
-            throw new FormatException(
-                $"{origin}: unsupported schemaVersion {schemaVersion} (expected {SupportedSchemaVersion}).");
-        }
-
         string? docKind = null;
         if (root.TryGetProperty("kind", out var kindElement))
         {
@@ -136,8 +134,9 @@ public static class TimelineDocumentValidator
         var hasAcrId = root.TryGetProperty("acrId", out _);
         var hasSchedule = root.TryGetProperty("schedule", out var scheduleElement);
         var hasScripts = root.TryGetProperty("scripts", out var scriptsElement);
+        var hasOpener = root.TryGetProperty("opener", out var openerElement) && openerElement.ValueKind != JsonValueKind.Null;
 
-        var isJobDocument = docKind == "job" || (docKind is null && (hasAcrId || (!hasSchedule && hasScripts)));
+        var isJobDocument = docKind == "job" || (docKind is null && (hasAcrId || (!hasSchedule && (hasScripts || hasOpener))));
         var isEncounterDocument = docKind == "encounter" || (!isJobDocument && hasSchedule);
 
         if (!isJobDocument && !isEncounterDocument)
@@ -145,8 +144,14 @@ public static class TimelineDocumentValidator
 
         if (isEncounterDocument)
         {
+            if (schemaVersion != SupportedEncounterSchemaVersion)
+            {
+                throw new FormatException(
+                    $"{origin}: unsupported encounter schemaVersion {schemaVersion} (expected {SupportedEncounterSchemaVersion}).");
+            }
+
             if (requireAcrId)
-                throw new FormatException($"{origin}: job timeline requires acrId and scripts (encounter schedule is not allowed).");
+                throw new FormatException($"{origin}: job timeline requires acrId and scripts or opener (encounter schedule is not allowed).");
 
             EnsureOnlyProperties(root, origin, EncounterDocumentTopLevelProperties);
             ValidateOptionalMetadata(root, origin);
@@ -155,8 +160,14 @@ public static class TimelineDocumentValidator
                 throw new FormatException($"{origin}: encounter document requires top-level schedule.");
             TimelineScheduleReader.Read(scheduleElement, origin);
             if (hasScripts)
-                ValidateScripts(scriptsElement, origin);
+                ValidateScripts(scriptsElement, origin, allowEmpty: false);
             return;
+        }
+
+        if (schemaVersion != SupportedJobSchemaVersion)
+        {
+            throw new FormatException(
+                $"{origin}: unsupported job schemaVersion {schemaVersion} (expected {SupportedJobSchemaVersion}).");
         }
 
         EnsureOnlyProperties(root, origin, HostTopLevelProperties);
@@ -167,9 +178,17 @@ public static class TimelineDocumentValidator
         ValidateEncounterHash(root, origin);
         ValidateOptionalPositiveUInt32(root, "territoryId", origin);
 
-        if (!hasScripts)
-            throw new FormatException($"{origin}: job timeline requires non-empty scripts array.");
-        ValidateScripts(scriptsElement, origin);
+        if (hasOpener)
+            TimelineOpenerSpecReader.Read(openerElement, origin);
+
+        if (hasScripts && scriptsElement.ValueKind != JsonValueKind.Null)
+        {
+            ValidateScripts(scriptsElement, origin, allowEmpty: hasOpener);
+        }
+        else if (!hasOpener)
+        {
+            throw new FormatException($"{origin}: job timeline requires non-empty scripts array or top-level opener block.");
+        }
     }
 
     /// <summary>
@@ -249,9 +268,9 @@ public static class TimelineDocumentValidator
         return true;
     }
 
-    private static void ValidateScripts(JsonElement element, string origin)
+    private static void ValidateScripts(JsonElement element, string origin, bool allowEmpty)
     {
-        if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() == 0)
+        if (element.ValueKind != JsonValueKind.Array || (!allowEmpty && element.GetArrayLength() == 0))
             throw new FormatException($"{origin}: scripts must be a non-empty array.");
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

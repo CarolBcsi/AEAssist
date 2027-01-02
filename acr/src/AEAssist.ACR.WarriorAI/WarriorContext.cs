@@ -81,13 +81,13 @@ internal readonly ref struct WarriorGcdContext
 
     public bool BurstPending => ReleaseStacks == 0
         && !HasStatus(Frame, BerserkStatus)
-        && PendingEffectQuery.IsTransitionPending(Frame, Burst.Key, 1_500, SpenderFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in Burst, 1_500, SpenderFollowUpIds);
 
     public bool InfuriatePending => Level >= ChaosLevel
         ? !HasStatus(Frame, NascentChaosStatus)
-            && PendingEffectQuery.IsTransitionPending(Frame, Infuriate.Key, 1_500, ChaosFollowUpIds)
+            && FollowUpGuard.IsAwaitingStatus(Frame, in Infuriate, 1_500, ChaosFollowUpIds)
         : (Beast ?? 0) < BeastCost
-            && PendingEffectQuery.IsTransitionPending(Frame, Infuriate.Key, 1_500, SpenderFollowUpIds);
+            && FollowUpGuard.IsAwaitingStatus(Frame, in Infuriate, 1_500, SpenderFollowUpIds);
 
     public bool BurstTransitionPending => BurstPending || InfuriatePending;
 

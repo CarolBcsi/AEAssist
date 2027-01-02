@@ -160,7 +160,7 @@ public static class TimelineValidatorRunner
             if (needsScriptCompile)
             {
                 var sharedCacheDir = ResolvePersistentScriptCacheDirectory("job");
-                context = CompileAndExtractContext(context, sharedCacheDir, request.CompiledScriptOverride);
+                context = CompileAndExtractContext(context, sharedCacheDir, request.CompiledScriptOverride, request.JobPath);
                 if (request.CompiledScriptOverride is null)
                     ownedCompiled = context.CompiledScript;
             }
@@ -172,24 +172,26 @@ public static class TimelineValidatorRunner
                 ownedEncounterCompiled = context.CompiledEncounterScript;
             }
 
-            TimelinePublication? publication = null;
-            if (canContinue && requestedLevels.Contains(ValidationLevel.L2))
-            {
-                var (l2Findings, lowered) = TimelineL2Validator.Validate(context, request.JobPath);
-                publication = lowered;
-                allFindings.AddRange(l2Findings);
-                levelResults.Add(SummarizeLevel("L2", l2Findings));
-            }
-
             AcrCapabilityManifest? manifest = null;
             IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null;
-            if (canContinue && (requestedLevels.Contains(ValidationLevel.L3) || requestedLevels.Contains(ValidationLevel.L4))
+            if (canContinue && (requestedLevels.Contains(ValidationLevel.L2)
+                || requestedLevels.Contains(ValidationLevel.L3)
+                || requestedLevels.Contains(ValidationLevel.L4))
                 && !string.IsNullOrWhiteSpace(context.AcrId))
             {
                 (manifest, commandSpecs) = ResolveCapabilitiesAndSpecs(
                     context.AcrId!,
                     request.CapabilitiesPath,
                     request.AcrDirectory);
+            }
+
+            TimelinePublication? publication = null;
+            if (canContinue && requestedLevels.Contains(ValidationLevel.L2))
+            {
+                var (l2Findings, lowered) = TimelineL2Validator.Validate(context, request.JobPath, manifest);
+                publication = lowered;
+                allFindings.AddRange(l2Findings);
+                levelResults.Add(SummarizeLevel("L2", l2Findings));
             }
 
             if (canContinue && requestedLevels.Contains(ValidationLevel.L3))
@@ -311,11 +313,12 @@ public static class TimelineValidatorRunner
     internal static ParsedValidationContext CompileAndExtractContext(
         ParsedValidationContext context,
         string cacheDir,
-        CompiledTimelineScript? compiledOverride)
+        CompiledTimelineScript? compiledOverride,
+        string? jobOrigin = null)
     {
         if (compiledOverride is not null)
         {
-            var extraction = TimelineScriptPlanExtractor.Extract(compiledOverride, context.Schedule);
+            var extraction = TimelineScriptPlanExtractor.Extract(compiledOverride, context.Schedule, context.JsonOpenerOverride, jobOrigin);
             var posPlan = TimelinePositionalScriptAnalyzer.Analyze(context.ResolvedScriptSources, extraction.Plan);
             return context with
             {
@@ -326,6 +329,7 @@ public static class TimelineValidatorRunner
                 PlanExtractionDiagnostics = extraction.Diagnostics,
                 ScriptCompileAttempted = true,
                 ScriptCompileSucceeded = true,
+                OpenerMergedInExtraction = true,
                 SharedScriptCacheDir = cacheDir,
             };
         }
@@ -361,7 +365,7 @@ public static class TimelineValidatorRunner
             };
         }
 
-        var planExtraction = TimelineScriptPlanExtractor.Extract(compileResult.Compiled, context.Schedule);
+        var planExtraction = TimelineScriptPlanExtractor.Extract(compileResult.Compiled, context.Schedule, context.JsonOpenerOverride, jobOrigin);
         var positionalPlan = TimelinePositionalScriptAnalyzer.Analyze(context.ResolvedScriptSources, planExtraction.Plan);
         return context with
         {
@@ -372,6 +376,7 @@ public static class TimelineValidatorRunner
             PlanExtractionDiagnostics = planExtraction.Diagnostics,
             ScriptCompileAttempted = true,
             ScriptCompileSucceeded = true,
+            OpenerMergedInExtraction = true,
             SharedScriptCacheDir = cacheDir,
         };
     }

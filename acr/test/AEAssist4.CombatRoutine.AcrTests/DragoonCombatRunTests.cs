@@ -144,15 +144,16 @@ public sealed class DragoonCombatRunTests
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 800 },
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800, CountdownState = CountdownLifecycleState.Active },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true },
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
-        Assert.Equal(ResolverOutcome.StopLane, gcd(activeCountdownFrame, emptyCtx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, emptyCtx).Outcome);
 
         var pullWindowFrame = idleFrame with
         {
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+            Encounter = idleFrame.Encounter with { PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
         var decision = gcd(pullWindowFrame, emptyCtx);
@@ -161,8 +162,8 @@ public sealed class DragoonCombatRunTests
 
         var zeroCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0, PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
         var zeroDecision = gcd(zeroCountdownFrame, emptyCtx);

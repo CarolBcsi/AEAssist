@@ -150,7 +150,6 @@ internal static class AcrComponentRenderer
                     Contracts.UiControlKind.Text => DrawText(label, ref read),
                     Contracts.UiControlKind.Integer => DrawInteger(label, definition, ref read),
                     Contracts.UiControlKind.OrderedUniqueList => DrawOrderedUniqueList(label, definition, ref read),
-                    Contracts.UiControlKind.StructuredList => DrawStructuredList(label, ref read),
                     _ => false
                 };
                 if (changed)
@@ -225,7 +224,6 @@ internal static class AcrComponentRenderer
         Contracts.UiControlKind.Text => Contracts.SettingValueKind.Text,
         Contracts.UiControlKind.Integer => Contracts.SettingValueKind.Int64,
         Contracts.UiControlKind.OrderedUniqueList => Contracts.SettingValueKind.OrderedUniqueList,
-        Contracts.UiControlKind.StructuredList => Contracts.SettingValueKind.CustomOpenerSteps,
         _ => default
     };
 
@@ -473,14 +471,6 @@ internal static class AcrComponentRenderer
             if (string.Equals(option.Key, item, StringComparison.Ordinal))
                 return LocalizeLabel(option.LabelKey);
         return item;
-    }
-
-    private static bool DrawStructuredList(string label, ref SettingRead read)
-    {
-        var steps = read.Value.OpenerSteps ?? [];
-        // 结构化列表（起手序列）在宿主这一侧只有一行只读读数：真正的编辑入口在作者自己的 tab 里。
-        UiText.Label($"{label}: {App.Loc("combat.list_step_count", steps.Count)}"); // 已配的步数
-        return false;
     }
 
     internal static string LocalizeLabel(string key) => LocalizeLabel(key, null);

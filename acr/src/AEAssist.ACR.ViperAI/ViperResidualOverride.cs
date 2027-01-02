@@ -312,7 +312,7 @@ internal static class ViperResidualOverride
     {
         var mini = ctx.BuildMiniState();
         var gcdMs = Math.Max(1L, mini.BaseGcdMs);
-        var comboLast = ctx.Frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var comboLast = ViperPolicy.CurrentCombo(ctx.Frame);
         var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
             || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
 

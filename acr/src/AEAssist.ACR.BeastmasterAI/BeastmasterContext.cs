@@ -17,6 +17,12 @@ internal readonly ref struct BeastmasterGcdContext(
 {
     private const long PendingGraceMs = 1_500;
     private static readonly uint[] BorrowFollowUpIds = [BeastmasterActions.BeastTech.CanonicalId];
+    private static readonly uint[] ComboLinks =
+    [
+        BeastmasterActions.Smash.CanonicalId,
+        BeastmasterActions.Bite.CanonicalId,
+        BeastmasterActions.ShieldSplitter.CanonicalId,
+    ];
 
     public readonly ICombatFrame Frame = frame;
     public readonly ICallbackContext? ResolverContext = resolverContext;
@@ -40,12 +46,12 @@ internal readonly ref struct BeastmasterGcdContext(
     public long FightRemainingMs => Timeline?.FightRemainingMs(Frame, TimelineNowMs) ?? long.MaxValue;
     public bool PackDying => IsDyingDungeonPack(Frame, ResolverContext, Target, Defense, FightRemainingMs);
     public BeastmasterGauge? Gauge => Frame.JobGauge?.Beastmaster;
-    public uint ComboLastActionId => Frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+    public uint ComboLastActionId => ComboStateQuery.EffectiveComboAction(Frame, ComboLinks);
     public bool IsSignatureMovePending => Defense.IsSignatureMovePending(Frame, Gauge);
     public bool IsBorrowPending =>
         Level >= BeastmasterJobFacts.BeastTechLevel
         && !BeastmasterDefense.HasAnyBorrowedInstinct(Frame)
-        && PendingEffectQuery.IsTransitionPending(Frame, BeastmasterActions.Borrow.Key, PendingGraceMs, BorrowFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(Frame, in BeastmasterActions.Borrow, PendingGraceMs, BorrowFollowUpIds);
 
     public bool CanAttack
     {
@@ -62,7 +68,7 @@ internal readonly ref struct BeastmasterGcdContext(
             if (Target is not { } liveTarget)
                 return false;
 
-            var targetAvailableMs = TargetAvailableRemainingMs(frame, Timeline, Schedule, liveTarget, nowMs);
+            var targetAvailableMs = TargetAvailableRemainingMs(Frame, Timeline, Schedule, liveTarget, nowMs);
             return targetAvailableMs == 0L || targetAvailableMs > queueLeadMs + TargetExitSafetyMs;
         }
     }
@@ -100,7 +106,9 @@ internal readonly ref struct BeastmasterOgcdContext(
     public float RangeMargin => QueueLeadMs(Frame, ActionKind.Ogcd) > 0 && Frame.Player.IsMoving == true ? PreQueueRangeBufferYalms : 0f;
     public BeastmasterGauge? Gauge => Frame.JobGauge?.Beastmaster;
     public bool HasFamiliar => Gauge is { ActiveBattlehorn: > 0 };
-    public bool InOwnBurst => HasActiveAffinity(Frame, Gauge) || FrameQuery.RecentlyUsedAction(Frame, BeastmasterActions.SignatureMove.Key, 15_000);
+    public bool InOwnBurst =>
+        HasActiveAffinity(Frame, Gauge)
+        || PendingEffectQuery.IsActionOnDebounce(Frame, in BeastmasterActions.SignatureMove, 15_000);
 
     public BurstWindowSnapshot Raid => BurstWindowSnapshot.Read(
         Frame,
@@ -129,7 +137,7 @@ internal readonly ref struct BeastmasterOgcdContext(
             if (Target is not { } liveTarget)
                 return false;
 
-            var targetAvailableMs = TargetAvailableRemainingMs(frame, Timeline, Schedule, liveTarget, nowMs);
+            var targetAvailableMs = TargetAvailableRemainingMs(Frame, Timeline, Schedule, liveTarget, nowMs);
             return targetAvailableMs == 0L || targetAvailableMs > queueLeadMs + TargetExitSafetyMs;
         }
     }

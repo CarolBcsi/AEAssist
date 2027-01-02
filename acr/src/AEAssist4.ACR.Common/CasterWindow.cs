@@ -119,7 +119,7 @@ public sealed class CasterWindow(CasterWindow.Probe probe, CasterWindow.Record r
     {
         castMs = 0;
         if (result.Outcome != ResolverOutcome.Execute
-            || result.Intent is not { Kind: ActionKind.Gcd, Lane: ActionLane.Gcd, PrePull: false }
+            || result.Intent is not { Kind: ActionKind.Gcd, Lane: ActionLane.Gcd }
             || FrameQuery.Action(frame, result.Intent.ActionKey) is not { CastTimeMs: >= 0 and var actual } action
             || actual > int.MaxValue - OutlookPlan.MaxHorizonMs
             || action.IsUnlocked == false || action.IsResourceSufficient == false)

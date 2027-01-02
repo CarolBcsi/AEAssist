@@ -12,7 +12,7 @@
       "variant": "ai.drg",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.drg/fru.job.json",
-      "sha256": "39abb1370894a94ecfda28201a5bc54e240f3c1b22f9279b8d8ca5df980fde69",
+      "sha256": "0f21b71e6847c6d56bbbac236d2e85eae313e441c53c4bb220b4c1a893e04461",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

@@ -1,7 +1,7 @@
 using System.Numerics;
 
 namespace AEAssist4.CombatRoutine.Contracts;
-/// <summary>循环定义的流式构建器；链式声明 resolver、command、plan 等能力后由宿主冻结。</summary>
+/// <summary>循环定义的流式构建器；链式声明 resolver、command、openers 等能力后由宿主冻结。</summary>
 public sealed class Rotation
 {
     private readonly List<ResolverRegistration> _resolvers = [];
@@ -10,7 +10,7 @@ public sealed class Rotation
     private readonly List<Command> _commands = [];
     private readonly Dictionary<string, NamedCommandCallback> _commandHandlers = new(StringComparer.Ordinal);
     private readonly HashSet<NamedCommandCallback> _commandDuplicates = new();
-    private IReadOnlyList<PlanDefinition>? _plans;
+    private IReadOnlyList<OpenerProgram>? _openers;
     private RotationUi? _ui;
     private LifecycleNoticeCallback? _onEnter;
     private LifecycleNoticeCallback? _onExit;
@@ -120,10 +120,19 @@ public sealed class Rotation
     }
     /// <summary>设置循环的 UI 定义。</summary>
     public Rotation Ui(RotationUi ui) { SetOnce(ref _ui, ui, nameof(Ui)); return this; }
-    /// <summary>声明 plan 集合；每个 plan 必须已通过 <see cref="PlanDefinition.WithCallback"/> 绑定自己的回调。
-    /// plan 由 ACR 自己的代码按 plan key 请求（resolver 的 <c>RequestPlan</c> / command handler 的 <c>Request</c>），
-    /// 没有"外部名字 → plan"的绑定集合。</summary>
-    public Rotation Plans(IReadOnlyList<PlanDefinition> plans) { SetOnce(ref _plans, plans, nameof(Plans)); return this; }
+    /// <summary>声明本循环内置的起手预设集合（最多声明一次；冻结时深拷贝并做交叉校验）。</summary>
+    public Rotation Openers(params OpenerProgram[] openers)
+    {
+        ArgumentNullException.ThrowIfNull(openers);
+        return Openers((IReadOnlyList<OpenerProgram>)openers);
+    }
+    /// <summary>声明本循环内置的起手预设集合（最多声明一次；冻结时深拷贝并做交叉校验）。</summary>
+    public Rotation Openers(IReadOnlyList<OpenerProgram> openers)
+    {
+        ArgumentNullException.ThrowIfNull(openers);
+        SetOnce(ref _openers, Array.AsReadOnly(openers.ToArray()), nameof(Openers));
+        return this;
+    }
     /// <summary>设置动作目录。</summary>
     public Rotation ActionCatalog(ActionCatalog catalog) { SetOnce(ref _catalog, catalog, nameof(ActionCatalog)); return this; }
     /// <summary>声明本 rotation 每帧向宿主发布的命名事实。事实名必须非空白且互不相同；时间轴条件按名字读它们。</summary>
@@ -198,14 +207,14 @@ public sealed class Rotation
     {
         EnsureMutable();
         var resolvers = Array.AsReadOnly(_resolvers.ToArray());
-        var plans = Array.AsReadOnly((_plans ?? []).ToArray());
         var commands = _commands.ToArray();
-        // 既有校验：非空 key、唯一 key、每个 plan 有 step 且 callback 非空。
+        var catalog = _catalog ?? Contracts.ActionCatalog.Empty;
+        // 既有校验：非空 key、唯一 key。
         // resolver/command handler 缺失在注册期由 TryAdd 保证不可能，此处不再重复校验。
-        if (resolvers.Count == 0 || InvalidKeys(resolvers.Select(x => x.Key)) || InvalidKeys(plans.Select(x => x.Key))
-            || InvalidKeys(commands.Select(x => x.Name))
-            || plans.Any(x => x.Steps.Count == 0 || InvalidKeys(x.Steps.Select(step => step.Key)) || x.Callback is null))
+        if (resolvers.Count == 0 || InvalidKeys(resolvers.Select(x => x.Key))
+            || InvalidKeys(commands.Select(x => x.Name)))
             throw new InvalidOperationException("Invalid rotation declaration.");
+        var openers = FreezeAndValidateOpeners(_openers, catalog, commands, _ui);
         ValidateCommandSpecs(commands);
         ValidateUiExtensions(_ui);
         // 跨引用校验：hotkey/button 引用的目标必须命中已声明集合。
@@ -220,7 +229,7 @@ public sealed class Rotation
         if (_outlookDeclared && _outlook is null)
             throw new InvalidOperationException("Outlook callback is required.");
         _frozen = true;
-        return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, plans, Array.AsReadOnly(commands), new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, _catalog ?? Contracts.ActionCatalog.Empty, customTabs, facts)
+        return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, openers, Array.AsReadOnly(commands), new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, catalog, customTabs, facts)
         {
             AoeTargeting = _aoeTargeting,
             Mitigation = _mitigation,
@@ -231,6 +240,253 @@ public sealed class Rotation
             CandidateRegistrations = candidateRegistrations,
             Outlook = _outlook
         };
+    }
+
+    private static IReadOnlyList<OpenerProgram> FreezeAndValidateOpeners(
+        IReadOnlyList<OpenerProgram>? sourceOpeners,
+        ActionCatalog catalog,
+        IReadOnlyList<Command> commands,
+        RotationUi? ui)
+    {
+        if (sourceOpeners is null || sourceOpeners.Count == 0)
+            return [];
+
+        var commandNames = commands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var boolSettingKeys = new HashSet<string>(StringComparer.Ordinal);
+        if (ui is not null)
+        {
+            foreach (var control in ui.Controls.Concat(ui.Settings))
+            {
+                if (control.Kind == UiControlKind.Toggle || control.DefaultValue.Kind == SettingValueKind.Bool)
+                    boolSettingKeys.Add(control.Key);
+            }
+        }
+
+        var cloned = new OpenerProgram[sourceOpeners.Count];
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var defaultCount = 0;
+
+        for (var i = 0; i < sourceOpeners.Count; i++)
+        {
+            var raw = sourceOpeners[i]
+                ?? throw new InvalidOperationException("Opener program entry cannot be null.");
+            var opener = raw.CloneForFreeze();
+
+            if (string.IsNullOrWhiteSpace(opener.Id))
+                throw new InvalidOperationException("OpenerProgram.Id is required.");
+            if (!ids.Add(opener.Id))
+                throw new InvalidOperationException($"Duplicate OpenerProgram.Id '{opener.Id}'.");
+            if (string.IsNullOrWhiteSpace(opener.DisplayNameKey))
+                throw new InvalidOperationException($"OpenerProgram '{opener.Id}' DisplayNameKey is required.");
+            if (opener.DescriptionKey is not null && string.IsNullOrWhiteSpace(opener.DescriptionKey))
+                throw new InvalidOperationException($"OpenerProgram '{opener.Id}' DescriptionKey cannot be blank.");
+            if (opener.MinLevel < 1 || opener.MaxLevel < opener.MinLevel)
+                throw new InvalidOperationException($"OpenerProgram '{opener.Id}' has invalid level range {opener.MinLevel}..{opener.MaxLevel}.");
+            if (opener.IsDefault && ++defaultCount > 1)
+                throw new InvalidOperationException("At most one OpenerProgram may declare IsDefault = true.");
+
+            if (opener.Countdown is { } countdown)
+                ValidateCountdownModule(opener.Id, countdown, catalog, commandNames, boolSettingKeys);
+
+            if (opener.CombatOpening is { } combatOpening)
+                ValidateCombatOpeningModule(opener.Id, combatOpening, catalog, commandNames, boolSettingKeys);
+
+            cloned[i] = opener;
+        }
+
+        return Array.AsReadOnly(cloned);
+    }
+
+    private static void ValidateCountdownModule(
+        string openerId,
+        CountdownModule countdown,
+        ActionCatalog catalog,
+        HashSet<string> commandNames,
+        HashSet<string> boolSettingKeys)
+    {
+        var trackIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var t = 0; t < countdown.Tracks.Count; t++)
+        {
+            var track = countdown.Tracks[t]
+                ?? throw new InvalidOperationException($"Opener '{openerId}' contains a null CountdownTrack.");
+            if (string.IsNullOrWhiteSpace(track.TrackId))
+                throw new InvalidOperationException($"Opener '{openerId}' contains a blank CountdownTrack.TrackId.");
+            if (!trackIds.Add(track.TrackId))
+                throw new InvalidOperationException($"Opener '{openerId}' has duplicate CountdownTrack.TrackId '{track.TrackId}'.");
+            if (track.MinStartCountdownMs < 0)
+                throw new InvalidOperationException($"Opener '{openerId}' track '{track.TrackId}' MinStartCountdownMs must be non-negative.");
+            if (track.MaxStartCountdownMs.HasValue && track.MaxStartCountdownMs.Value < track.MinStartCountdownMs)
+                throw new InvalidOperationException($"Opener '{openerId}' track '{track.TrackId}' MaxStartCountdownMs must be >= MinStartCountdownMs.");
+
+            var stepIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var s = 0; s < track.Steps.Count; s++)
+            {
+                var step = track.Steps[s]
+                    ?? throw new InvalidOperationException($"Opener '{openerId}' track '{track.TrackId}' contains a null CountdownStep.");
+                if (string.IsNullOrWhiteSpace(step.StepId))
+                    throw new InvalidOperationException($"Opener '{openerId}' track '{track.TrackId}' contains a blank CountdownStep.StepId.");
+                if (!stepIds.Add(step.StepId))
+                    throw new InvalidOperationException($"Opener '{openerId}' track '{track.TrackId}' has duplicate CountdownStep.StepId '{step.StepId}'.");
+                if (!Enum.IsDefined(step.TriggerKind))
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{step.StepId}' has invalid TriggerKind.");
+                if (!Enum.IsDefined(step.FailurePolicy))
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{step.StepId}' has invalid FailurePolicy.");
+                if (step.TriggerAtRemainingMs < 0 || step.ExpireBelowRemainingMs < 0 || step.SafetyMarginMs < 0 || step.MaxRetries < 0)
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{step.StepId}' has negative timing or retry value.");
+                if (step.TriggerKind == CountdownTriggerKind.FixedWindow && step.ExpireBelowRemainingMs > step.TriggerAtRemainingMs)
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{step.StepId}' FixedWindow ExpireBelowRemainingMs exceeds TriggerAtRemainingMs.");
+
+                ValidateOpenerActionRef(openerId, step.StepId, step.Action, catalog, commandNames);
+                ValidateOpenerTargetSpec(openerId, step.StepId, step.Target);
+                ValidateOpenerCondition(openerId, step.StepId, step.Condition, catalog, boolSettingKeys, step.Hook);
+            }
+        }
+
+        try
+        {
+            TimelineOpenerSpecReader.ValidateCountdownTracksMonotonicity(countdown.Tracks, openerId, "countdown.tracks");
+        }
+        catch (FormatException ex)
+        {
+            throw new InvalidOperationException(ex.Message, ex);
+        }
+    }
+
+    private static void ValidateCombatOpeningModule(
+        string openerId,
+        CombatOpeningModule opening,
+        ActionCatalog catalog,
+        HashSet<string> commandNames,
+        HashSet<string> boolSettingKeys)
+    {
+        if (opening.Steps.Count > OpenerProgram.MaxOpeningSteps)
+            throw new InvalidOperationException($"Opener '{openerId}' CombatOpening step count ({opening.Steps.Count}) exceeds maximum {OpenerProgram.MaxOpeningSteps}.");
+        if (!Enum.IsDefined(opening.FallbackMode))
+            throw new InvalidOperationException($"Opener '{openerId}' has invalid OpeningFallbackMode.");
+        if (!Enum.IsDefined(opening.DefaultManualDeviation))
+            throw new InvalidOperationException($"Opener '{openerId}' has invalid DefaultManualDeviation.");
+        if (opening.MaxDurationMs < 0 || opening.MaxMechanicsYieldMs < 0 || opening.MaxPauseInsertedGcds < 0)
+            throw new InvalidOperationException($"Opener '{openerId}' CombatOpening has negative duration or count bound.");
+        if (opening.EarlyPullEntryStepIndex < 0 || opening.EarlyPullEntryStepIndex > opening.Steps.Count)
+            throw new InvalidOperationException($"Opener '{openerId}' EarlyPullEntryStepIndex ({opening.EarlyPullEntryStepIndex}) is out of range for {opening.Steps.Count} steps.");
+
+        var stepIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < opening.Steps.Count; i++)
+        {
+            var step = opening.Steps[i]
+                ?? throw new InvalidOperationException($"Opener '{openerId}' contains a null OpeningStep.");
+            if (string.IsNullOrWhiteSpace(step.StepId))
+                throw new InvalidOperationException($"Opener '{openerId}' contains a blank OpeningStep.StepId.");
+            if (!stepIds.Add(step.StepId))
+                throw new InvalidOperationException($"Opener '{openerId}' has duplicate OpeningStep.StepId '{step.StepId}'.");
+            if (!Enum.IsDefined(step.Weave))
+                throw new InvalidOperationException($"Opener '{openerId}' step '{step.StepId}' has invalid WeaveTiming.");
+            if (!Enum.IsDefined(step.FailurePolicy))
+                throw new InvalidOperationException($"Opener '{openerId}' step '{step.StepId}' has invalid FailurePolicy.");
+            if (step.MechanicsYield.HasValue && !Enum.IsDefined(step.MechanicsYield.Value))
+                throw new InvalidOperationException($"Opener '{openerId}' step '{step.StepId}' has invalid MechanicsYieldPolicy.");
+            if (step.ManualDeviation.HasValue && !Enum.IsDefined(step.ManualDeviation.Value))
+                throw new InvalidOperationException($"Opener '{openerId}' step '{step.StepId}' has invalid ManualDeviationPolicy.");
+            if (step.MaxRetries < 0 || step.StepTimeoutMs < 0
+                || step.DelayUntilGcdRemainingMs is < 0
+                || step.GcdAnchor is < 0)
+            {
+                throw new InvalidOperationException($"Opener '{openerId}' step '{step.StepId}' has negative timing, anchor, or retry value.");
+            }
+
+            ValidateOpenerActionRef(openerId, step.StepId, step.Action, catalog, commandNames);
+            if (step.FallbackAction.HasValue)
+                ValidateOpenerActionRef(openerId, step.StepId, step.FallbackAction.Value, catalog, commandNames);
+            ValidateOpenerTargetSpec(openerId, step.StepId, step.Target);
+            ValidateOpenerCondition(openerId, step.StepId, step.Condition, catalog, boolSettingKeys, step.Hook);
+        }
+    }
+
+    private static void ValidateOpenerActionRef(
+        string openerId,
+        string stepId,
+        OpenerActionRef actionRef,
+        ActionCatalog catalog,
+        HashSet<string> commandNames)
+    {
+        if (!Enum.IsDefined(actionRef.Kind))
+            throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' has invalid OpenerActionRefKind.");
+
+        switch (actionRef.Kind)
+        {
+            case OpenerActionRefKind.ActionCatalogKey:
+                if (string.IsNullOrWhiteSpace(actionRef.ActionKey.Value) || !catalog.TryGetEntry(actionRef.ActionKey, out _))
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' references undeclared ActionCatalogKey '{actionRef.ActionKey.Value}'.");
+                break;
+
+            case OpenerActionRefKind.Command:
+                if (string.IsNullOrWhiteSpace(actionRef.CommandName)
+                    || (!commandNames.Contains(actionRef.CommandName) && !FrameworkHostCommands.IsCommand(actionRef.CommandName)))
+                {
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' references undeclared Command '{actionRef.CommandName}'.");
+                }
+                break;
+
+            case OpenerActionRefKind.Potion:
+                break;
+
+            case OpenerActionRefKind.RawActionId:
+                if (actionRef.RawActionId == 0)
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' RawActionId must be non-zero.");
+                break;
+        }
+    }
+
+    private static void ValidateOpenerTargetSpec(string openerId, string stepId, OpenerTargetSpec target)
+    {
+        if (!Enum.IsDefined(target.Kind))
+            throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' has invalid OpenerTargetKind.");
+        if (target.Kind == OpenerTargetKind.PartyPosition
+            && (target.PartySlot == PartyPosition.None || !Enum.IsDefined(target.PartySlot)))
+        {
+            throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' PartyPosition target requires a concrete PartySlot.");
+        }
+    }
+
+    private static void ValidateOpenerCondition(
+        string openerId,
+        string stepId,
+        OpenerCondition condition,
+        ActionCatalog catalog,
+        HashSet<string> boolSettingKeys,
+        OpenerStepHook? hook)
+    {
+        if (!Enum.IsDefined(condition.Kind))
+            throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' has invalid OpenerConditionKind.");
+
+        switch (condition.Kind)
+        {
+            case OpenerConditionKind.HasStatus:
+            case OpenerConditionKind.MissingStatus:
+                if (condition.StatusId == 0)
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' status condition requires non-zero StatusId.");
+                break;
+
+            case OpenerConditionKind.ActionReady:
+                if (string.IsNullOrWhiteSpace(condition.ActionKey.Value) || !catalog.TryGetEntry(condition.ActionKey, out _))
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' ActionReady condition references undeclared ActionCatalogKey '{condition.ActionKey.Value}'.");
+                break;
+
+            case OpenerConditionKind.AoeCountAtLeast:
+                if (condition.Threshold <= 0)
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' AoeCountAtLeast threshold must be positive.");
+                break;
+
+            case OpenerConditionKind.SettingBoolTrue:
+                if (string.IsNullOrWhiteSpace(condition.SettingKey) || !boolSettingKeys.Contains(condition.SettingKey))
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' SettingBoolTrue references undeclared bool setting '{condition.SettingKey}'.");
+                break;
+
+            case OpenerConditionKind.Hook:
+                if (hook is null)
+                    throw new InvalidOperationException($"Opener '{openerId}' step '{stepId}' uses OpenerConditionKind.Hook without a bound OpenerStepHook.");
+                break;
+        }
     }
 
     private IReadOnlyList<CandidateRegistration> BuildCandidateRegistrations()
@@ -362,7 +618,8 @@ public sealed class Rotation
             _ui,
             _commands,
             _facts ?? [],
-            jobGaugeFields);
+            jobGaugeFields,
+            _openers);
     }
 
     internal AcrTimelineApiDocument ExportTimelineApiDocument(
@@ -389,11 +646,11 @@ public sealed class Rotation
         _commandHandlers.Clear();
         _resolverDuplicates.Clear();
         _commandDuplicates.Clear();
-        if (_plans is not null)
+        if (_openers is not null)
         {
-            foreach (var plan in _plans)
-                plan?.ClearCallback();
-            _plans = null;
+            foreach (var opener in _openers)
+                opener?.ClearDelegates();
+            _openers = null;
         }
         _onEnter = null;
         _onExit = null;
@@ -431,13 +688,14 @@ public sealed class Rotation
 }
 
 /// <summary>冻结后的循环定义快照，宿主按此派发与清理。</summary>
-public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers, Dictionary<string, ResolverCallback> resolverHandlers, RotationUi? ui, IReadOnlyList<PlanDefinition> plans, IReadOnlyList<Command> commands, Dictionary<string, NamedCommandCallback> commandHandlers, LifecycleNoticeCallback? onEnter, LifecycleNoticeCallback? onExit, LifecycleUpdateCallback? onUpdate, ExecutionEventCallback? events, Action? dispose, ActionCatalog catalog, IReadOnlyList<ICustomUiTab> customUiTabs, IReadOnlyList<RotationFactDeclaration> facts)
+public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers, Dictionary<string, ResolverCallback> resolverHandlers, RotationUi? ui, IReadOnlyList<OpenerProgram> openers, IReadOnlyList<Command> commands, Dictionary<string, NamedCommandCallback> commandHandlers, LifecycleNoticeCallback? onEnter, LifecycleNoticeCallback? onExit, LifecycleUpdateCallback? onUpdate, ExecutionEventCallback? events, Action? dispose, ActionCatalog catalog, IReadOnlyList<ICustomUiTab> customUiTabs, IReadOnlyList<RotationFactDeclaration> facts)
 {
     public IReadOnlyList<ResolverRegistration> Resolvers { get; } = resolvers;
     /// <summary>resolver key → handler 映射；宿主按 key 查表派发。</summary>
     public Dictionary<string, ResolverCallback> ResolverHandlers { get; } = resolverHandlers;
     public RotationUi? Ui { get; } = ui;
-    public IReadOnlyList<PlanDefinition> Plans { get; } = plans;
+    /// <summary>冻结后的内置起手预设列表。</summary>
+    public IReadOnlyList<OpenerProgram> Openers { get; } = openers;
     public IReadOnlyList<Command> Commands { get; } = commands;
     /// <summary>command name → handler 映射；宿主按 name 查表派发。</summary>
     public Dictionary<string, NamedCommandCallback> CommandHandlers { get; } = commandHandlers;
@@ -469,9 +727,9 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
     public OutlookCallback? Outlook { get; internal set; }
     public void ClearDelegates()
     {
-        // 清空全部委托根，确保 collectible ALC 可回收。resolver/command handler 表、plan callback 与 custom UI tab 一并清。
+        // 清空全部委托根，确保 collectible ALC 可回收。resolver/command handler 表、opener hook 与 custom UI tab 一并清。
         ResolverHandlers.Clear(); CommandHandlers.Clear();
-        foreach (var plan in Plans) plan.ClearCallback();
+        foreach (var opener in Openers) opener.ClearDelegates();
         Enter = null; Exit = null; Update = null; Events = null; AoeTargeting = null; Mitigation = null; TankBusterMitigation = null; Dispose = null;
         CustomUiTabs = [];
         StandalonePanels = [];

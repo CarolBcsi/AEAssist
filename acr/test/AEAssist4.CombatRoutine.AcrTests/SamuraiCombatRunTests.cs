@@ -1264,14 +1264,21 @@ public sealed class SamuraiCombatRunTests
         var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
         var emptyCtx = new ResolverContext(1, default);
 
+        var opener = Assert.Single(frozen.Openers, o => o.IsDefault);
+        var pullStep = Assert.Single(
+            Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "5s").Steps,
+            s => s.StepId == "pull");
+        var pullHook = Assert.IsType<OpenerStepHook>(pullStep.Hook);
+
         var prePullFrame = BuildSamuraiFrame(
             frozen.ActionCatalog,
             new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
             inCombat: false,
             prePullOpenMs: 300,
             isDummy: true);
-        var prePullDecision = gcd(prePullFrame, emptyCtx);
-        Assert.Equal(ResolverOutcome.Execute, prePullDecision.Outcome);
+        var pullCtx = new OpenerStepContext(prePullFrame, default, 3, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var prePullDecision = pullHook(in pullCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, prePullDecision.Outcome);
         Assert.Equal("hakaze", prePullDecision.Intent.ActionKey.Value);
 
         var potionAndTrueNorthFrame = BuildSamuraiFrame(
@@ -1650,7 +1657,6 @@ public sealed class SamuraiCombatRunTests
         var engageDecision = gcd(pullWindowFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, engageDecision.Outcome);
         Assert.Equal("hakaze", engageDecision.Intent.ActionKey.Value);
-        Assert.True(engageDecision.Intent.PrePull);
     }
 
     [Fact]
@@ -3548,8 +3554,7 @@ public sealed class SamuraiCombatRunTests
                 OgcdQueueOpen: true,
                 CanSubmitOgcd: true,
                 SecondHalfOpen: false,
-                ClosedForCycle: false,
-                PrePullOpenMs: null),
+                ClosedForCycle: false),
         };
         Assert.Null(frozen.Mitigation!(highKenkiMitFrame, resolverCtx, new MitigationRequest(Enemy, 1_000, 7_500)));
 
@@ -3653,12 +3658,13 @@ public sealed class SamuraiCombatRunTests
     {
         var frozen = FreezeSamuraiRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var resolverCtx = new ResolverContext(1, default);
         frozen.Enter?.Invoke(lifecycleCtx);
-        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
-        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var opener = Assert.Single(frozen.Openers);
+        var track14s = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "14s");
+        var meikyoStep = Assert.Single(track14s.Steps, s => s.StepId == "meikyo");
+        var pullStep = Assert.Single(track14s.Steps, s => s.StepId == "pull");
 
-        // 1. 倒数 12s（1s..14s 窗内）针对 Boss：oGCD 预开明镜止水且标记 PrePull + AllowIdleOgcd。
+        // 1. 倒数 12s（10s..14s 窗内）针对 Boss：v4 起手轨道预开明镜止水且 AllowIdle。
         var prePullMeikyoFrame = BuildSamuraiFrame(
             frozen.ActionCatalog,
             new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
@@ -3670,10 +3676,10 @@ public sealed class SamuraiCombatRunTests
         {
             ExecutionWindow = prePullMeikyoFrame.ExecutionWindow with { CanSubmitOgcd = true }
         };
-        var prePullOgcd = ogcd(prePullMeikyoFrame, resolverCtx);
-        Assert.Equal(ResolverOutcome.Execute, prePullOgcd.Outcome);
+        var meikyoCtx = new OpenerStepContext(prePullMeikyoFrame, default, 0, meikyoStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var prePullOgcd = meikyoStep.Hook!(in meikyoCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, prePullOgcd.Outcome);
         Assert.Equal("meikyo-shisui", prePullOgcd.Intent.ActionKey.Value);
-        Assert.True(prePullOgcd.Intent.PrePull);
         Assert.True(prePullOgcd.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
         // 2. 近战位内倒数 300ms 且持明镜：打出月光而非燕飞。
@@ -3685,10 +3691,10 @@ public sealed class SamuraiCombatRunTests
             prePullOpenMs: 300,
             isBoss: true,
             statuses: [new StatusSnapshot(1, AEAssist4.Jobs.Samurai.SamuraiJobFacts.MeikyoShisuiStatus, 1, 14_000, 3)]);
-        var meleeMeikyoPull = gcd(meleeWithMeikyoFrame, resolverCtx);
-        Assert.Equal(ResolverOutcome.Execute, meleeMeikyoPull.Outcome);
+        var meleePullCtx = new OpenerStepContext(meleeWithMeikyoFrame, default, 3, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var meleeMeikyoPull = pullStep.Hook!(in meleePullCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, meleeMeikyoPull.Outcome);
         Assert.Equal("gekko", meleeMeikyoPull.Intent.ActionKey.Value);
-        Assert.True(meleeMeikyoPull.Intent.PrePull);
 
         // 3. 近战位内倒数 400ms（>300ms）：不打燕飞，等待 300ms 窗。
         var meleeEarlyFrame = BuildSamuraiFrame(
@@ -3698,7 +3704,8 @@ public sealed class SamuraiCombatRunTests
             inCombat: false,
             prePullOpenMs: 400,
             isBoss: true);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(meleeEarlyFrame, resolverCtx).Outcome);
+        var meleeEarlyCtx = new OpenerStepContext(meleeEarlyFrame, default, 3, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullStep.Hook!(in meleeEarlyCtx).Outcome);
 
         // 4. 远距倒数 300ms 但持明镜或在移动奔向 Boss：同样禁打燕飞。
         var rangedWithMeikyoFrame = meleeWithMeikyoFrame with
@@ -3706,11 +3713,12 @@ public sealed class SamuraiCombatRunTests
             Entities = new[]
             {
                 new EntitySnapshot(Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(11f, 0, 0), 0.5f, 0f,
-                    false, false, null, null, true, false, false, true, 100_000, 100_000, 0, 0, null)
+                    false, false, null, null, true, false, false, true, 100_000, 100_000, 0, 0, null) { IsBoss = true }
             },
             EntityIndex = default
         };
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(rangedWithMeikyoFrame, resolverCtx).Outcome);
+        var rangedMeikyoCtx = new OpenerStepContext(rangedWithMeikyoFrame, default, 3, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullStep.Hook!(in rangedMeikyoCtx).Outcome);
 
         var rangedMovingFrame = BuildSamuraiFrame(
             frozen.ActionCatalog,
@@ -3720,7 +3728,8 @@ public sealed class SamuraiCombatRunTests
             inCombat: false,
             prePullOpenMs: 300,
             isBoss: true);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(rangedMovingFrame, resolverCtx).Outcome);
+        var rangedMovingCtx = new OpenerStepContext(rangedMovingFrame, default, 3, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullStep.Hook!(in rangedMovingCtx).Outcome);
     }
 
     [Fact]
@@ -4285,7 +4294,9 @@ public sealed class SamuraiCombatRunTests
             DutyState.InProgress, 1, false, !isDungeon, false, 100)
         {
             IsDungeon = isDungeon,
-            InBossBattle = inBossBattle
+            InBossBattle = inBossBattle,
+            CountdownState = prePullOpenMs is > 0 ? CountdownLifecycleState.Active : CountdownLifecycleState.Inactive,
+            PullWindowOpen = pullWindowOpen,
         };
         harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
         harness.Entities.Clear();
@@ -4334,8 +4345,7 @@ public sealed class SamuraiCombatRunTests
                 OgcdQueueOpen: true,
                 CanSubmitOgcd: true,
                 SecondHalfOpen: false,
-                ClosedForCycle: false,
-                PrePullOpenMs: prePullOpenMs)
+                ClosedForCycle: false)
             {
                 PullWindowOpen = pullWindowOpen
             }

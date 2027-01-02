@@ -71,7 +71,7 @@
 - **最小断言**：空 `ResolverContext` 与显式关闭开关的 `ResolverContext` 均不抛异常且行为符合预期。
 
 #### P-11 技能射程、原生可达性与自身/目标圆错配
-- **根因与规则**：禁止 `withinRange || IsActionTargetReachable(...) == true` 短路放行原生 `false`；禁止经 `Self` 条目提交敌对技；短于入口射程的技能逐项校验（如占星 20m `LordOfCrowns` 不可只看 25m 攻距）；`.WithoutResolverFallback()` 起手超距须 `Complete`；区分自身圆 `AoeTargetingHelper.CountCircleHits` 与目标圆 `TargetQuery.CountHostileInCircle`。用自身圆 AoE 维护主目标 Debuff/DoT（如镰刀死亡之涡）时禁止只看聚合 `CircleHits`，必须显式校验 `new AoeCircle(origin, radius).Contains(ctx.Target)`，防止附近小怪触发空刷。自身圆判定**不计入玩家自身碰撞半径**，禁止用 `HitboxDistanceYalms(player, entity) <= radius` 替代 `AoeCircle.Contains`（会虚增 0.5–1.0y）；目标圆 `FrameQuery.CountNearTarget` 不计入中心目标半径。
+- **根因与规则**：禁止 `withinRange || IsActionTargetReachable(...) == true` 短路放行原生 `false`；禁止经 `Self` 条目提交敌对技；短于入口射程的技能逐项校验（如占星 20m `LordOfCrowns` 不可只看 25m 攻距）；`CombatOpeningModule` 步骤在提交前经同源 `ResolverCandidateGate` 预检，超距或机制阻断按 `MechanicsYieldPolicy`（默认 `YieldToCandidateResolver`）单帧让渡；区分自身圆 `AoeTargetingHelper.CountCircleHits` 与目标圆 `TargetQuery.CountHostileInCircle`。用自身圆 AoE 维护主目标 Debuff/DoT（如镰刀死亡之涡）时禁止只看聚合 `CircleHits`，必须显式校验 `new AoeCircle(origin, radius).Contains(ctx.Target)`，防止附近小怪触发空刷。自身圆判定**不计入玩家自身碰撞半径**，禁止用 `HitboxDistanceYalms(player, entity) <= radius` 替代 `AoeCircle.Contains`（会虚增 0.5–1.0y）；目标圆 `FrameQuery.CountNearTarget` 不计入中心目标半径。
 - **公共原语**：`TargetQuery.CanReach`、`TargetQuery.CountHostileInCircle`、`AoeTargetingHelper.CountCircleHits`、`AoeCircle.Contains`。
 - **最小断言**：几何在近战距内但 `IsActionTargetReachable == false` 时降级远程；主目标在自身圆外而周围有 1–3 名小怪时不选自身圆 Debuff；`15–25m` 跳过 `12m`/`15m`/`3m` 短程技；自身圆边界处排除玩家碰撞半径。
 
@@ -121,8 +121,8 @@
 - **公共原语**：`PictomancerContext.NeedsStarryPaletteWeave` / `CanCastStarryPalette`、`PictomancerOgcdRules.EvaluateIdle`、`PictomancerPolicy.IdleOgcd`、`PictomancerContext.TimelineBurstHold`。
 - **最小断言**：90 级起手星空后 1.5s 内出现 `SubtractivePalette` 且首个星空 GCD 为青/黄/紫；95 级用已预备的 `HammerStamp` 开插槽；关闭爆发期间重锤作画持续；时间轴暂缓且临近允许窗时提前绘制风景。
 
-#### P-24 v3 候选/前瞻接线边界与受理语义
-- **根因与规则**：黑魔、绘灵、赤魔、召唤、青魔和四个治疗包注册受限窗口 `WithCandidates` 与 `WithOutlook`，武士单独注册 `WithOutlook`。`CasterWindow` 沿用八个法系与治疗包各自的 GCD 优先级，当前未读条时最多提前 500ms 预告对当前敌人的硬读条。驻留预算不足时按禁读条规则重选，只有实测瞬发动作可进入候选。按职业规则区分辅助与攻击，允许辅助改目标，禁止治疗、复活、驱散或护盾被攻击替代。契约未区分外部读条硬上限与驻留时长，预览按完整读条计算，不扣除宿主提交时的滑步余量。普通战斗循环且无激活 Plan 时，宿主对声明候选的 resolver 键只调用一次 `BuildCandidates`、不回退旧 handler；`InvokeOutlook` 在普通决策点至多调用一次（只读预告，不建冻结）。候选只写 1–3 项同 lane 合法动作；只读预检仅跳过明确读条/位置锁放不下、超距/视线、同源禁向/锁向、明确不安全位移；资源/动画锁/窗口等待/用户禁令/实时校验失败不跳过、失败即停且不试下一候选；全批环境跳过则停帧。受理通知仅在请求受理且 attempt 记账后触发一次，不得当作效果确认；通知异常不回滚不重发，重复回执/停止/换代不重通知。
+#### P-24 候选/前瞻接线边界与受理语义
+- **根因与规则**：黑魔、绘灵、赤魔、召唤、青魔和四个治疗包注册受限窗口 `WithCandidates` 与 `WithOutlook`，武士单独注册 `WithOutlook`。`CasterWindow` 沿用八个法系与治疗包各自的 GCD 优先级，当前未读条时最多提前 500ms 预告对当前敌人的硬读条。驻留预算不足时按禁读条规则重选，只有实测瞬发动作可进入候选。按职业规则区分辅助与攻击，允许辅助改目标，禁止治疗、复活、驱散或护盾被攻击替代。契约未区分外部读条硬上限与驻留时长，预览按完整读条计算，不扣除宿主提交时的滑步余量。普通战斗循环以及 `CombatOpeningModule` 按 `YieldToCandidateResolver` 让渡单帧时，宿主对声明候选的 resolver 键只调用一次 `BuildCandidates`、不回退旧 handler；`InvokeOutlook` 在普通决策点至多调用一次（`CombatOpening` 期间由 `OpenerRuntime` 合成下一读条步的 `OutlookCastPreview`，均为只读预告，不建冻结）。候选只写 1–3 项同 lane 合法动作；只读预检仅跳过明确读条/位置锁放不下、超距/视线、同源禁向/锁向、明确不安全位移；资源/动画锁/窗口等待/用户禁令/实时校验失败不跳过、失败即停且不试下一候选；全批环境跳过则停帧。受理通知仅在请求受理且 attempt 记账后触发一次，不得当作效果确认；通知异常不回滚不重发，重复回执/停止/换代不重通知。
 - **公共原语**：`Rotation.WithCandidates` / `WithOutlook`、`DecisionView.Constraints`、`CandidateWriter`、`AcceptedCandidate`、`WorldHints.MaxStationaryMs`、`OutlookCastPreview` / `IOutlookCastPreviewChannel`。
 - **最小断言**：未声明候选的键保持标准 `Resolve`；候选键 0 项/非法批次不提交且不回退旧 handler；全批预检跳过不建 attempt/不占配额；正式校验失败不换招；受理通知异常/重复回执/停止/换代不产生第二次通知；`WithOutlook` 只读预告不建冻结，仅受理且 attempt 记账后的硬读条 GCD 才置 pending 冻结。
 
@@ -136,10 +136,10 @@
 - **公共原语**：`BlackMageContinuationEngine` / `IBlackMageContinuationPolicy`、`BlackMageExperiments`、`SamuraiExperiments`、`SamuraiGaugeModel.MeditateChannelStartEffect`、`BlackMageContinuationTests`、`CollaborationExperimentTests`。
 - **最小断言**：默认关闭时策略为 `off`、触发计数为 `0` 且原行为不变；开启时正例触发计数 ≥ 1 且同帧/同片段去重，负例逐项回退；手动默想不受自动保持或取消干预。
 
-#### P-27 倒计时与手动插入恢复
-- `OpenerAndManualRecoveryPolicy` 统一判断玩家或当前敌人提前进战、按延迟预读与归零出手。职业包仍选择自己的起手。自动起手中，手动动作获得确认且动作与目标一致时跳过对应步骤，冲突的手动 GCD 交回正常循环，无关能力技保留插入次数限制。
-- 武士、钐镰客、忍者与赤魔在连击快照延迟时，最多 500ms 内用本人最近确认的手动连击修正。`AwaitingFollowUp` 在触发技和状态刷新之间保护后续动作，已有消耗动作、失败或超时均结束等待。黑魔按实际技能 ID 识别手动悖论，防止重复读火。
-- 宿主从手动动作确认结算帧起算，GCD 和能力技都只在当前一个 GCD 时长内有效（按 1–3 秒限定，未知时取 2.5 秒，包含边界）。暂停或上层动作抢占不会延长这段时间。提交截止后才结算的回执、拒绝、取消和其他角色的记录均不能跳步或结束起手。临近归零的倒计时消失不重复预读。
+#### P-27 倒计时、统一双子模块起手与手动插入恢复
+- 宿主 `CountdownClockTracker` 统一判定自然归零（墙钟投影 `expectedRemaining <= 150ms && prevCountdownMs <= 1000ms` 开启 `3000ms` `PullWindowOpen`）、取消（不开窗）、无空帧重启（递增 `CountdownGeneration`）与提前抢开（`EarlyPulled`）；`OpenerCoordinator` / `OpenerRuntime` 按「时间轴 > 用户自定义 > ACR 内置预设 > Off」执行统一的 `OpenerProgram`（`CountdownModule` + `CombatOpeningModule`）。
+- 四来源手动动作（拦截热栏含倒计时、未拦截原生施法与物品 `HostManualExternal`、自定义/ACR 热键与命令、移动断条）经零分配 `CanonicalActionKeyResolver` 归一化为真实 `ActionCatalogKey` 后进入 `ExecutionHistory`、`CombatFrame.ManualIntervention` 与 8 槽 `[InlineArray(8)] ManualReceiptRing`（跨步保留至 `Math.Clamp(GcdDurationMs, 2500, 4000)` TTL，支持 Step `N+1..N+4` 前瞻）。进战起手期无关手动 oGCD 正常织入并暂停步超时计时、绝不中止起手；不匹配手动 GCD 默认按 `ManualDeviationPolicy.HandBackToRotation` 当帧零空档交还常规循环（`ResyncToLaterStep` / `PauseAndResume` 显式 opt-in）；失败、被拒或超时输入不写入收据环。
+- `AEAssist4.ACR.Common` 集中提供零分配 `ComboStateQuery.EffectiveComboAction`（覆盖全 14 连击职业 1 帧滞后修正）、`PendingResourceQuery.CountInFlight`（按 `ActualId` + 规范键双匹配覆盖全 9 处资源在途消耗点）与 `FollowUpGuard.IsAwaitingStatus`（爆发/变形状态过渡防重放）。
 
 ---
 

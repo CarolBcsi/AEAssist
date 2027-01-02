@@ -46,6 +46,7 @@ public sealed class ViperPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
         return Rotation.Create()
             .ActionCatalog(ViperActions.Catalog)
             .Ui(ViperSettings.Ui)
+            .Openers(ViperOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .ManagesAutoTrueNorth()

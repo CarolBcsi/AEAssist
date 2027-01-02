@@ -1,6 +1,8 @@
 {
   "ai.rpr.section.opener": "Opener & Preparation",
   "ai.rpr.section.combat": "Combat Controls",
+  "ai.rpr.opener.standard": "Standard Harpe Precast Opener",
+  "ai.rpr.opener.standard_desc": "5s+ applies Soulsow if missing and dynamically precasts Harpe into pull; 0s hands straight to priority rotation.",
   "ai.rpr.overlay.controls_title": "AI Controls",
   "ai.rpr.overlay.hotkeys_title": "AI Hotkeys",
   "ai.rpr.auto_enshroud": "Auto enter Enshroud",

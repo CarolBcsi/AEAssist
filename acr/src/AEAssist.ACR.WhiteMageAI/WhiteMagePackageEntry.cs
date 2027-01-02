@@ -33,6 +33,7 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
         return Rotation.Create()
             .ActionCatalog(WhiteMageActions.Catalog)
             .Ui(WhiteMageSettings.Ui)
+            .Openers(WhiteMageOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .Command("mit.party.temperance", WhiteMageCommands.MitPartyTemperance, WhiteMageCommands.SpecTemperance)

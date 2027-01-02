@@ -3,6 +3,8 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatReplay;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Scripting;
 
 namespace AEAssist4.Studio;
 
@@ -79,6 +81,7 @@ public sealed partial class StudioServer
                 await tools.GenerateAsync(root, req.Profile, job, ct).ConfigureAwait(false);
                 var jobJson = await File.ReadAllTextAsync(Path.Combine(root, job), ct).ConfigureAwait(false);
                 using var document = JsonDocument.Parse(jobJson);
+                TimelineDocumentValidator.Validate(document.RootElement, job, requireAcrId: true);
                 var acr = document.RootElement.GetProperty("acrId").GetString();
                 if (string.IsNullOrEmpty(acr) || !acr.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
                     || acr is "." or "..")
@@ -90,27 +93,44 @@ public sealed partial class StudioServer
                     ["timeline/encounter.json"] = encounter.Json,
                     [$"timeline/jobs/{acr}/{job}"] = jobJson,
                 };
-                foreach (var script in document.RootElement.GetProperty("scripts").EnumerateArray())
+                if (document.RootElement.TryGetProperty("scripts", out var scriptsEl)
+                    && scriptsEl.ValueKind == JsonValueKind.Array)
                 {
-                    var name = script.GetString();
-                    if (string.IsNullOrEmpty(name) || Path.GetFileName(name) != name || !name.EndsWith(".cs", StringComparison.Ordinal)
-                        || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_')))
-                        throw new InvalidDataException("Unexpected generated script name.");
-                    var path = Path.Combine(root, name);
-                    var original = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
-                    var generated = plan.Read(original, edits);
-                    if (generated != original)
-                        await File.WriteAllTextAsync(path, generated, ct).ConfigureAwait(false);
-                    files.Add($"timeline/jobs/{acr}/{name}", generated);
+                    foreach (var script in scriptsEl.EnumerateArray())
+                    {
+                        var name = script.GetString();
+                        if (string.IsNullOrEmpty(name) || Path.GetFileName(name) != name || !name.EndsWith(".cs", StringComparison.Ordinal)
+                            || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_')))
+                            throw new InvalidDataException("Unexpected generated script name.");
+                        var path = Path.Combine(root, name);
+                        var original = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+                        var generated = plan.Read(original, edits);
+                        if (generated != original)
+                            await File.WriteAllTextAsync(path, generated, ct).ConfigureAwait(false);
+                        files.Add($"timeline/jobs/{acr}/{name}", generated);
+                    }
                 }
                 if (edits.Count != 0)
                     throw new InvalidDataException("Job windows have changed. Regenerate the plan before editing.");
+                JsonElement? projection = await tools.TryParseJobProjectionAsync(root, req.Profile, job, ct).ConfigureAwait(false);
+                JsonElement? opener = StudioOpenerProjector.TryResolveOpenerProjection(document.RootElement, projection, job);
                 JsonElement? validation = req.Validate
                     ? await tools.ValidateAsync(root, req.Profile, job, ct).ConfigureAwait(false)
                     : null;
                 response = new
                 {
-                    ok = true, plan.Windows, validation, files = files.Keys,
+                    ok = true,
+                    plan.Windows,
+                    projection,
+                    opener,
+                    schemaVersions = new
+                    {
+                        encounter = TimelineDocumentValidator.SupportedEncounterSchemaVersion,
+                        job = TimelineDocumentValidator.SupportedJobSchemaVersion,
+                        shapeRule = TimelineScriptShapeAnalyzer.ShapeRuleVersion,
+                    },
+                    validation,
+                    files = files.Keys,
                     archive = CreateTimelineBundle(files),
                 };
             }

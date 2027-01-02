@@ -29,9 +29,8 @@ internal sealed class MachinistTracker
     private bool _wildfirePairPending;
     private bool _hasLastWildfireAttemptId;
     private AttemptId _lastWildfireAttemptId;
-    private long? _expectedPullAtMs;
-    private bool _countdownCancelled;
     private long _countdownReassembleHoldUntilMs;
+    private CountdownLifecycleState _lastCountdownState;
     private long _combatStartSampledAtMs = long.MinValue;
     private byte _lastOverheatStacks;
     private long _confirmedOverheatSequence;
@@ -108,9 +107,6 @@ internal sealed class MachinistTracker
     public long? BossRemainingMs(ICombatFrame frame, ulong targetId) =>
         _targetTrend.BossRemainingMs(frame, targetId);
 
-    /// <summary>倒计时提前取消且尚未进战时暂停主动开怪。</summary>
-    public bool IsCountdownCancelled => _countdownCancelled;
-
     /// <summary>重置全部跨帧追踪状态。</summary>
     public void Reset()
     {
@@ -185,10 +181,11 @@ internal sealed class MachinistTracker
             if (entry.State == ExecutionHistoryState.Submitted)
             {
                 // 只允许最近一次提交的常规能力技作为起点，宿主通用动作不能沿用上一条请求。
-                _ignoreNextLock = entry.ActionKey == MachinistActions.Potion.Key
+                // 兼容手动/外部原生能力技：先查规范键，未命中时再按 ActualId / 替换 ID 回退匹配目录，避免重置织入锁追踪。
+                _ignoreNextLock = PendingResourceQuery.MatchesAction(frame, in entry, in MachinistActions.Potion)
                     || entry.ActionKey == MachinistPolicy.FlamethrowerKey
                     || entry.ActualId == MachinistJobFacts.Flamethrower;
-                var known = MachinistActions.Catalog.TryGetEntry(entry.ActionKey, out var submittedEntry);
+                var known = TryResolveCatalogEntry(frame, in entry, out var submittedEntry);
                 if (_ignoreNextLock || !known)
                     _trackingActionLock = false;
                 _recentOgcdSubmitMs = !_ignoreNextLock && known && submittedEntry.Kind == ActionKind.Ogcd
@@ -388,34 +385,43 @@ internal sealed class MachinistTracker
             : Math.Max(0, frame.Header.SampledAtMs - _combatStartSampledAtMs);
     }
 
-    private void ObserveCountdown(ICombatFrame frame)
+    private static bool TryResolveCatalogEntry(
+        ICombatFrame frame,
+        in ExecutionHistoryEntry entry,
+        out ActionCatalogEntry catalogEntry)
     {
-        var now = frame.Header.SampledAtMs;
-        var remaining = frame.Encounter.CountdownRemainingMs;
-        if (remaining is > 0)
-        {
-            _expectedPullAtMs = now + remaining.Value;
-            _countdownCancelled = false;
-            _countdownReassembleHoldUntilMs = 0;
-            return;
-        }
+        if (MachinistActions.Catalog.TryGetEntry(entry.ActionKey, out catalogEntry))
+            return true;
 
-        if (_expectedPullAtMs is { } expected)
+        var entries = MachinistActions.Catalog.Entries;
+        for (var i = 0; i < entries.Count; i++)
         {
-            // 宿主可在倒计时消失时补开普通循环。按预计归零时刻区分手动取消与跳过零帧。
-            const long pullToleranceMs = 250;
-            _expectedPullAtMs = null;
-            _countdownCancelled = remaining is null && expected - now > pullToleranceMs;
-            if (!_countdownCancelled)
+            var candidate = entries[i];
+            if (PendingResourceQuery.MatchesAction(frame, in entry, in candidate))
             {
-                var normalGcdMs = Math.Max(MachinistJobFacts.BaseGcdMs, frame.ExecutionWindow.GcdDurationMs ?? 0);
-                _countdownReassembleHoldUntilMs = now + 2 * normalGcdMs;
+                catalogEntry = candidate;
+                return true;
             }
         }
 
-        // 取消只拦截脱战误开怪，玩家或当前目标进战后立即恢复。
-        if (_countdownCancelled && (frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame)))
-            _countdownCancelled = false;
+        catalogEntry = default;
+        return false;
+    }
+
+    private void ObserveCountdown(ICombatFrame frame)
+    {
+        var state = frame.Encounter.CountdownState;
+        if (frame.Encounter.CountdownRemainingMs is > 0 || state is CountdownLifecycleState.Active or CountdownLifecycleState.Restarted)
+        {
+            _countdownReassembleHoldUntilMs = 0;
+        }
+        else if (state == CountdownLifecycleState.NaturalZero && _lastCountdownState != CountdownLifecycleState.NaturalZero)
+        {
+            var normalGcdMs = Math.Max(MachinistJobFacts.BaseGcdMs, frame.ExecutionWindow.GcdDurationMs ?? 0);
+            _countdownReassembleHoldUntilMs = frame.Header.SampledAtMs + 2 * normalGcdMs;
+        }
+
+        _lastCountdownState = state;
     }
 
     private static long EffectiveTimeMs(in ExecutionHistoryEntry entry) =>
@@ -591,9 +597,8 @@ internal sealed class MachinistTracker
         _wildfirePairPending = false;
         _hasLastWildfireAttemptId = false;
         _lastWildfireAttemptId = default;
-        _expectedPullAtMs = null;
-        _countdownCancelled = false;
         _countdownReassembleHoldUntilMs = 0;
+        _lastCountdownState = default;
         _trackingActionLock = false;
         _ignoreNextLock = false;
         _recentOgcdSubmitMs = long.MinValue;

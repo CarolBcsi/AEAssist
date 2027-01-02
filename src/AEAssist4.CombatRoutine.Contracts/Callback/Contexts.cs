@@ -43,18 +43,6 @@ public interface ICallbackContext
 public interface IResolverContext : ICallbackContext
 {
 }
-/// <summary>仅在 plan 当前调用内有效的上下文。</summary>
-public interface IPlanContext : ICallbackContext
-{
-    /// <summary>本次 plan 激活的唯一 ID。</summary>
-    ActivationId ActivationId { get; }
-    /// <summary>当前步骤键。</summary>
-    string StepKey { get; }
-    /// <summary>上一调用结果。</summary>
-    PlanPreviousOutcome PreviousOutcome { get; }
-    /// <summary>当前重试次数。</summary>
-    int RetryCount { get; }
-}
 /// <summary>仅在 named command 当前调用内有效的上下文。</summary>
 public interface INamedCommandContext : ICallbackContext
 {
@@ -79,54 +67,6 @@ public sealed class ResolverContext : CallbackContext, IResolverContext
         : base(epoch, invocation, values, named) { }
 
     internal ResolverContext() { }
-}
-/// <summary>仅在 plan 当前调用内有效的上下文。</summary>
-public sealed class PlanContext : CallbackContext, IPlanContext
-{
-    public PlanContext(long epoch, InvocationIdentity invocation, ActivationId activationId, string stepKey, PlanPreviousOutcome previousOutcome, int retryCount, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null)
-        : base(epoch, invocation, values, named)
-    {
-        ActivationId = activationId;
-        StepKey = stepKey;
-        PreviousOutcome = previousOutcome;
-        RetryCount = retryCount;
-    }
-
-    internal PlanContext() => StepKey = string.Empty;
-
-    public ActivationId ActivationId { get; private set; }
-    public string StepKey { get; private set; }
-    public PlanPreviousOutcome PreviousOutcome { get; private set; }
-    public int RetryCount { get; private set; }
-
-    internal bool TryRentPlan(
-        long epoch,
-        InvocationIdentity invocation,
-        ActivationId activationId,
-        string stepKey,
-        PlanPreviousOutcome previousOutcome,
-        int retryCount,
-        IReadOnlyDictionary<string, SettingValue>? values,
-        INamedValueSink? named,
-        IMobilityLeaseSink? mobilityLeaseSink = null)
-    {
-        if (!TryRentBase(epoch, invocation, values, named, mobilityLeaseSink))
-            return false;
-        ActivationId = activationId;
-        StepKey = stepKey;
-        PreviousOutcome = previousOutcome;
-        RetryCount = retryCount;
-        return true;
-    }
-
-    internal override void Release()
-    {
-        ActivationId = default;
-        StepKey = string.Empty;
-        PreviousOutcome = default;
-        RetryCount = 0;
-        base.Release();
-    }
 }
 /// <summary>仅在 named command 当前调用内有效的上下文。</summary>
 public sealed class NamedCommandContext : CallbackContext, INamedCommandContext
@@ -272,8 +212,6 @@ public abstract class CallbackContext : ICallbackContext
 
 /// <summary>Resolver 的固定回调签名。</summary>
 public delegate ResolverResult ResolverCallback(ICombatFrame frame, IResolverContext context);
-/// <summary>Plan step 的固定回调签名。</summary>
-public delegate PlanStepResult PlanStepCallback(ICombatFrame frame, IPlanContext context);
 /// <summary>Named command 的固定回调签名。</summary>
 public delegate NamedCommandResult NamedCommandCallback(ICombatFrame frame, INamedCommandContext context);
 /// <summary>生命周期通知的固定回调签名（进入/退出）：这两个时机没有帧，

@@ -595,7 +595,7 @@ internal sealed unsafe class MemApiCombatEventCapture(
 
     internal void Enqueue(CombatEventKind kind, ulong actorObjectId, uint actionId, long observedAtMs,
         ulong? targetObjectId = null, uint auxiliaryValue = 0,
-        Vector3? effectPositionYalms = null, bool targetsLocalPlayer = false)
+        Vector3? effectPositionYalms = null, bool targetsLocalPlayer = false, uint param2 = 0)
     {
         var ev = new CombatEvent(
             kind,
@@ -608,6 +608,7 @@ internal sealed unsafe class MemApiCombatEventCapture(
             ErrorCode.None,
             auxiliaryValue)
         {
+            Param2 = param2,
             EffectPositionYalms = effectPositionYalms,
             TargetsLocalPlayer = targetsLocalPlayer,
         };
@@ -703,8 +704,14 @@ internal sealed unsafe class MemApiCombatEventCapture(
             return false;
 
         Span<ActionEffectHandler.Header> headerCopy = stackalloc ActionEffectHandler.Header[1];
-        if (!NativeCaptureMemory.TryCopy(header, headerCopy)
-            || headerCopy[0] is not { ActionType: (byte)ActionType.Action, ActionId: > 0, NumTargets: <= MaxActionEffectTargets } action)
+        if (!NativeCaptureMemory.TryCopy(header, headerCopy))
+            return false;
+        var action = headerCopy[0];
+        var isNormalAction = action.ActionType == (byte)ActionType.Action;
+        var isLocalItem = action.ActionType == (byte)ActionType.Item
+            && localPlayerObjectId != 0
+            && source == localPlayerObjectId;
+        if ((!isNormalAction && !isLocalItem) || action.ActionId == 0 || action.NumTargets > MaxActionEffectTargets)
             return false;
 
         actionId = action.ActionId;
@@ -1141,12 +1148,18 @@ internal sealed unsafe class MemApiCombatEventCapture(
             return;
 
         Span<ActionEffectHandler.Header> headerCopy = stackalloc ActionEffectHandler.Header[1];
-        if (!NativeCaptureMemory.TryCopy(header, headerCopy)
-            || headerCopy[0] is not { ActionType: (byte)ActionType.Action, ActionId: > 0, NumTargets: <= MaxActionEffectTargets } action)
+        if (!NativeCaptureMemory.TryCopy(header, headerCopy))
             return;
 
         var nowMs = clock.ElapsedMs;
         var localPlayerId = SanitizeObjectId(objectTable.LocalPlayer?.EntityId ?? 0UL);
+        var action = headerCopy[0];
+        var isNormalAction = action.ActionType == (byte)ActionType.Action;
+        var isLocalItem = action.ActionType == (byte)ActionType.Item
+            && localPlayerId != 0
+            && source == localPlayerId;
+        if ((!isNormalAction && !isLocalItem) || action.ActionId == 0 || action.NumTargets > MaxActionEffectTargets)
+            return;
         var hasRawPosition = false;
         var rawPosition = Vector3.Zero;
         if (position != null)
@@ -1217,7 +1230,8 @@ internal sealed unsafe class MemApiCombatEventCapture(
             firstTarget,
             auxiliaryValue: damage,
             effectPositionYalms: effectPosition,
-            targetsLocalPlayer: targetsLocalPlayer);
+            targetsLocalPlayer: targetsLocalPlayer,
+            param2: isLocalItem ? IMemApiCombatEventCapture.ActionEffectItemMarker : 0u);
     }
 
     private void OnActorCast(uint casterId, nint packet)

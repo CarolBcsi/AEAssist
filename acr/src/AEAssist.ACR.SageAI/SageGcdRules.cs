@@ -14,11 +14,8 @@ internal static class SageGcdRules
     internal static bool IsSupportRule(string rule) =>
         rule is HealRuleId or HealEmergencyRuleId;
 
-    private const long PrePullLeadMs = 1_500;
-
     public static readonly PriorityPhase<SageContext>[] Phases =
     [
-        PriorityPhase<SageContext>.Rule("sge.gcd.pre-pull", PrePull, CanEvaluatePrePull),
         PriorityPhase<SageContext>.Rule(HealEmergencyRuleId, HealEmergency, CanHeal),
         PriorityPhase<SageContext>.Rule(HealRuleId, HealNormal, CanHeal),
         PriorityPhase<SageContext>.SubChain(null, DamageGcd, "sge.gcd.damage"),
@@ -28,9 +25,6 @@ internal static class SageGcdRules
 
     public static ResolverResult Evaluate(in SageContext ctx, out string? matchedRuleId)
     {
-        if (CanEvaluatePrePull(in ctx))
-            return PriorityChain.EvaluatePhases<SageContext>(Phases, in ctx, out matchedRuleId);
-
         if (ctx.Frame.ExecutionWindow.CanSubmitOgcd
             && SageHealing.Ogcd(ctx.Frame, ctx.Level, ctx.Allies, ctx.Gauge, ctx.Heal, ctx.AutoKardia, urgentOnly: true, ctx.Timeline, ctx.TimelineNowMs, ctx.DungeonSaveBurst) is not null)
         {
@@ -39,40 +33,6 @@ internal static class SageGcdRules
         }
 
         return PriorityChain.EvaluatePhases<SageContext>(Phases, in ctx, out matchedRuleId);
-    }
-
-    private static bool CanEvaluatePrePull(in SageContext ctx) =>
-        ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0 && ctx.Frame.Encounter.InCombat != true;
-
-    private static ResolverResult PrePull(in SageContext ctx)
-    {
-        if (ctx.Frame.ExecutionWindow.PrePullOpenMs is not (> 0 and var countdown))
-            return ResolverResult.NoDecision;
-
-        if (FrameQuery.IsCurrentTargetInCombat(ctx.Frame))
-            return ResolverResult.NoDecision;
-
-        if (countdown > PrePullLeadMs
-            || ctx.Frame.Player.IsMoving == true
-            || ctx.Frame.Player.IsCasting == true
-            || FrameQuery.CannotHardcast(ctx.Frame)
-            || SagePolicy.IsEukrasiaActive(ctx.Frame, ctx.Gauge))
-        {
-            return ResolverResult.StopLane;
-        }
-
-        if (!TargetQuery.TryAttackTarget(ctx.Frame, out var target, out var nativeTarget, AttackRange))
-            return ResolverResult.StopLane;
-
-        var fillerState = FrameQuery.Action(ctx.Frame, Dosis.Key);
-        if (fillerState is { CastTimeMs: 0 }
-            || !ActionReadyQuery.TryReadyResolved(fillerState, Dosis, ctx.Frame.AoeDisabled, out _)
-            || !ActionReadyQuery.AcceptsNativeTarget(fillerState, nativeTarget))
-        {
-            return ResolverResult.StopLane;
-        }
-
-        return IntentBuild.Gcd(Dosis.Key, ActionTarget.ForObjectId(target.ObjectId), prePull: true);
     }
 
     private static bool CanHeal(in SageContext ctx) => ctx.Heal;

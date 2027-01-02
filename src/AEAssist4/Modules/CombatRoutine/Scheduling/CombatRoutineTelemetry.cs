@@ -505,7 +505,7 @@ internal sealed partial class CombatRoutineTelemetry(
 
         var diagnostics = frames.Diagnostics;
         var window = execution.LastWindow;
-        var plan = execution.ActivePlanSnapshot;
+        var opener = execution.OpenerSnapshot;
 
         if (emitCombatHeartbeat)
         {
@@ -528,9 +528,10 @@ internal sealed partial class CombatRoutineTelemetry(
                 CombatLog.Field("inCombat", api.Auras.IsInCombat()),
                 CombatLog.Field("rotation", _rotationKey),
                 CombatLog.Field("epoch", execution.Epoch),
-                CombatLog.Field("planState", plan?.State.ToString() ?? "Idle"),
-                CombatLog.Field("planKey", plan?.PlanKey),
-                CombatLog.Field("stepKey", plan?.StepKey),
+                CombatLog.Field("openerPhase", opener.Phase.ToString()),
+                CombatLog.Field("openerId", opener.ActiveOpenerId),
+                CombatLog.Field("openerTrack", opener.ActiveTrackId),
+                CombatLog.Field("openerStepIndex", opener.StepIndex),
                 CombatLog.Field("gcdCycle", window.GcdCycle),
                 window.GcdRemainingMs.HasValue
                     ? CombatLog.Field("gcdRemainMs", window.GcdRemainingMs.Value)
@@ -574,7 +575,7 @@ internal sealed partial class CombatRoutineTelemetry(
             $"ACR heartbeat: frames=+{published}pub/+{skipped}skip attempts=+{attemptDelta}{drift} skipReason={skipReason} "
             + $"enabled={host.IsEnabled} paused={host.IsPaused} stopped={host.IsStopped} aoe={host.IsAoeEnabled} burst={host.IsBurstEnabled} autoMit={host.IsAutoMitigationEnabled} dutyMode={host.DutyMode} partyPos={host.PartyPosition} suppressed={execution.LastHostState.ActionsSuppressed} dead={api.Client.IsDead} betweenAreas={api.Auras.IsBetweenAreas()} inCombat={api.Auras.IsInCombat()} "
             + $"rotation={_rotationKey ?? "<none>"} epoch={execution.Epoch} "
-            + $"plan={plan?.State.ToString() ?? "Idle"}/{plan?.PlanKey ?? "-"} step={plan?.StepKey ?? "-"}#{plan?.StepIndex ?? -1} abort={plan?.AbortReason.ToString() ?? "-"} "
+            + $"opener={opener.Phase}/{opener.ActiveOpenerId ?? "-"} track={opener.ActiveTrackId ?? "-"} step={opener.StepIndex}/{opener.StepCount} "
             + $"window[{windowText}] last={lastText} lastError={execution.LastResult.ErrorCode} "
             + $"pull={execution.PullWindowRemainingMs}ms "
             + $"timeline={timeline?.ActiveTimelineName ?? "<none>"} candidates={timeline?.CandidateCount ?? 0}");

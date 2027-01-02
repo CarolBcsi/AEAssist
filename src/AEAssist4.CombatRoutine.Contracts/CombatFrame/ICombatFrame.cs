@@ -81,4 +81,8 @@ public interface ICombatFrame
     long? NextPartyRaidBuffInMs => null;
     /// <summary>小队内是否存在任意一名打断技能已就绪的存活成员。</summary>
     bool AnyPartyInterruptReady => false;
+    /// <summary>起手运行时只读状态快照（零堆分配）。</summary>
+    OpenerRuntimeSnapshot Opener => default;
+    /// <summary>手动介入只读状态快照（零堆分配）。</summary>
+    ManualInterventionSnapshot ManualIntervention => default;
 }

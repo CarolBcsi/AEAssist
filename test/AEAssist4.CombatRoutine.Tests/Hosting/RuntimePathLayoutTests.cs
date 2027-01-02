@@ -418,7 +418,7 @@ public sealed class RuntimePathLayoutTests
             """);
         var jobSha = ContentPackTestFixtures.WriteFile(packDir, jobRelative, """
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "ai.bard",
               "encounterId": "m9s",

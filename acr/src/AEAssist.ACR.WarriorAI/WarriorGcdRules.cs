@@ -9,8 +9,6 @@ namespace AEAssist.ACR.WarriorAI;
 /// <summary>战士 GCD 分层纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class WarriorGcdRules
 {
-    private const long TomahawkLeadMs = 500;
-
     internal static readonly PriorityRule<WarriorGcdContext>[] ReleaseAndPrimalRules =
     [
         new("war.gcd.expiring-release", GcdExpiringRelease),
@@ -36,7 +34,6 @@ internal static class WarriorGcdRules
 
     internal static readonly PriorityPhase<WarriorGcdContext>[] Phases =
     [
-        PriorityPhase<WarriorGcdContext>.Rule("war.gcd.countdown-pull", GcdCountdownPull, CanEvaluateCountdownPull),
         PriorityPhase<WarriorGcdContext>.Rule(
             "war.gcd.residual-override",
             WarriorResidualOverride.EvaluateGcd,
@@ -58,26 +55,11 @@ internal static class WarriorGcdRules
     public static ResolverResult Evaluate(in WarriorGcdContext ctx, out string? matchedRuleId) =>
         PriorityChain.EvaluatePhases(Phases, in ctx, out matchedRuleId);
 
-    private static bool CanEvaluateCountdownPull(in WarriorGcdContext ctx) =>
-        ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0;
-
     private static bool CanEvaluateBeastSpender(in WarriorGcdContext ctx) =>
         ctx.Beast is >= BeastCost || ctx.ReleaseStacks > 0;
 
     private static bool CanEvaluateNonBurstProcs(in WarriorGcdContext ctx) =>
         HasStatus(ctx.Frame, RuinationReadyStatus) || HasStatus(ctx.Frame, RendReadyStatus);
-
-    private static ResolverResult GcdCountdownPull(in WarriorGcdContext ctx)
-    {
-        if (ctx.Frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown))
-            return ResolverResult.NoDecision;
-
-        return countdown <= TomahawkLeadMs
-            && TargetQuery.IsBossOrHighEndTarget(ctx.Frame, ctx.Target)
-            && ReadyOnTarget(ctx.Frame, Tomahawk, ctx.Target, ctx.WithinRangedReach)
-            ? IntentBuild.Gcd(Tomahawk.Key, ctx.Hostile, prePull: true)
-            : ResolverResult.StopLane;
-    }
 
     private static ResolverResult GcdExpiringRelease(in WarriorGcdContext ctx)
     {

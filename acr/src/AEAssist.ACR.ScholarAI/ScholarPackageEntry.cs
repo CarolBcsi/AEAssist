@@ -33,6 +33,7 @@ public sealed class ScholarPackageEntry : IRoutinePackage, ICombatRoutinePackage
         return Rotation.Create()
             .ActionCatalog(ScholarActions.Catalog)
             .Ui(ScholarSettings.Ui)
+            .Openers(ScholarOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .Command("mit.party.sacred_soil", ScholarCommands.MitPartySacredSoil, ScholarCommands.SpecSacredSoil)

@@ -36,7 +36,7 @@ public sealed class PhaseTwoEvolutionContractsTests
     {
         var entry = new ActionCatalogEntry(new("exact"), ActionKind.Gcd, 123, ActionTargetCompatibility.Hostile, false)
         {
-            RequiresExactActionId = true,
+            RequiresExactActionId = true
         };
         ValidateCatalog([entry, entry with { Key = new("alias"), RequiresExactActionId = exactAlias }], exactAlias);
     }
@@ -48,7 +48,7 @@ public sealed class PhaseTwoEvolutionContractsTests
             ActionCatalog: new ActionCatalog(entries));
         var registry = new PackageInvocationRegistry();
         var session = PackageSessionKey.Create("test");
-        var callbacks = new PackageCallbackMap { Resolvers = [], Commands = [], Plans = [] };
+        var callbacks = new PackageCallbackMap { Resolvers = [], Commands = [] };
         using var proxy = new PackageRotationProxy(registry, session, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var loaded = new LoadedRotation("pkg", "pkg.dll", proxy, null!, identity, session);
 
@@ -262,7 +262,7 @@ public sealed class PhaseTwoEvolutionContractsTests
             100,
             "Combat")
         {
-            StandalonePanels = frozen.StandalonePanels,
+            StandalonePanels = frozen.StandalonePanels
         };
         Assert.Equal(2, metadata.StandalonePanels.Count);
         Assert.Empty(new RotationMetadata(new RotationIdentity(new("pkg"), new("rot")), "Test", "Author", [JobId.Bard], 1, 100, "Combat").StandalonePanels);

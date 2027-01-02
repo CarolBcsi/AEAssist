@@ -19,6 +19,8 @@
   "ai.blu.hotkey.diamondback": "超硬化",
   "ai.blu.hotkey.exuviation": "蜕皮",
   "ai.blu.hotkey.surecast": "沉稳咏唱",
+  "ai.blu.opener.standard": "标准预读起手",
+  "ai.blu.opener.standard_hint": "倒计时 5 秒及以上按已装载青魔法自动预读口笛与刺耳啸声。",
   "ai.blu.changelog.4_2_0.title": "青魔法师四人本感知、双预设与错题集加固",
   "ai.blu.changelog.4_2_0.dungeon": "接入 DungeonTrashQuery 与 dungeon-save-burst 开关：四人本残血波次保留月之笛、90s/120s 蛮神大招、穿甲散弹、鬼宿脚与苦闷之歌等 DoT，Boss/木桩/高难自动放行。",
   "ai.blu.changelog.4_2_0.presets": "新增高难（preset.high_end）与四人本（preset.dungeon）双预设，不改动原有减伤热键浮层。",

@@ -11,8 +11,8 @@ public enum PackageCallbackKind
     Configure,
     /// <summary>解析回调。</summary>
     Resolve,
-    /// <summary>计划步骤回调。</summary>
-    PlanStep,
+    /// <summary>起手步骤动态钩子回调。</summary>
+    OpenerHook,
     /// <summary>命名命令回调。</summary>
     NamedCommand,
     /// <summary>"进入"生命周期通知回调。</summary>

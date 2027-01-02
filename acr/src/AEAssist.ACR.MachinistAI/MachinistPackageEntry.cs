@@ -39,7 +39,7 @@ public sealed class MachinistPackageEntry : IRoutinePackage, ICombatRoutinePacka
             .Command("util.interrupt", MachinistCommands.UtilInterrupt, MachinistCommands.SpecUtilInterrupt)
             .AoeTargeting(targeting.Select)
             .Mitigation(MachinistMitigation.Select)
-            .Plans([opener.Build()])
+            .Openers(opener.Build())
             .OnEnter(_ =>
             {
                 policy.Reset();

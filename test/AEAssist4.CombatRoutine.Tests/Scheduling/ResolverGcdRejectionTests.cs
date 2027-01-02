@@ -55,12 +55,16 @@ public sealed class ResolverGcdRejectionTests
     }
 
     [Fact]
-    public void ActivePlanCanUseAnActionDeferredByTheRegularResolver()
+    public void ActiveOpenerCanUseAnActionDeferredByTheRegularResolver()
     {
         RejectFirstThree();
-        RegisterPlan(_scheduler, "plan", "step");
-        _scheduler.RequestPlan(new("plan", "test"));
-        _rotation.RunPlan = true;
+        _rotation.Opener = OpenerProgram.Create(
+            "opener",
+            "opener.std",
+            combatOpening: new CombatOpeningModule([
+                new OpeningStep("step", OpenerActionRef.FromAction(First.ActionKey), Target: OpenerTargetSpec.CurrentTarget)
+            ]), isDefault: true);
+        _scheduler.InstallPublication(_rotation);
         _host.Accept = true;
         Tick(151);
         Assert.Equal(First.ActionKey, Assert.Single(_scheduler.Attempts).ActionKey);
@@ -226,17 +230,19 @@ public sealed class ResolverGcdRejectionTests
     private sealed class PriorityRotation() : TestRotation(First)
     {
         public bool AlwaysReturnFirst { get; set; }
-        public bool RunPlan { get; set; }
+        public OpenerProgram? Opener { get; set; }
         public ulong? ExplicitTarget { get; set; }
         public bool OriginalVisibleOnUpdate { get; private set; } = true;
         public override IReadOnlyList<ResolverRegistration> ResolverRegistrations => [new("gcd", ResolverLane.Gcd)];
+        public override IReadOnlyList<OpenerProgram> Openers => Opener is null ? [] : [Opener];
+        public override ActionCatalog ActionCatalog { get; } = new([
+            new ActionCatalogEntry(First.ActionKey, ActionKind.Gcd, 16507, ActionTargetCompatibility.Hostile, false),
+            new ActionCatalogEntry(Other.ActionKey, ActionKind.Gcd, 25797, ActionTargetCompatibility.Hostile, false),
+        ]);
 
         public override void OnUpdate(ICombatFrame frame, long epoch) =>
             OriginalVisibleOnUpdate &= FrameQuery.ActionReady(frame, First.ActionKey)
                 && !frame.IsGcdRetryDeferred(First.ActionKey, frame.CurrentTarget.ObjectId.GetValueOrDefault());
-
-        public override PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) =>
-            RunPlan ? PlanStepResult.Execute(First) : PlanStepResult.Wait;
 
         public override ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
         {

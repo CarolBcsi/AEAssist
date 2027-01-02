@@ -19,6 +19,7 @@
   "ai.bard.overlay.controls_title": "AI 控制",
   "ai.bard.overlay.hotkeys_title": "AI 热键",
   "ai.bard.section.opener": "起手",
+  "ai.bard.opener.standard": "标准倒计时起手（2s 爆发药与预拉 / 0s）",
   "ai.bard.opener": "双团辅落点",
   "ai.bard.opener_hint": "选择双团辅对齐第几个 GCD 开启，到点自动释放猛者与团辅。",
   "ai.bard.opener.1g100": "1G100：第 1 个 GCD 压缩开双团辅（战声与光明神先发，猛者紧随）",

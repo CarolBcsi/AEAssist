@@ -20,8 +20,8 @@ public readonly record struct RotationMetadata(
     string Kind,
     // Resolver 注册列表；null 视作空。
     IReadOnlyList<ResolverRegistration>? ResolverRegistrations = null,
-    // Plan 定义列表；null 视作空。
-    IReadOnlyList<PlanDefinition>? Plans = null,
+    // 内置起手方案列表；null 视作空。
+    IReadOnlyList<OpenerProgram>? Openers = null,
     // 命名命令列表；null 视作空。
     IReadOnlyList<Command>? Commands = null,
     // 动作目录；null 视作空目录。
@@ -32,8 +32,8 @@ public readonly record struct RotationMetadata(
     /// <summary>Resolver 注册列表（null 已规范化为空集合）。</summary>
     public IReadOnlyList<ResolverRegistration> ResolverRegistrations { get; } = ResolverRegistrations ?? [];
 
-    /// <summary>Plan 定义列表（null 已规范化为空集合）。</summary>
-    public IReadOnlyList<PlanDefinition> Plans { get; } = Plans ?? [];
+    /// <summary>内置起手方案列表（null 已规范化为空集合）。</summary>
+    public IReadOnlyList<OpenerProgram> Openers { get; } = Openers ?? [];
 
     /// <summary>命名命令列表（null 已规范化为空集合）。</summary>
     public IReadOnlyList<Command> Commands { get; } = Commands ?? [];
@@ -51,8 +51,7 @@ public readonly record struct RotationMetadata(
     public RotationContentKind ContentKind { get; init; } = RotationContentKind.Both;
 
     /// <summary>
-    /// 包显式声明的契约 ABI 版本（由宿主从程序集特性命名参数解析；未标版本与测试兼容无特性按 1）。
-    /// 仅版本 3 且显式注册的能力启用 v3 候选/纯前瞻回调；缺省值 1 表示不启用。
+    /// 包显式声明的契约 ABI 版本（由宿主从程序集特性命名参数解析；未标版本按 1 校验并在 v4 宿主上拒绝）。
     /// </summary>
     public int ContractVersion { get; init; } = CombatRoutineContractVersion.MinSupported;
 }

@@ -202,7 +202,9 @@ internal sealed class CombatRoutineDebugStateProvider(
 
     private static void ProjectScheduler(CombatRoutineSnapshot snapshot, JsonObject target, DebugProjectionLimits limits)
     {
-        target["planState"] = snapshot.PlanState.ToString();
+        target["openerPhase"] = snapshot.OpenerPhase.ToString();
+        target["openerSource"] = snapshot.Opener.Source.ToString();
+        target["openerId"] = snapshot.Opener.ActiveOpenerId;
         target["lastResult"] = new JsonObject
         {
             ["succeeded"] = snapshot.LastResult.Succeeded,
@@ -259,7 +261,7 @@ internal sealed class CombatRoutineDebugStateProvider(
         {
             ["submitOk"] = verdicts.SubmitOkCount,
             ["submitFailure"] = verdicts.SubmitFailureCount,
-            ["planAbort"] = verdicts.PlanAbortCount
+            ["openerAbort"] = verdicts.OpenerAbortCount
         };
         target["lastCastBlock"] = verdicts.LastCastBlock is { } block
             ? new JsonObject
@@ -325,23 +327,20 @@ internal sealed class CombatRoutineDebugStateProvider(
                 ["atMs"] = failure.AtMs
             }
             : null;
-        target["lastPlanTransition"] = verdicts.LastPlanTransition is { } transition
+        target["lastOpenerTransition"] = verdicts.LastOpenerTransition is { } transition
             ? new JsonObject
             {
-                ["planKey"] = transition.PlanKey,
-                ["activationId"] = transition.ActivationId,
-                ["state"] = transition.State.ToString(),
-                ["abort"] = transition.Abort.ToString(),
-                ["cancel"] = transition.Cancel.ToString(),
-                ["stepKey"] = transition.StepKey,
+                ["openerId"] = transition.OpenerId,
+                ["source"] = transition.Source.ToString(),
+                ["phase"] = transition.Phase.ToString(),
+                ["trackId"] = transition.TrackId,
                 ["stepIndex"] = transition.StepIndex,
-                ["retryCount"] = transition.RetryCount,
-                ["progress"] = transition.Progress,
+                ["stepCount"] = transition.StepCount,
                 ["atMs"] = transition.AtMs
             }
             : null;
-        target["lastPlanWait"] = Block(verdicts.LastPlanWait);
-        target["lastPlanWindowBlock"] = Block(verdicts.LastPlanWindowBlock);
+        target["lastOpenerWait"] = Block(verdicts.LastOpenerWait);
+        target["lastOpenerWindowBlock"] = Block(verdicts.LastOpenerWindowBlock);
         target["lastNoDecision"] = verdicts.LastNoDecision is { } noDecision
             ? new JsonObject
             {
@@ -394,11 +393,11 @@ internal sealed class CombatRoutineDebugStateProvider(
         target["partyPositionOverride"] = Name(service.PartyPositionOverride);
     }
 
-    private static JsonObject? Block(PlanBlockVerdict? verdict) => verdict is { } value
+    private static JsonObject? Block(OpenerBlockVerdict? verdict) => verdict is { } value
         ? new JsonObject
         {
-            ["planKey"] = value.PlanKey,
-            ["stepKey"] = value.StepKey,
+            ["openerId"] = value.OpenerId,
+            ["stepId"] = value.StepId,
             ["actionKey"] = value.ActionKey,
             ["atMs"] = value.AtMs
         }

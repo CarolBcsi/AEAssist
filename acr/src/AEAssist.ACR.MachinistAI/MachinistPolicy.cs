@@ -123,16 +123,17 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context = null) =>
         Gcd(frame, context, out _);
 
-    public bool IsCountdownCancelled => _tracker.IsCountdownCancelled;
-
     /// <summary>评估当前帧 GCD 动作并输出命中规则标识。</summary>
     internal ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context, out string? ruleId)
     {
         using var filtered = _noSplash.Bind(frame, context);
         frame = filtered ?? frame;
-        if (!_tracker.IsCountdownCancelled
+        var countdownBlocked = frame.Encounter.CountdownState == CountdownLifecycleState.Cancelled
+            && frame.Encounter.InCombat != true
+            && !FrameQuery.IsCurrentTargetInCombat(frame);
+        if (!countdownBlocked
             && !ChannelGuard.IsChannelingOrStarting(frame, ChannelGuard.MachinistFlamethrowerStatus, FlamethrowerKey)
-            && frame.ExecutionWindow.PrePullOpenMs is not > 0
+            && !OpenerStateQuery.WaitingForPull(frame)
             && frame.ExecutionWindow.CanSubmitGcd)
         {
             var adviceState = new AdviceEvalState(this, context);
@@ -195,7 +196,9 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var fallback = EvaluateOgcdCore(frame, context, aimedAt: null, isPreview: false, out var fallbackRuleId);
         if (fallback.Outcome == ResolverOutcome.Execute
             && fallback.Intent.ActionKey == frame.AoeTargeting.ActionKey
-            && !_tracker.IsCountdownCancelled
+            && !(frame.Encounter.CountdownState == CountdownLifecycleState.Cancelled
+                && frame.Encounter.InCombat != true
+                && !FrameQuery.IsCurrentTargetInCombat(frame))
             && !ChannelGuard.IsChannelingOrStarting(frame, ChannelGuard.MachinistFlamethrowerStatus, FlamethrowerKey)
             && window.CanSubmitOgcd)
         {
@@ -819,12 +822,31 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         return IsTool(nextGcd) || (ctx.Attack.Level < MachinistJobFacts.AirAnchorLevel && nextGcd == MachinistActions.Clean);
     }
 
+    internal static readonly uint[] ComboLinkIds =
+    [
+        MachinistJobFacts.SplitShot,
+        MachinistJobFacts.HeatedSplitShot,
+        MachinistJobFacts.SlugShot,
+        MachinistJobFacts.HeatedSlugShot,
+    ];
+
     internal static ActionCatalogEntry? ResolveFiller(ICombatFrame frame, long gcdRemainingMs, ulong? nativeTarget)
     {
-        if (frame.Player.Combo is not { } combo)
-            return null;
+        var effectiveCombo = ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
+        uint lastActionId;
+        if (frame.Player.Combo is { } combo)
+        {
+            lastActionId = combo.RemainingMs > gcdRemainingMs
+                ? effectiveCombo
+                : (effectiveCombo != combo.LastActionId ? effectiveCombo : 0u);
+        }
+        else
+        {
+            if (effectiveCombo == 0)
+                return null;
+            lastActionId = effectiveCombo;
+        }
 
-        var lastActionId = combo.RemainingMs > gcdRemainingMs ? combo.LastActionId : 0;
         return lastActionId switch
         {
             MachinistJobFacts.SplitShot or MachinistJobFacts.HeatedSplitShot
@@ -835,15 +857,24 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         };
     }
 
-    internal static bool ComboExpiresBy(ICombatFrame frame, long deadlineMs) =>
-        frame.Player.Combo is
-        {
-            LastActionId: MachinistJobFacts.SplitShot or MachinistJobFacts.HeatedSplitShot
-                or MachinistJobFacts.SlugShot or MachinistJobFacts.HeatedSlugShot,
-            RemainingMs: var remainingMs
-        }
-        && remainingMs > Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0)
-        && remainingMs <= deadlineMs;
+    internal static bool ComboExpiresBy(ICombatFrame frame, long deadlineMs)
+    {
+        if (frame.Player.Combo is not
+            {
+                LastActionId: (MachinistJobFacts.SplitShot or MachinistJobFacts.HeatedSplitShot
+                    or MachinistJobFacts.SlugShot or MachinistJobFacts.HeatedSlugShot) and var rawLast,
+                RemainingMs: var remainingMs
+            })
+            return false;
+
+        // 手动刚接出新连击段时 1 帧滞后不应按旧连击的即将过期时间误判。
+        var effective = ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
+        if (effective != 0 && effective != rawLast)
+            return false;
+
+        return remainingMs > Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0)
+            && remainingMs <= deadlineMs;
+    }
 
     internal static int BatteryGain(ActionCatalogEntry? action) =>
         action == MachinistActions.Anchor || action == MachinistActions.ChainSaw || action == MachinistActions.Excavator

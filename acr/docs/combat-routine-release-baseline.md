@@ -23,7 +23,7 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -p:GenerateTimeline
 | Timeline sync override tests | `python acr/config/timelines/tools/test_apply_sync_overrides.py` | 脚本单测通过 |
 | Timeline audit legacy tests | `python acr/config/timelines/tools/test_audit_legacy.py` | 审计脚本单测通过 |
 | Timeline pos-plan audit | `python acr/config/timelines/tools/audit_pos_matrix.py --slug m10s` | 位置矩阵规划源审计通过 |
-| Timeline schema verify | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules` | schema v4 校验通过 |
+| Timeline schema verify | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules` | 副本轴 schema v4 / 职业轴 schema v5 校验通过 |
 | Timeline content pack validate | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=all --pack data/packs/_official` | Pack v2 索引 L1–L3、forecast 与轴绑定校验通过 |
 | Test ACR | `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/run-tests.ps1 -Dll acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll` | 分片并行全部通过 |
 | Verify ACR | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=10` | 诗人包校验无告警 |

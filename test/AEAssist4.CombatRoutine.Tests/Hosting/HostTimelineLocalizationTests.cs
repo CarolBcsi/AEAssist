@@ -72,7 +72,7 @@ public sealed class HostTimelineLocalizationTests
         var scriptRelative = "duties/m9s/timeline/jobs/ai.bard/P01.cs";
         var jobSha = ContentPackTestFixtures.WriteFile(packDir, jobRelative, """
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "ai.bard",
               "encounterId": "m9s",

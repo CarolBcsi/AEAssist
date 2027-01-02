@@ -381,14 +381,15 @@ internal static class DarkKnightMicroRollout
     /// <summary>读取当前基础连击步序编码：0=无连击，1=重斩后，2=吸收斩后，3=释放后。</summary>
     internal static byte ReadComboStep(ICombatFrame frame)
     {
-        if (frame.Player.Combo is not { RemainingMs: > 0 } active)
+        var lastId = DarkKnightPolicy.ActiveCombo(frame);
+        if (lastId == 0)
             return 0;
 
-        if (active.LastActionId == HardSlash.CanonicalId)
+        if (lastId == HardSlash.CanonicalId)
             return 1;
-        if (active.LastActionId == SyphonStrike.CanonicalId)
+        if (lastId == SyphonStrike.CanonicalId)
             return 2;
-        if (active.LastActionId == Unleash.CanonicalId)
+        if (lastId == Unleash.CanonicalId)
             return 3;
         return 0;
     }

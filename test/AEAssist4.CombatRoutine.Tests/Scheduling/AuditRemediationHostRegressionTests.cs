@@ -164,14 +164,14 @@ public sealed class AuditRemediationHostRegressionTests
         var scheduler = new CombatScheduler(settings, aoeActions: null, frameworkActionDecision: new(settings, world), actions: world);
         var host = new Host();
         var stepIntent = Intent(10, ActionLane.Gcd) with { ConfirmPolicy = ConfirmPolicy.FireAndForget };
-        var rotation = new PlanRotation([PlanStepResult.Execute(stepIntent)]);
-
-        scheduler.RegisterPlans([
-            PlanDefinition.Create("raise-hold-plan", PlanKind.Sequence, PlanActivationPolicy.Explicit)
-                .WithSteps([new("step-1")])
-                .WithCallback((_, _) => PlanStepResult.Wait)
-        ]);
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("raise-hold-plan", "test")));
+        var opener = OpenerProgram.Create(
+            "raise-hold-opener",
+            "opener.raise",
+            combatOpening: new CombatOpeningModule([
+                new OpeningStep("step-1", OpenerActionRef.FromAction(stepIntent.ActionKey), Target: OpenerTargetSpec.Self, StepTimeoutMs: 1_000, Hook: (in OpenerStepContext _) => OpenerHookResult.Execute(stepIntent))
+            ]), isDefault: true);
+        var rotation = new OpenerOnlyRotation(opener, [new(stepIntent.ActionKey, ContractActionKind.Gcd, 10, ActionTargetCompatibility.Self, false)]);
+        scheduler.InstallPublication(rotation);
 
         StatusSnapshot[] holdStatuses = [new(1, ThinAirStatusId, 1, 10_000, 0)];
         PartyMemberSnapshot[] deadParty = [deadAlly];
@@ -185,40 +185,32 @@ public sealed class AuditRemediationHostRegressionTests
         {
             var frame = BuildFrame(nowMs, playerSnapshot, world.Encounter, entities, deadParty, holdStatuses, actionStates);
             scheduler.ExecuteFrame(in frame, State(nowMs, gcd: 400, duration: 2_500), host, rotation, true, false);
-            Assert.Equal(PlanState.Active, scheduler.PlanState);
-            Assert.Equal(PlanAbortReason.None, scheduler.PlanAbortReason);
+            Assert.Equal(OpenerPhase.CombatOpening, scheduler.OpenerSnapshot.Phase);
             Assert.Empty(scheduler.Attempts);
         }
 
-        // 抢占结束（无死亡队友），plan 恢复推进并完成全部步骤。
+        // 抢占结束（无死亡队友），起手恢复推进并完成全部步骤。
         var aliveAllyEntity = deadAllyEntity with { IsDead = false, CurrentHp = 100 };
         var aliveParty = deadAlly with { IsDead = false, CurrentHp = 100 };
         var resumedFrame = BuildFrame(1_300, playerSnapshot, world.Encounter, [playerEntity, aliveAllyEntity], [aliveParty], [], actionStates);
         scheduler.ExecuteFrame(in resumedFrame, State(1_300, gcd: 0, duration: 2_500), host, rotation, true, false);
 
-        Assert.Equal(PlanState.Completed, scheduler.PlanState);
-        Assert.Equal(PlanAbortReason.None, scheduler.PlanAbortReason);
+        Assert.Equal(OpenerPhase.Completed, scheduler.OpenerSnapshot.Phase);
         var attempt = Assert.Single(scheduler.Attempts);
         Assert.Equal(10u, attempt.ActualId);
         Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
     }
 
     [Fact]
-    public void ActivePlanDoesNotTimeOutDuringContinuousMitigationPreemption()
+    public void ActiveOpenerDoesNotTimeOutDuringContinuousMitigationPreemption()
     {
         var settings = new CombatRoutineSettings { IsEnabled = true, AutoMitigation = true };
         var scheduler = new CombatScheduler(settings, aoeActions: null);
         var host = new Host();
-        var planIntent = Intent(10) with { ConfirmPolicy = ConfirmPolicy.FireAndForget };
+        var openerIntent = Intent(10) with { ConfirmPolicy = ConfirmPolicy.FireAndForget };
         var mitigationKey = new ActionCatalogKey("action-20");
-        var rotation = new PreemptableMitigationPlanRotation(planIntent, mitigationKey, 20);
-
-        scheduler.RegisterPlans([
-            PlanDefinition.Create("mitigation-hold-plan", PlanKind.Sequence, PlanActivationPolicy.Explicit)
-                .WithSteps([new("step-1")])
-                .WithCallback((_, _) => PlanStepResult.Wait)
-        ]);
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("mitigation-hold-plan", "test")));
+        var rotation = new PreemptableMitigationOpenerRotation(openerIntent, mitigationKey, 20);
+        scheduler.InstallPublication(rotation);
 
         var player = new PlayerSnapshot(7, JobId.Bard, 100, null, 0, 1_000, 1_000, null, null)
         {
@@ -228,7 +220,7 @@ public sealed class AuditRemediationHostRegressionTests
         var encounter = default(EncounterSnapshot) with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress };
         ActionStateSnapshot[] actionStates =
         [
-            ItemState(planIntent.ActionKey, 0) with { ResolvedId = 10 },
+            ItemState(openerIntent.ActionKey, 0) with { ResolvedId = 10 },
             ItemState(mitigationKey, 0) with { ResolvedId = 20 }
         ];
 
@@ -247,13 +239,12 @@ public sealed class AuditRemediationHostRegressionTests
                 : new CombatEventBatch(0, nowMs, new(EventLossKind.Complete, null), ReadOnlyMemory<CombatEvent>.Empty);
             var frame = BuildFrame(nowMs, player, encounter, [], [], [], actionStates) with { Events = events };
             scheduler.ExecuteFrame(in frame, State(nowMs, gcd: 1_500, cycle: cycle) with { RaidwideAtMs = raidwideAtMs }, host, rotation, true, false);
-            Assert.Equal(PlanState.Active, scheduler.PlanState);
-            Assert.Equal(PlanAbortReason.None, scheduler.PlanAbortReason);
+            Assert.Equal(OpenerPhase.CombatOpening, scheduler.OpenerSnapshot.Phase);
         }
 
         Assert.Equal(3, rotation.MitigationCalls);
 
-        // 抢占结束，plan 立即推进并完成。
+        // 抢占结束，起手立即推进并完成。
         var resumedFrame = BuildFrame(1_300, player, encounter, [], [], [], actionStates) with
         {
             Events = new CombatEventBatch(1_280, 1_300, new(EventLossKind.Complete, null),
@@ -261,8 +252,7 @@ public sealed class AuditRemediationHostRegressionTests
         };
         scheduler.ExecuteFrame(in resumedFrame, State(1_300, gcd: 1_500, cycle: 4), host, rotation, true, false);
 
-        Assert.Equal(PlanState.Completed, scheduler.PlanState);
-        Assert.Equal(PlanAbortReason.None, scheduler.PlanAbortReason);
+        Assert.Equal(OpenerPhase.Completed, scheduler.OpenerSnapshot.Phase);
         Assert.Contains(scheduler.Attempts, a => a.ActualId == 10u && a.State == ActionAttemptState.Confirmed);
     }
 
@@ -270,7 +260,7 @@ public sealed class AuditRemediationHostRegressionTests
     [InlineData(JobId.WhiteMage, JobRole.Healer, 1_000u, 1_000u, 8_000u, 10_000u, LucidDreamingId)]
     [InlineData(JobId.Samurai, JobRole.MeleeDps, 300u, 1_000u, 0u, 0u, SecondWindId)]
     [InlineData(JobId.Samurai, JobRole.MeleeDps, 500u, 1_000u, 0u, 0u, BloodbathId)]
-    public void NonUrgentFrameworkUtilitiesYieldOgcdSlotWhenActivePlanHasPendingAction(
+    public void NonUrgentFrameworkUtilitiesYieldOgcdSlotWhenActiveOpenerHasPendingAction(
         JobId job, JobRole role, uint hp, uint maxHp, uint mp, uint maxMp, uint utilityActionId)
     {
         var world = new SimulatedCombatWorld();
@@ -292,27 +282,27 @@ public sealed class AuditRemediationHostRegressionTests
         var settings = new CombatRoutineSettings { IsEnabled = true };
         var scheduler = new CombatScheduler(settings, aoeActions: null, frameworkActionDecision: new(settings, world), actions: world);
         var host = new Host();
-        var planIntent = Intent(10) with { ConfirmPolicy = ConfirmPolicy.FireAndForget };
-        var rotation = new PlanRotation([PlanStepResult.Execute(planIntent)]);
-
-        scheduler.RegisterPlans([
-            PlanDefinition.Create("ogcd-priority-plan", PlanKind.Sequence, PlanActivationPolicy.Explicit)
-                .WithSteps([new("step-1")])
-                .WithCallback((_, _) => PlanStepResult.Wait)
-        ]);
-        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("ogcd-priority-plan", "test")));
+        var openerIntent = Intent(10) with { ConfirmPolicy = ConfirmPolicy.FireAndForget };
+        var opener = OpenerProgram.Create(
+            "ogcd-priority-opener",
+            "opener.ogcd",
+            combatOpening: new CombatOpeningModule([
+                new OpeningStep("step-1", OpenerActionRef.FromAction(openerIntent.ActionKey), Target: OpenerTargetSpec.Self, Hook: (in OpenerStepContext _) => OpenerHookResult.Execute(openerIntent))
+            ]), isDefault: true);
+        var rotation = new OpenerOnlyRotation(opener, [new(openerIntent.ActionKey, ContractActionKind.Ogcd, 10, ActionTargetCompatibility.Self, false)]);
+        scheduler.InstallPublication(rotation);
 
         EntitySnapshot[] entities = utilityActionId == BloodbathId
             ? [new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 1f, 0f, null, false, null, null, true, true, false, true, 100_000, 100_000, null, null, null)]
             : [];
-        ActionStateSnapshot[] actionStates = [ItemState(planIntent.ActionKey, 0) with { ResolvedId = 10 }];
+        ActionStateSnapshot[] actionStates = [ItemState(openerIntent.ActionKey, 0) with { ResolvedId = 10 }];
         var frame = BuildFrame(100, world.ReadPlayer()!.Value, world.Encounter, entities, [], [], actionStates);
         scheduler.ExecuteFrame(in frame, State(100, gcd: 1_500), host, rotation, true, false);
 
         var attempt = Assert.Single(scheduler.Attempts);
         Assert.Equal(10u, attempt.ActualId);
         Assert.NotEqual(utilityActionId, attempt.ActualId);
-        Assert.Equal(PlanState.Completed, scheduler.PlanState);
+        Assert.Equal(OpenerPhase.Completed, scheduler.OpenerSnapshot.Phase);
     }
 
     [Theory]
@@ -693,7 +683,6 @@ public sealed class AuditRemediationHostRegressionTests
                 ["Gcd:probe"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolveCallback)
             },
             Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
             AoeTargeting = registry.Register(sessionKey, PackageCallbackKind.AoeTargeting, aoeCallback)
         };
         using var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], timeline));
@@ -791,34 +780,41 @@ public sealed class AuditRemediationHostRegressionTests
         public void Dispose() { }
     }
 
-    private sealed class PreemptableMitigationPlanRotation(
-        ActionIntent planIntent,
+    private sealed class OpenerOnlyRotation(OpenerProgram opener, ActionCatalogEntry[] catalogEntries) : IRotationCallbackHost
+    {
+        public string Name => "opener-only";
+        public string Author => "test";
+        public IReadOnlyList<OpenerProgram> Openers => [opener];
+        public ActionCatalog ActionCatalog { get; } = new(catalogEntries);
+        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
+        public void Dispose() { }
+    }
+
+    private sealed class PreemptableMitigationOpenerRotation(
+        ActionIntent openerIntent,
         ActionCatalogKey mitigationKey,
         uint mitigationActionId) : IRotationCallbackHost
     {
-        private bool _planExecuted;
-        public string Name => "preemptable-mitigation-plan";
+        public string Name => "preemptable-mitigation-opener";
         public string Author => "test";
         public bool SupportsMitigation => true;
         public int MitigationCalls { get; private set; }
         public ActionCatalog ActionCatalog { get; } = new(
         [
-            new(planIntent.ActionKey, planIntent.Kind, 10, ActionTargetCompatibility.Self, false),
+            new(openerIntent.ActionKey, openerIntent.Kind, 10, ActionTargetCompatibility.Self, false),
             new(mitigationKey, ContractActionKind.Ogcd, mitigationActionId, ActionTargetCompatibility.Self, false)
         ]);
+        public IReadOnlyList<OpenerProgram> Openers { get; } =
+        [
+            OpenerProgram.Create(
+                "mitigation-hold-opener",
+                "opener.mit",
+                combatOpening: new CombatOpeningModule([
+                    new OpeningStep("step-1", OpenerActionRef.FromAction(openerIntent.ActionKey), Target: OpenerTargetSpec.Self, StepTimeoutMs: 1_000, Hook: (in OpenerStepContext _) => OpenerHookResult.Execute(openerIntent))
+                ]), isDefault: true)
+        ];
 
         public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
-
-        public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation)
-        {
-            if (!_planExecuted)
-            {
-                _planExecuted = true;
-                return PlanStepResult.Execute(planIntent);
-            }
-
-            return PlanStepResult.Complete;
-        }
 
         public MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch)
         {

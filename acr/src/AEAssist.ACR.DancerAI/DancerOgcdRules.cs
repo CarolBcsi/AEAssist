@@ -113,14 +113,14 @@ internal static class DancerOgcdRules
     private static bool CanPlanDevilment(in DancerOgcdContext ctx) =>
         ctx.Level >= DevilmentLevel && !ctx.Frame.BurstDisabled && !ctx.DowntimeBurstHold
         && !ctx.TimelineBurstHold && !ctx.SaveDying && ctx.FightRemainingMs > 10_000
-        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Devilment.Key, TransitionGraceMs)
+        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, in Devilment, TransitionGraceMs)
         && (ctx.Level < TechnicalStepLevel || ctx.TechBuffLeft > 0 || ctx.RawTechCd > 95_000);
 
     private static bool CanPlanFlourish(in DancerOgcdContext ctx)
     {
         if (ctx.Level < FlourishLevel || ctx.Frame.BurstDisabled || ctx.DowntimeImminent
             || ctx.TimelineBurstHold || ctx.SaveDying || ctx.FightRemainingMs <= 8_000
-            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Flourish.Key, TransitionGraceMs))
+            || FollowUpGuard.IsAwaitingStatus(ctx.Frame, in Flourish, TransitionGraceMs, FinishingMoveFollowUpIds))
             return false;
 
         var mini = DancerMicroRollout.FromContext(in ctx);
@@ -135,7 +135,7 @@ internal static class DancerOgcdRules
     private static bool ShouldWaitForDevilmentInBurst(in DancerOgcdContext ctx)
     {
         if (Remaining(ctx.Frame, DevilmentStatus) > 0
-            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Devilment.Key, TransitionGraceMs)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, in Devilment, TransitionGraceMs)
             || !CanPlanDevilment(in ctx))
         {
             return false;

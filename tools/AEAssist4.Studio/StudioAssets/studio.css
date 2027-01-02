@@ -1262,20 +1262,45 @@ button.active-toggle {
 .axis-stack small, .axis-stack label > span, #axis-legend, .axis-empty { color: var(--muted); font-size: 11px; line-height: 1.6; }
 #axis-summary, #axis-status { color: var(--accent); line-height: 1.6; }
 #axis-gantt { flex: 1; min-height: 0; overflow: auto; background-color: var(--surface3); position: relative; }
+.axis-tracks { position: relative; }
 .axis-empty { text-align: center; padding: 48px 14px; }
+.axis-toolbar { align-items: center; }
+.axis-tier-wrap { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); background: rgba(13, 21, 38, 0.72); border: 1px solid rgba(56, 189, 248, 0.32); border-radius: 7px; padding: 2px 6px; }
+.axis-tier-wrap[hidden] { display: none; }
+.axis-tier-wrap select { border: 0; background: transparent; padding: 2px 4px; font-size: 11px; color: var(--text); }
 .axis-row { display: grid; grid-template-columns: 88px 1fr; min-height: 36px; border-bottom: 1px solid var(--border); }
 .axis-row[data-track="ticks"] { position: sticky; top: 0; z-index: 6; background: var(--surface); min-height: 30px; }
+.axis-row[data-track="opener"] { background: rgba(56, 189, 248, 0.04); }
 .axis-label { position: sticky; left: 0; z-index: 5; background: var(--surface); color: var(--muted); border-right: 1px solid var(--border); display: flex; align-items: center; padding: 6px; font-size: 11px; }
-.axis-track { position: relative; background: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px var(--axis-spacing)); }
-.axis-tick { position: absolute; top: 7px; padding-left: 4px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
-.axis-block { position: absolute; height: 24px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; border-radius: 4px; border: 1px solid #4395bb; padding: 0 3px; font-size: 11px; text-align: left; background: #145474; cursor: grab; touch-action: none; }
+.axis-label-stacked { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 4px 6px; }
+.axis-label-title { color: #e0f2fe; font-weight: 600; line-height: 1.15; }
+.axis-opener-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; padding: 1px 4px; border-radius: 4px; background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc; }
+.axis-track { position: relative; background: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px var(--axis-spacing)); background-position-x: var(--axis-zero-x, 0px); }
+.axis-prepull-shade { position: absolute; top: 0; bottom: 0; left: 0; background: rgba(30, 41, 78, 0.42); pointer-events: none; z-index: 0; }
+.axis-prepull-shade-ruler { background: rgba(30, 41, 78, 0.62); }
+.axis-pull-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: linear-gradient(180deg, #38bdf8 0%, #f59e0b 100%); box-shadow: 0 0 8px rgba(56, 189, 248, 0.55); pointer-events: none; z-index: 4; }
+.axis-tick { position: absolute; top: 7px; padding-left: 4px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; z-index: 1; }
+.axis-tick-prepull { color: #93c5fd; }
+.axis-tick-pull { top: 4px; transform: translateX(-50%); padding: 1px 6px; border-radius: 999px; background: rgba(14, 116, 144, 0.92); border: 1px solid #38bdf8; color: #f8fafc; font-weight: 650; font-size: 10px; box-shadow: 0 0 8px rgba(56, 189, 248, 0.45); z-index: 2; }
+.axis-block { position: absolute; height: 24px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; border-radius: 4px; border: 1px solid #4395bb; padding: 0 3px; font-size: 11px; text-align: left; background: #145474; cursor: grab; touch-action: none; z-index: 1; }
 .axis-block[data-kind="phase"] { background: var(--surface2); border-color: var(--border-strong); }
 .axis-block[data-kind="mitigation"] { background: #125742; border-color: #47b384; }
 .axis-block[data-kind="burst"] { background: #663799; border-color: #c298fd; }
 .axis-block[data-kind="hold"] { background: #6b460a; border-color: var(--amber); }
+.axis-opener-block { cursor: pointer; font-weight: 500; }
+.axis-block[data-opener-kind="pull-initiator"] { background: #991b1b; border-color: #fb7185; color: #fff1f2; box-shadow: 0 0 6px rgba(251, 113, 133, 0.35); }
+.axis-block[data-opener-kind="dynamic-precast"] { background: #78350f; border-color: #fbbf24; color: #fef3c7; }
+.axis-block[data-opener-kind="fixed-window"] { background: #155e75; border-color: #38bdf8; color: #e0f2fe; }
+.axis-block[data-opener-kind="after-previous"] { background: #115e59; border-color: #2dd4bf; color: #ccfbf1; }
+.axis-block[data-opener-kind="at-pull"] { background: #9a3412; border-color: #fb923c; color: #ffedd5; }
+.axis-block[data-opener-kind="opening-gcd"] { background: #1e3a8a; border-color: #60a5fa; color: #eff6ff; }
+.axis-block[data-opener-kind="opening-ogcd"] { background: #4c1d95; border-color: #c084fc; color: #f5f3ff; border-radius: 999px; padding: 0 6px; font-size: 10px; }
+.axis-block[data-opener-kind="opening-potion"] { background: #713f12; border-color: #facc15; color: #fef9c3; border-radius: 999px; padding: 0 6px; font-size: 10px; }
+.axis-block[data-opener-kind="opening-item"] { background: #134e4a; border-color: #2dd4bf; color: #ccfbf1; border-radius: 999px; padding: 0 6px; font-size: 10px; }
+.axis-block[data-opener-kind="opener-info"] { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.45); border-style: dashed; color: #bae6fd; }
 .axis-block.high { background: #812c40; border-color: #fb7185; }
 .axis-block.estimated { border-style: dashed; }
-.axis-block:is(.selected, :focus-visible, :hover) { z-index: 1; outline: 2px solid var(--text); }
+.axis-block:is(.selected, :focus-visible, :hover) { z-index: 3; outline: 2px solid var(--text); }
 .axis-block.dragging { cursor: grabbing; z-index: 4; min-width: 88px; text-align: center; }
 #axis-results, #axis-legend { padding: 9px 12px; border-top: 1px solid var(--border); }
 #axis-results { max-height: 35%; overflow: auto; }
@@ -1288,6 +1313,7 @@ button.active-toggle {
 @media (max-width: 1050px) {
   #tab-timeline { grid-template-columns: 178px minmax(0, 1fr) 185px; }
   #tab-replay { grid-template-columns: 205px minmax(280px, 1fr) 232px; }
+  .axis-tier-wrap > span { display: none; }
 }
 
 #axis-events { flex: 1.1 1 0; position: relative; min-height: 80px; overflow: auto; border-top: 1px solid var(--border); }

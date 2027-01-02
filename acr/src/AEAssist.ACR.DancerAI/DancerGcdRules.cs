@@ -87,6 +87,10 @@ internal static class DancerGcdRules
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateChannelGuard, ChannelGuardRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluatePull, PullRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateDanceStep, DanceStepRules),
+        PriorityPhase<DancerGcdContext>.Rule(
+            "dnc.gcd.await-dance-start",
+            static (in DancerGcdContext _) => ResolverResult.StopLane,
+            guard: static (in DancerGcdContext ctx) => !ctx.IsPull && !ctx.Forecast && ctx.IsDanceStartPending),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateDowntimeGcd, DowntimeDanceRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, BurstFinisherRules),
         PriorityPhase<DancerGcdContext>.SubChain(CanEvaluateCombatGcd, ReserveStandardStep, SharedDanceWaitRuleId),
@@ -155,6 +159,7 @@ internal static class DancerGcdRules
     private static ResolverResult DowntimeStandardStepRule(in DancerGcdContext ctx) =>
         ctx.Level >= StandardStepLevel
         && !ctx.FightEnding
+        && !ctx.IsDanceStartPending
         && !ctx.IsFlourishPending
         && !ctx.IsDevilmentStarfallPending
         && ctx.FinishingMoveLeft <= ctx.GcdRemainingMs
@@ -245,6 +250,7 @@ internal static class DancerGcdRules
         ctx.AutoPreDance
         && IsInDutyForPreDance(ctx.Frame.Encounter)
         && !ctx.Gauge.IsDancing
+        && !ctx.IsDanceStartPending
         && ctx.Level >= StandardStepLevel
         && Remaining(ctx.Frame, StandardFinishStatus) <= 15_000
         && ctx.Frame.ExecutionWindow.CanSubmitGcd

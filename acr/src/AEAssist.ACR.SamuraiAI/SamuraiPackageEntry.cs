@@ -55,6 +55,7 @@ public sealed class SamuraiPackageEntry : IRoutinePackage, ICombatRoutinePackage
         return Rotation.Create()
             .ActionCatalog(SamuraiActions.Catalog)
             .Ui(SamuraiSettings.Ui)
+            .Openers(SamuraiOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .ManagesAutoTrueNorth()

@@ -25,10 +25,8 @@ public enum InvocationKind : byte
     Resolver,
     /// <summary>命名命令触发。</summary>
     NamedCommand,
-    /// <summary>plan 流程。</summary>
-    Plan,
-    /// <summary>plan 单步回调。</summary>
-    PlanStep,
+    /// <summary>起手动态步骤钩子回调。</summary>
+    OpenerHook,
     /// <summary>优先级请求来源。</summary>
     PriorityRequestSource,
     /// <summary>热键触发。</summary>
@@ -56,11 +54,6 @@ public readonly record struct InvocationIdentity(
     // 稳定键（resolver 诊断键 / 命令名等）。
     string Key);
 
-/// <summary>plan 激活的唯一 id（宿主签发）。</summary>
-public readonly record struct ActivationId(
-    // 激活序号。
-    long Value);
-
 /// <summary>优先级请求的唯一 id（宿主签发）。</summary>
 public readonly record struct RequestId(
     // 请求序号。
@@ -70,10 +63,10 @@ public readonly record struct RequestId(
 public static class CombatRoutineContractVersion
 {
     /// <summary>当前契约 ABI 版本。</summary>
-    public const int Current = 3;
+    public const int Current = 4;
 
     /// <summary>宿主支持的最低契约 ABI 版本。</summary>
-    public const int MinSupported = 1;
+    public const int MinSupported = 4;
 }
 
 /// <summary>包入口构造前可读取的程序集级声明：声明 package id 与契约 ABI 版本。</summary>

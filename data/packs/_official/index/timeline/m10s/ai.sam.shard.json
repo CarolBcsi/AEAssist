@@ -12,7 +12,7 @@
       "variant": "ai.sam",
       "root": "bundle",
       "path": "duties/m10s/timeline/jobs/ai.sam/m10s.job.json",
-      "sha256": "b977c7f732d8f503107c4533e65e36bdc77efde59d2629736643ed4da3cf319b",
+      "sha256": "b3b6c65d5f8510953dd17de7ad640a31cdd32c33fd5e8adc966c736b734eaeed",
       "sourceId": "_official",
       "territoryId": 1323,
       "encounterId": "m10s",

@@ -14,6 +14,7 @@ internal sealed class ManualActionQueue
 
     public const string Source = "manual-hotbar";
     internal const long TrailingMashWindowMs = 300L;
+    internal const long MaxHoldGcdLaneMs = 500L;
     private const int Capacity = 4;
     private readonly List<(ManualActionPress Press, ActionIntent Intent, uint OriginalActualId)> _pending = new(Capacity);
     private readonly (uint BaseActionId, uint ActualId, long AtMs)[] _recentSubmissions = new (uint, uint, long)[Capacity];
@@ -25,7 +26,10 @@ internal sealed class ManualActionQueue
 
     public void Observe(CombatFrame frame, bool enabled)
     {
-        if (!enabled || frame.Encounter.InCombat != true || frame.Encounter.IsPvp != false
+        var activeWindow = frame.Encounter.InCombat == true
+            || frame.Encounter.CountdownRemainingMs is >= 0
+            || frame.Encounter.PullWindowOpen;
+        if (!enabled || !activeWindow || frame.Encounter.IsPvp != false
             || frame.Header.TerritoryId == 0 || frame.Player.ObjectId == 0 || frame.Player.JobId is not { } job)
         {
             Reset();
@@ -175,11 +179,13 @@ internal sealed class ManualActionQueue
     }
 
     public (ActionIntent Intent, FrozenSubmission Frozen, bool ClipGcd, bool OverwriteQueuedGcd, uint BaseActionId)? Select(
+        in CombatFrame frame,
         in ExecutionWindow window,
         in ExecutionHostState state,
         IManualActionExecutionHost host,
         AttemptLedger attempts,
         IMemApiAction? actions,
+        CanonicalActionKeyResolver keyResolver,
         out bool holdGcdLane,
         CastSubmissionGate castGate = default,
         bool allowClipGcd = false,
@@ -189,7 +195,6 @@ internal sealed class ManualActionQueue
         var gcdWindowReadyOrNear = !window.ClosedForCycle
             && !state.ActionsSuppressed
             && !state.IsCasting
-            && window.PrePullOpenMs is not > 0
             && (window.CanSubmitGcd || canOverwriteQueuedGcd || state.GcdRemainingMs <= CombatScheduler.ActionQueueWindowMs);
 
         for (var i = 0; i < _pending.Count;)
@@ -230,17 +235,33 @@ internal sealed class ManualActionQueue
                     }
 
                     press = press with { ActualId = resolvedId };
-                    intent = BuildIntent(press, intent.DeadlineMs);
-                    _pending[i] = (press, intent, originalActualId);
+                }
+
+                var remainingTtlMs = (intent.DeadlineMs ?? state.NowMs) - state.NowMs;
+                var cooldownMs = actions.GetCooldownMs(press.ActualId);
+                if (float.IsFinite(cooldownMs) && cooldownMs > remainingTtlMs)
+                {
+                    LogManualDrop("cooldown_exceeds_ttl", press.ActualId, intent.ActionKey.Value);
+                    _pending.RemoveAt(i);
+                    continue;
                 }
             }
 
+            // 经零分配规范键解析器归一动作键，消除假键 "host.manual.*"。
+            var canonicalKey = keyResolver.Resolve(in frame, press.ActualId, press.BaseActionId);
+            if (intent.ActionKey != canonicalKey || press.ActualId != originalActualId)
+            {
+                intent = BuildIntent(press, canonicalKey, intent.DeadlineMs);
+                _pending[i] = (press, intent, originalActualId);
+            }
+
+            var withinHoldGrace = (state.NowMs - press.PressedAtMs) is >= 0 and <= MaxHoldGcdLaneMs;
             var clipGcd = allowClipGcd && !press.IsGcd && IsClipGcdMovementAction(press.ActualId);
             var overwriteQueuedGcd = press.IsGcd && canOverwriteQueuedGcd && !window.CanSubmitGcd;
             if (!Allows(intent, window, state, clipGcd, overwriteQueuedGcd) || attempts.HasSubmittedAction(press.ActualId))
             {
-                // 手动 GCD 在 GCD 排队窗已开、仅因动画锁/队列尚未就绪暂缓时保留 GCD 通道，避免 ACR 抢先偷走这一发 GCD。
-                if (press.IsGcd && gcdWindowReadyOrNear && !attempts.HasSubmittedAction(press.ActualId)
+                // 仅在 500ms 有界宽限内且属于动画锁/服务器回包等待时持有自动 GCD 通道。
+                if (press.IsGcd && gcdWindowReadyOrNear && withinHoldGrace && !attempts.HasSubmittedAction(press.ActualId)
                     && (state.AnimationLockMs > 0 || window.ServerAckPending))
                 {
                     holdGcdLane = true;
@@ -251,22 +272,22 @@ internal sealed class ManualActionQueue
             var castTime = castGate.IsRestricted ? actions?.GetCastTimeMs(press.ActualId) : null;
             if (castGate.Blocks(intent.Kind, castTime, intent.ActionKey, press.ActualId))
             {
-                if (press.IsGcd && gcdWindowReadyOrNear)
-                    holdGcdLane = true;
+                // 移动中读条受阻绝不锁死自动 GCD 通道。
                 i++;
                 continue;
             }
             var error = host.ValidateManualAction(intent, press.ActualId, press.Target, overwriteQueuedGcd);
             if (error == ErrorCode.ActionUnavailable && press.ActualId != originalActualId)
             {
-                // 排队期间发生技能变换且变换后不可用（如居合术/忍术回退为不可用的基础占位技能）：立即丢弃，绝不锁死 GCD 车道 3 秒。
+                // 排队期间发生技能变换且变换后不可用（如居合术/忍术回退为不可用的基础占位技能）：立即丢弃，绝不锁死 GCD 车道。
                 LogManualDrop("transformed_unavailable", press.ActualId, intent.ActionKey.Value);
                 _pending.RemoveAt(i);
                 continue;
             }
             if (error is ErrorCode.ActionUnavailable or ErrorCode.OutOfRange or ErrorCode.LineOfSightBlocked or ErrorCode.WindowUnavailable)
             {
-                if (press.IsGcd && gcdWindowReadyOrNear && error is ErrorCode.WindowUnavailable or ErrorCode.ActionUnavailable)
+                // 仅 WindowUnavailable 且在 <=500ms 宽限内才持有通道；ActionUnavailable/OutOfRange/LineOfSightBlocked 绝不锁通道。
+                if (press.IsGcd && gcdWindowReadyOrNear && withinHoldGrace && error == ErrorCode.WindowUnavailable)
                     holdGcdLane = true;
                 i++;
                 continue;
@@ -368,7 +389,8 @@ internal sealed class ManualActionQueue
             CombatLog.Field("action", actionKey));
     }
 
-    private static ActionIntent BuildIntent(ManualActionPress press, long? deadlineMs = null) => new(new($"host.manual.{press.ActualId}"),
+    private static ActionIntent BuildIntent(ManualActionPress press, ActionCatalogKey canonicalKey = default, long? deadlineMs = null) => new(
+        canonicalKey,
         press.IsGcd ? ActionKind.Gcd : ActionKind.Ogcd, press.IsGcd ? ActionLane.Gcd : ActionLane.Ogcd,
         ActionTarget.ForObjectId(press.Target.ObjectId), DeadlineMs: deadlineMs ?? (press.PressedAtMs + ManualActionPress.LifetimeMs), Source: Source)
     {
@@ -378,7 +400,7 @@ internal sealed class ManualActionQueue
     public static bool Allows(in ActionIntent intent, in ExecutionWindow window, in ExecutionHostState state,
         bool clipGcd = false, bool overwriteQueuedGcd = false)
     {
-        if (window.PrePullOpenMs is > 0 || state.AnimationLockMs > 0)
+        if (state.AnimationLockMs > 0)
             return false;
         // 允许手动 GCD 在 500ms 原生排队窗内直接顶替 ACR 尚未分发的预排队 GCD。
         if (overwriteQueuedGcd && intent.Lane == ActionLane.Gcd)

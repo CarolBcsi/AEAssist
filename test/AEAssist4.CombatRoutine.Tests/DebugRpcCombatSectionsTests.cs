@@ -122,11 +122,11 @@ public sealed class DebugRpcCombatSectionsTests
         null,
         scheduler.LastWindow,
         scheduler.Attempts.ToArray(),
-        scheduler.PlanState,
+        scheduler.OpenerSnapshot.Phase,
         scheduler.LastResult,
         scheduler.Diagnostics.ToArray(),
         default,
-        scheduler.ActivePlanSnapshot,
+        scheduler.OpenerSnapshot,
         scheduler.LastFrame,
         scheduler.LastHostState,
         scheduler.Verdicts);

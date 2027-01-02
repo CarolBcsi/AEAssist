@@ -802,7 +802,8 @@ internal static class AstrologianDamage
                     || HoldDungeonBurst
                     || ShouldDivination
                     || HasStatus(Frame, SelfId, LightspeedStatus)
-                    || PendingEffectQuery.IsActionOnDebounce(Frame, Lightspeed.Key, 1_500)
+                    || IsLightspeedPending(Frame)
+                    || PendingEffectQuery.IsActionOnDebounce(Frame, in Lightspeed, 1_500)
                     || FightRemainingMs <= 4_000)
                 {
                     return false;

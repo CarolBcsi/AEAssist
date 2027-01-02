@@ -760,30 +760,31 @@ public sealed class AcrStructureRefactorTests
         var info = Assert.Single(package.GetRotations());
         var frozen = package.CreateRotation(info.RotationId).Freeze();
 
-        var opener = Assert.Single(frozen.Plans);
-        var settings = new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        var opener = Assert.Single(frozen.Openers);
+        var track15s = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "15s");
+        var paintCreature = Assert.Single(track15s.Steps, s => s.StepId == "paint-creature");
+        var paintWeapon = Assert.Single(track15s.Steps, s => s.StepId == "paint-weapon");
+        var settings = new DecisionSettingsRead(new Dictionary<string, SettingValue>(StringComparer.Ordinal)
         {
             ["auto-paint"] = SettingValue.FromBool(true),
-        };
+        });
 
         var creatureFrame = BuildPictomancerCountdownFrame(
             frozen.ActionCatalog,
             new PictomancerGauge(0, 0, PictomancerCanvasFlags.None, PictomancerCreatureFlags.None),
             aoeDisabled: true);
-        var creatureStep = opener.Callback!(
-            creatureFrame,
-            new PlanContext(1, default, new ActivationId(1), "paint-creature", PlanPreviousOutcome.None, 0, settings));
-        Assert.Equal(PlanStepOutcome.Execute, creatureStep.Outcome);
+        var creatureCtx = new OpenerStepContext(creatureFrame, settings, 0, "paint-creature", 0, OpenerPhase.Countdown, 1, default);
+        var creatureStep = paintCreature.Hook!(in creatureCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, creatureStep.Outcome);
         Assert.Equal(PictomancerActions.PomMotif.Key, creatureStep.Intent.ActionKey);
 
         var weaponFrame = BuildPictomancerCountdownFrame(
             frozen.ActionCatalog,
             new PictomancerGauge(0, 0, PictomancerCanvasFlags.Pom, PictomancerCreatureFlags.None),
             aoeDisabled: true);
-        var weaponStep = opener.Callback!(
-            weaponFrame,
-            new PlanContext(1, default, new ActivationId(1), "paint-weapon", PlanPreviousOutcome.Confirmed, 0, settings));
-        Assert.Equal(PlanStepOutcome.Execute, weaponStep.Outcome);
+        var weaponCtx = new OpenerStepContext(weaponFrame, settings, 1, "paint-weapon", 0, OpenerPhase.Countdown, 1, default);
+        var weaponStep = paintWeapon.Hook!(in weaponCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, weaponStep.Outcome);
         Assert.Equal(PictomancerActions.HammerMotif.Key, weaponStep.Intent.ActionKey);
     }
 

@@ -259,41 +259,60 @@ public sealed class BardTimelineUpgradeTests
         world.Declare(BardActionTable.BardPotion);
         world.SetPotionItemId(BardActionTable.BardPotionItemId);
         world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = 0, IsHighEndDuty = true });
+        world.SetEntities([
+            new(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, false, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new(new EntitySnapshot(TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 1f, 0,
+                false, false, null, null, true, true, false, false, 100_000, 100_000, 0, 0, null, IsDummy: true), "Boss"),
+        ]);
 
         var entry = new BardAiRotationEntry();
         var control = new BardControl();
         var commands = new BardAiCommands(control, host: null);
 
-        // 1. PrePullOpenMs = 3000ms (> 1500ms): StopLane, no auto potion.
-        ResolverResult earlyPrePull = ResolverResult.NoDecision;
-        Assert.True(publisher.TryPublish(frame =>
-        {
-            var win = OpenWindow() with { PrePullOpenMs = 3_000 };
-            earlyPrePull = entry.ResolveOgcd(frame with { ExecutionWindow = win }, null, control);
-        }));
-        Assert.Equal(ResolverOutcome.NoDecision, earlyPrePull.Outcome);
+        // 1. v4 起手倒计时轨道声明 -1.5s 爆发药与 -0.8s 开怪战技；AutoPotionEnabled 关闭时钩子跳过，开启时返回爆发药意图。
+        var frozen = entry.Create().Freeze();
+        var opener = Assert.Single(frozen.Openers);
+        var track2s = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "2s");
+        var potionStep = Assert.Single(track2s.Steps, s => s.StepId == "prepull-potion");
+        Assert.Equal(1_500, potionStep.TriggerAtRemainingMs);
+        var potionHook = Assert.IsType<OpenerStepHook>(potionStep.Hook);
 
-        // 2. PrePullOpenMs = 1200ms (<= 1500ms) with AutoPotionEnabled & boss/dummy present: PrePull Potion!
-        world.Advance(100);
-        ResolverResult autoPrePull = ResolverResult.NoDecision;
+        OpenerHookResult disabledPrePull = default;
         Assert.True(publisher.TryPublish(frame =>
         {
-            var win = OpenWindow() with { PrePullOpenMs = 1_200 };
-            autoPrePull = entry.ResolveOgcd(frame with { ExecutionWindow = win, AutoPotionEnabled = true }, null, control);
+            var cdFrame = frame with
+            {
+                Encounter = frame.Encounter with { CountdownRemainingMs = 1_200, CountdownState = CountdownLifecycleState.Active },
+                ExecutionWindow = OpenWindow(),
+                AutoPotionEnabled = false,
+            };
+            var ctx = new OpenerStepContext(cdFrame, default, 0, potionStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+            disabledPrePull = potionHook(in ctx);
         }));
-        Assert.Equal(ResolverOutcome.Execute, autoPrePull.Outcome);
+        Assert.Equal(OpenerHookOutcome.Skip, disabledPrePull.Outcome);
+
+        world.Advance(100);
+        OpenerHookResult autoPrePull = default;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var cdFrame = frame with
+            {
+                Encounter = frame.Encounter with { CountdownRemainingMs = 1_200, CountdownState = CountdownLifecycleState.Active },
+                ExecutionWindow = OpenWindow(),
+                AutoPotionEnabled = true,
+            };
+            var ctx = new OpenerStepContext(cdFrame, default, 0, potionStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+            autoPrePull = potionHook(in ctx);
+        }));
+        Assert.Equal(OpenerHookOutcome.Execute, autoPrePull.Outcome);
         Assert.Equal(BardActions.PotionKey, autoPrePull.Intent.ActionKey);
-        Assert.True(autoPrePull.Intent.PrePull);
 
-        // 3. Next frame within hold window: does not double-drink.
-        world.Advance(100);
-        ResolverResult afterPrePull = ResolverResult.NoDecision;
-        Assert.True(publisher.TryPublish(frame =>
-        {
-            var win = OpenWindow() with { PrePullOpenMs = 1_100 };
-            afterPrePull = entry.ResolveOgcd(frame with { ExecutionWindow = win }, null, control);
-        }));
-        Assert.Equal(ResolverOutcome.NoDecision, afterPrePull.Outcome);
+        // 2. v4 倒计时阶段由 OpenerRuntime 独占驱动：在 -1.1s 时开怪步（TriggerAtRemainingMs = 800ms）保持等待，绝不提前发 oGCD/战歌。
+        var pullStep = Assert.Single(track2s.Steps, s => s.StepId == "pull-gcd");
+        Assert.Equal(800, pullStep.TriggerAtRemainingMs);
+        Assert.True(pullStep.IsPullInitiator);
+        Assert.Equal(2, track2s.Steps.Count);
 
         // 4. In-combat downtime with NO primary target and idle-only oGCD window: explicit bard.potion fires!
         world.Advance(3_000);

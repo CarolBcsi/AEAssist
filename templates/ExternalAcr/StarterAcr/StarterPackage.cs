@@ -6,7 +6,7 @@ using AEAssist4.Jobs.Bard;
 
 namespace StarterAcr;
 
-/// <summary>外部自研 ACR 最小示例包（吟游诗人 1–100 级）：演示分层模态路由（PriorityPhase + PriorityChain.EvaluatePhases）、Context + GcdRules + OgcdRules 范式、Standard UI 构建器、标准命令与开怪守卫。</summary>
+/// <summary>外部自研 ACR 最小示例包（吟游诗人 1–100 级）：演示 Contracts v4 双子模块起手（CountdownModule + CombatOpeningModule）、分层模态路由（PriorityPhase + PriorityChain.EvaluatePhases）、Context + GcdRules + OgcdRules 范式、Standard UI 构建器与标准命令。</summary>
 public sealed class StarterPackage : IRoutinePackage
 {
     private const string RotationIdValue = "starter.bard";
@@ -14,7 +14,6 @@ public sealed class StarterPackage : IRoutinePackage
     private const string BurstToggleMutationKey = "starter.burst.toggle";
     private const string TroubadourHotkeyKey = "starter.troubadour";
     private const float WeaponRangeYalms = 25f;
-    private const long PrePullLeadWindowMs = 500;
     private const uint SprintActionId = 3;
 
     internal static readonly ActionCatalogEntry HeavyShot = new(
@@ -52,7 +51,57 @@ public sealed class StarterPackage : IRoutinePackage
         ActionTargetCompatibility.Self,
         RequiresReplacementResolution: false);
 
-    private static readonly ActionCatalog Catalog = new([HeavyShot, BurstShot, Troubadour, SecondWind, Sprint]);
+    internal static readonly ActionCatalogEntry Potion = new(
+        new("potion"),
+        ActionKind.Potion,
+        CanonicalId: 0,
+        ActionTargetCompatibility.Self,
+        RequiresReplacementResolution: false);
+
+    private static readonly ActionCatalog Catalog = new([HeavyShot, BurstShot, Troubadour, SecondWind, Sprint, Potion]);
+
+    private static readonly OpenerProgram DefaultOpener = OpenerProgram.Create(
+        id: "standard",
+        displayNameKey: "starter.opener.standard", // 标准起手示例
+        countdown: new CountdownModule(
+        [
+            CommonOpenerBuilder.Track(
+                "5s",
+                minStartCountdownMs: CommonOpenerBuilder.DefaultShortTrackMinMs,
+                maxStartCountdownMs: null,
+                CommonOpenerBuilder.PotionStep(
+                    "pre-potion",
+                    triggerAtRemainingMs: 2_000,
+                    expireBelowRemainingMs: 600),
+                CommonOpenerBuilder.AtPullStep(
+                    "pull-shot",
+                    in HeavyShot,
+                    pullLeadMs: 300,
+                    target: OpenerTargetSpec.CurrentTarget,
+                    isPullInitiator: true)),
+            CommonOpenerBuilder.ZeroSecondTrack("0s", maxStartCountdownMs: CommonOpenerBuilder.DefaultShortTrackMinMs - 1),
+        ]),
+        combatOpening: new CombatOpeningModule(
+        [
+            CommonOpenerBuilder.OpeningActionStep(
+                "open-gcd-1",
+                in HeavyShot,
+                target: OpenerTargetSpec.CurrentTarget,
+                condition: OpenerCondition.SettingBoolTrue(BurstEnabledKey)),
+            CommonOpenerBuilder.OpeningActionStep(
+                "open-gcd-2",
+                in HeavyShot,
+                target: OpenerTargetSpec.CurrentTarget,
+                condition: OpenerCondition.SettingBoolTrue(BurstEnabledKey)),
+        ],
+        FallbackMode: OpeningFallbackMode.YieldOnMechanicsBlock,
+        DefaultManualDeviation: ManualDeviationPolicy.HandBackToRotation,
+        MaxDurationMs: 10_000,
+        EarlyPullEntryStepIndex: 0),
+        descriptionKey: "starter.opener.standard_hint", // 5 秒轨道预吃爆发药并归零开怪，随后执行两步进战起手并在手动偏离时立即交还循环
+        minLevel: 1,
+        maxLevel: 100,
+        isDefault: true);
 
     private static readonly RotationUi UiSchema = new AcrStandardUiBuilder()
         .AddToggle(
@@ -101,45 +150,13 @@ public sealed class StarterPackage : IRoutinePackage
         return Rotation.Create()
             .ActionCatalog(Catalog)
             .Ui(UiSchema)
+            .Openers(DefaultOpener)
             .Command("mit.party", static (frame, _) => AcrCommonCommands.ExecuteSelfOgcd(frame, Troubadour, JobId.Bard), MitPartySpec)
             .Command("util.sprint", static (frame, _) => AcrCommonCommands.ExecuteSelfOgcd(frame, Sprint, JobId.Bard), UtilSprintSpec)
             .OnEnter(_ => monitor.Reset())
             .OnUpdate((frame, _) => monitor.Observe(frame, static f => new StarterDebugMetrics(f.Encounter.InCombat == true, f.Player.Level)))
-            .Resolver(ResolverLane.Pull, "starter-pull", (frame, context) =>
-            {
-                var result = ResolvePull(frame, context);
-                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "starter.pull.pre-pull", in result);
-                return result;
-            })
             .Resolver(ResolverLane.Gcd, "starter-gcd", (frame, context) => ResolveGcd(frame, context, monitor))
             .Resolver(ResolverLane.Ogcd, "starter-ogcd", (frame, context) => ResolveOgcd(frame, context, monitor));
-    }
-
-    private static ResolverResult ResolvePull(ICombatFrame frame, IResolverContext context)
-    {
-        _ = context;
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _)
-            || frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown)
-            || countdown > PrePullLeadWindowMs
-            || !frame.ExecutionWindow.CanSubmitGcd)
-        {
-            return ResolverResult.NoDecision;
-        }
-
-        if (!TargetQuery.TryAttackTarget(frame, out var target, out var nativeTargetObjectId, WeaponRangeYalms)
-            || target is not ({ IsBoss: true } or { IsDummy: true }))
-        {
-            return ResolverResult.NoDecision;
-        }
-
-        var actionTarget = ActionTarget.ForObjectId(nativeTargetObjectId ?? target.ObjectId);
-        if (TryReadyOnTarget(frame, BurstShot, nativeTargetObjectId))
-            return IntentBuild.Gcd(BurstShot.Key, actionTarget, prePull: true);
-
-        if (TryReadyOnTarget(frame, HeavyShot, nativeTargetObjectId))
-            return IntentBuild.Gcd(HeavyShot.Key, actionTarget, prePull: true);
-
-        return ResolverResult.NoDecision;
     }
 
     private static ResolverResult ResolveGcd(
@@ -150,8 +167,8 @@ public sealed class StarterPackage : IRoutinePackage
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
             return ResolverResult.NoDecision;
 
-        // 倒计时预拉阶段由 Pull 队列接管；脱战且无宿主主动攻击授权或敌方未进战时不主动开怪。
-        if (frame.ExecutionWindow.PrePullOpenMs is > 0 || !frame.ExecutionWindow.CanSubmitGcd)
+        // 倒计时阶段由 v4 OpenerProgram 接管；脱战且无宿主主动攻击授权或敌方未进战时不主动开怪。
+        if (OpenerStateQuery.WaitingForPull(frame) || !frame.ExecutionWindow.CanSubmitGcd)
             return ResolverResult.NoDecision;
 
         if (!TryCreateCombatContext(frame, context, out var ctx))
@@ -171,7 +188,7 @@ public sealed class StarterPackage : IRoutinePackage
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
             return ResolverResult.NoDecision;
 
-        if (frame.ExecutionWindow.PrePullOpenMs is > 0 || !frame.ExecutionWindow.CanSubmitOgcd)
+        if (OpenerStateQuery.WaitingForPull(frame) || !frame.ExecutionWindow.CanSubmitOgcd)
             return ResolverResult.NoDecision;
 
         if (!TryCreateCombatContext(frame, context, out var ctx))

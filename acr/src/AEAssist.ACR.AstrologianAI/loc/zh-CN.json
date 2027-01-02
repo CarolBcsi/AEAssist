@@ -48,5 +48,6 @@
   "ai.ast.card.ewer": "河流神之瓶",
   "ai.ast.card.spire": "建筑神之塔",
   "ai.ast.card.lord": "王冠之领主",
-  "ai.ast.card.lady": "王冠之贵妇"
+  "ai.ast.card.lady": "王冠之贵妇",
+  "ai.ast.opener.standard": "标准起手（抽卡 + 地星 + 凶星预读）"
 }

@@ -165,13 +165,13 @@ public sealed class BardCombatRunTests
             });
         Assert.Empty(earlyTrace);
 
-        // 倒计时进入最后 600ms 窗口内（推进 300ms 时仍剩余 300ms）-> 允许发出一发预拉战技，禁止提前唱战歌/爆发。
+        // 倒计时从 2500ms 推进至剩余 500ms（进入最后 800ms 窗口）-> 允许发出一发预拉战技，禁止提前唱战歌/爆发。
         var pullWindowTrace = Run(
-            durationMs: 300,
+            durationMs: 2_000,
             enableBurst: true,
             prepare: world =>
             {
-                world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 600 });
+                world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 2_500 });
             });
         Assert.Contains(pullWindowTrace, x => x.Kind == SimulatedActionKind.Gcd);
         Assert.DoesNotContain(pullWindowTrace, x => x.Kind == SimulatedActionKind.Ogcd);

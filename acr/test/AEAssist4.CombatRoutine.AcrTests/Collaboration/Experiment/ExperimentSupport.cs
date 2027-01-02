@@ -191,8 +191,7 @@ internal static class SamExperiment
                 OgcdQueueOpen: canSubmitOgcd || canSubmitIdleOgcd,
                 CanSubmitOgcd: canSubmitOgcd,
                 SecondHalfOpen: false,
-                ClosedForCycle: false,
-                PrePullOpenMs: null),
+                ClosedForCycle: false),
         };
     }
 

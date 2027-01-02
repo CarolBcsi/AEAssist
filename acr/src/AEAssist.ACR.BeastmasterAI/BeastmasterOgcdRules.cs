@@ -140,7 +140,7 @@ internal static class BeastmasterOgcdRules
             : ResolverResult.NoDecision;
 
     private static ResolverResult ReleaseRule(in BeastmasterOgcdContext ctx) =>
-        !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Borrow.Key, 1_500)
+        !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, in Borrow, 1_500)
         && Ready(ctx.Frame, Release)
             ? SelfOgcd(Release)
             : ResolverResult.NoDecision;

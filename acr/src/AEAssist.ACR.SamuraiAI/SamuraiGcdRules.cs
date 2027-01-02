@@ -36,7 +36,6 @@ internal static class SamuraiGcdRules
     internal static readonly PriorityPhase<SamuraiContext>[] Phases =
     [
         PriorityPhase<SamuraiContext>.Rule("sam.gcd.channel-guard", ChannelGuardRule, CanEvaluateChannelGuard),
-        PriorityPhase<SamuraiContext>.Rule("sam.gcd.countdown-pull", CountdownPullRule, CanEvaluateCountdownPull),
         PriorityPhase<SamuraiContext>.Rule(
             "sam.gcd.residual-override",
             SamuraiResidualOverride.EvaluateGcd,
@@ -61,23 +60,11 @@ internal static class SamuraiGcdRules
     {
         // B15b 回返预留实验：按连续预留片段记录触发次数（实验关闭/预测模态不计）。
         ctx.Policy.Experiments.NoteKaeshiReserveEdge(in ctx);
-        var result = PriorityChain.EvaluatePhases<SamuraiContext>(Phases, in ctx, out matchedRuleId);
-        if (ctx.EvalMode == GcdEvalMode.Execute
-            && ctx.BypassedOutOfCombatForPull
-            && result.Outcome == ResolverOutcome.Execute
-            && !result.Intent.PrePull)
-        {
-            return ResolverResult.Execute(result.Intent with { PrePull = true });
-        }
-
-        return result;
+        return PriorityChain.EvaluatePhases<SamuraiContext>(Phases, in ctx, out matchedRuleId);
     }
 
     private static bool CanEvaluateChannelGuard(in SamuraiContext ctx) =>
         ctx.EvalMode == GcdEvalMode.Execute;
-
-    private static bool CanEvaluateCountdownPull(in SamuraiContext ctx) =>
-        ctx.EvalMode == GcdEvalMode.Execute && ctx.Frame.ExecutionWindow.PrePullOpenMs is > 0;
 
     private static bool CanEvaluateCombatGcd(in SamuraiContext ctx) =>
         ctx.HasCombatTargetOrAoe && !ctx.IsPrePullBlocked && !ctx.IsPostCastPending;
@@ -92,44 +79,6 @@ internal static class SamuraiGcdRules
     // 自动实验默想已请求退出时释放（手动默想始终保留原有 ChannelGuard 保护）。
     private static ResolverResult ChannelGuardRule(in SamuraiContext ctx) =>
         ctx.Policy.Experiments.ShouldHoldMeditateChannel(ctx.Frame) ? ResolverResult.StopLane : ResolverResult.NoDecision;
-
-    // 0b. 倒计时开怪：近战位内绝不打燕飞（<=300ms 有明镜打月光/花车、无明镜打刃风/晓风）；明镜在身/在途或移动接近期间同样禁打燕飞。
-    private static ResolverResult CountdownPullRule(in SamuraiContext ctx)
-    {
-        var countdown = ctx.Frame.ExecutionWindow.PrePullOpenMs;
-        if (countdown is not > 0 || ctx.Target is not { } preTarget
-            || !TargetQuery.IsBossOrHighEndTarget(ctx.Frame, in preTarget))
-        {
-            return ResolverResult.NoDecision;
-        }
-
-        if (ctx.WithinMelee)
-        {
-            if (countdown > MeleePullLeadMs || ctx.IsMeikyoPending)
-                return ResolverResult.NoDecision;
-
-            if (ctx.HasMeikyo)
-            {
-                if (ctx.Level >= GekkoLevel && ReadyOnTarget(ctx.Frame, Gekko, preTarget, withinRange: true))
-                    return IntentBuild.Gcd(Gekko.Key, ctx.Hostile, prePull: true);
-                if (ctx.Level >= KashaLevel && ReadyOnTarget(ctx.Frame, Kasha, preTarget, withinRange: true))
-                    return IntentBuild.Gcd(Kasha.Key, ctx.Hostile, prePull: true);
-            }
-
-            if (ReadyOnTarget(ctx.Frame, Hakaze, preTarget, withinRange: true))
-                return IntentBuild.Gcd(Hakaze.Key, ctx.Hostile, prePull: true);
-
-            return ResolverResult.NoDecision;
-        }
-
-        if (ctx.HasMeikyo || ctx.IsMeikyoPending || ctx.Frame.Player.IsMoving == true || countdown > EnpiPullLeadMs)
-            return ResolverResult.NoDecision;
-
-        if (ReadyOnTarget(ctx.Frame, preTarget, ctx.Distance is <= EnpiRange, Enpi))
-            return IntentBuild.Gcd(Enpi.Key, ctx.Hostile, prePull: true);
-
-        return ResolverResult.NoDecision;
-    }
 
     // 1. 立即兑现已触发的燕回返（含回返斩浪、天道回返与常规回返）。
     private static ResolverResult Kaeshi(in SamuraiContext ctx)

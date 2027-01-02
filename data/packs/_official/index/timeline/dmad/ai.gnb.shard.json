@@ -12,7 +12,7 @@
       "variant": "ai.gnb",
       "root": "bundle",
       "path": "duties/dmad/timeline/jobs/ai.gnb/dmad.job.json",
-      "sha256": "cb4ce720b729ef72d4790d3a53fa573ba308d6f28ed972bfdd90aabf562e561a",
+      "sha256": "7f735d95ebb221145607b7b4b00b3575cf67231ffc489e04318f75cfec85e0da",
       "sourceId": "_official",
       "territoryId": 1363,
       "encounterId": "dmad",

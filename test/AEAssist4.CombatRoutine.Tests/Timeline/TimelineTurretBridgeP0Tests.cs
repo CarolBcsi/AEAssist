@@ -282,7 +282,7 @@ public sealed class TimelineTurretBridgeP0Tests
             """);
         File.WriteAllText(Path.Combine(jobDir, "trip-test.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "trip-test",
@@ -348,9 +348,9 @@ public sealed class TimelineTurretBridgeP0Tests
 
     [Fact]
     [Trait("suite", "slow")]
-    public void TimelineScriptShapeAnalyzerUsesShapeV6AndRecognizesAllFiveMethodsAsSideEffects()
+    public void TimelineScriptShapeAnalyzerUsesShapeV7AndRecognizesAllFiveMethodsAsSideEffects()
     {
-        Assert.Equal("shape-v6", TimelineScriptShapeAnalyzer.ShapeRuleVersion);
+        Assert.Equal("shape-v7", TimelineScriptShapeAnalyzer.ShapeRuleVersion);
 
         const string source = """
             using AEAssist4.CombatRoutine.Contracts;

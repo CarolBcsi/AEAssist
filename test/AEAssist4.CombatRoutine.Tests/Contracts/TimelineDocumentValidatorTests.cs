@@ -16,7 +16,7 @@ public sealed class TimelineDocumentValidatorTests
     {
         const string json = """
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "id": "demo-v4",
               "title": "Demo v4",
@@ -122,7 +122,7 @@ public sealed class TimelineDocumentValidatorTests
     {
         var json = $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "ai.bard",
               "encounterId": "m2s",
@@ -142,7 +142,7 @@ public sealed class TimelineDocumentValidatorTests
         // 缺少 acrId
         Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate("""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "encounterId": "m2s",
               "encounterHash": "0123456789abcdef",
@@ -153,7 +153,7 @@ public sealed class TimelineDocumentValidatorTests
         // 缺少 encounterId
         Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate("""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "ai.bard",
               "encounterHash": "0123456789abcdef",
@@ -164,7 +164,7 @@ public sealed class TimelineDocumentValidatorTests
         // 非法 encounterHash（长度或非小写十六进制）
         Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate("""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "ai.bard",
               "encounterId": "m2s",
@@ -176,7 +176,7 @@ public sealed class TimelineDocumentValidatorTests
         // 空 scripts 数组
         Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate("""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "ai.bard",
               "encounterId": "m2s",
@@ -188,7 +188,7 @@ public sealed class TimelineDocumentValidatorTests
         // 非正 territoryId
         Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate("""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "ai.bard",
               "encounterId": "m2s",

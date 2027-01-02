@@ -76,7 +76,7 @@ public sealed class ParameterizedTimelineCommandTests
             [
                 new CommandParameterSpec("durationMs", TimelineValueKind.DurationMs, Required: true),
                 new CommandParameterSpec("force", TimelineValueKind.Bool, Required: false),
-            ]),
+            ])
         };
 
         using var host = new TimelineScriptHost(
@@ -123,7 +123,7 @@ public sealed class ParameterizedTimelineCommandTests
             [
                 new CommandParameterSpec("mode", TimelineValueKind.Utf8String, Required: true, AllowedValues: ["fast", "safe"]),
                 new CommandParameterSpec("count", TimelineValueKind.Int64, Required: false),
-            ]),
+            ])
         };
 
         const string invalidScriptSource = """
@@ -221,15 +221,14 @@ public sealed class ParameterizedTimelineCommandTests
             .Freeze();
 
         var identity = new RotationIdentity(new("pkg"), new("rot"));
-        var metadata = new RotationMetadata(identity, "Rot", "Author", [JobId.Bard], 1, 100, "Combat", rot.Resolvers, rot.Plans, rot.Commands, rot.ActionCatalog);
+        var metadata = new RotationMetadata(identity, "Rot", "Author", [JobId.Bard], 1, 100, "Combat", rot.Resolvers, rot.Openers, rot.Commands, rot.ActionCatalog);
         var callbacks = new PackageCallbackMap
         {
             Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
             Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
             {
-                ["suppress"] = registry.Register(sessionKey, PackageCallbackKind.NamedCommand, handler),
-            },
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+                ["suppress"] = registry.Register(sessionKey, PackageCallbackKind.NamedCommand, handler)
+            }
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var scheduler = new CombatScheduler();
@@ -238,7 +237,7 @@ public sealed class ParameterizedTimelineCommandTests
 
         var args = new Dictionary<string, TimelineValue>(StringComparer.Ordinal)
         {
-            ["durationMs"] = TimelineValue.FromDurationMs(7500),
+            ["durationMs"] = TimelineValue.FromDurationMs(7500)
         };
         var result = scheduler.InvokeNamedCommand("suppress", frame, proxy, args);
         Assert.Equal(NamedCommandOutcome.Completed, result.Outcome);
@@ -260,6 +259,6 @@ public sealed class ParameterizedTimelineCommandTests
         {
             Header = new CombatFrameHeader(sampledAtMs, 1, 1),
             Encounter = new EncounterSnapshot(true, elapsedMs, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
-            Player = new PlayerSnapshot(1, JobId.Bard, 100, System.Numerics.Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000),
+            Player = new PlayerSnapshot(1, JobId.Bard, 100, System.Numerics.Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000)
         };
 }

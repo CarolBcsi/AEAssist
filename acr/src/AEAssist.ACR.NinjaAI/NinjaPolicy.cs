@@ -166,27 +166,46 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
         return result;
     }
 
-    // 脱战隐遁刷满忍术充能后自动取消隐遁，避免移速惩罚残留。
-    // 守卫与 OgcdHide 镜像：倒计时/开怪窗内不取消，保留隐遁供起手百雷铳/攻其不备；
+    // 脱战或长倒计时（> 5s，如 16s 土遁+隐遁刷新）隐遁刷满忍术充能后自动取消隐遁，避免移速惩罚残留；
+    // 临近开怪（<= 5s 倒计时或开怪窗）不取消，保留隐遁供起手百雷铳/攻其不备；
     // 与自动隐遁共用同一开关，关闭自动隐遁时不干预玩家手动上的隐遁。
     private void TryCancelHideAfterRefresh(ICombatFrame frame, ICallbackContext? context, byte level)
     {
+        var hasHide = HasStatus(frame, HideStatus);
+        var autoHideEnabled = SettingQuery.ReadBoolOrDefault(context, NinjaSettings.AutoHide, true);
+        var inLongCountdown = OpenerStateQuery.IsInCountdown(frame)
+            && frame.Encounter.CountdownRemainingMs is > 5_000;
+
+        // 16s 起手轨道提交的隐遁由宿主起手运行时派发，纳入同源自动取消生命周期（仅限 > 5s 长倒计时窗口）。
+        if (!_autoHidePending
+            && inLongCountdown
+            && autoHideEnabled
+            && hasHide
+            && PendingResourceQuery.HasRecentActiveAction(frame, in Hide, 4_000))
+        {
+            _autoHidePending = true;
+            _autoHideObserved = true;
+            _autoHideRequestedAtMs = frame.Header.SampledAtMs;
+        }
+
         if (!_autoHidePending)
             return;
 
-        var hasHide = HasStatus(frame, HideStatus);
         if (hasHide)
             _autoHideObserved = true;
 
-        // 旗标生命周期：请求超时未落地、已观测隐遁消失、死亡/切图/关开关/进战/倒计时/开怪窗/副本完成即清，
-        // 避免残留旗标误杀之后的手动隐遁；倒计时与开怪窗保留隐遁供起手百雷铳/攻其不备。
+        var preserveHideForImminentPull = OpenerStateQuery.WaitingForPull(frame)
+            && frame.Encounter.CountdownRemainingMs is not > 5_000;
+
+        // 旗标生命周期：请求超时未落地、已观测隐遁消失、死亡/切图/关开关/进战/临近开怪/副本完成即清，
+        // 避免残留旗标误杀之后的手动隐遁；长倒计时（> 5s）放行取消以恢复满移速。
         if (frame.Encounter.InCombat == true
-            || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
-            || frame.ExecutionWindow.PrePullOpenMs is > 0
+            || preserveHideForImminentPull
+            || frame.Encounter.PullWindowOpen
             || frame.Encounter.IsBetweenAreas == true
             || frame.Encounter.DutyState == DutyState.Complete
             || frame.Player.IsDead == true
-            || !SettingQuery.ReadBoolOrDefault(context, NinjaSettings.AutoHide, true)
+            || !autoHideEnabled
             || (_autoHideObserved && !hasHide)
             || (!_autoHideObserved && frame.Header.SampledAtMs - _autoHideRequestedAtMs > 5_000))
         {
@@ -872,10 +891,27 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
             ? (byte)Math.Clamp(stacks, 0, byte.MaxValue)
             : (byte)0;
 
+    private static readonly uint[] ComboLinkIds =
+    [
+        SpinningEdge.CanonicalId,
+        GustSlash.CanonicalId,
+        DeathBlossom.CanonicalId,
+        AeolianEdge.CanonicalId,
+        ArmorCrush.CanonicalId,
+        HakkeMujinsatsu.CanonicalId,
+    ];
+
+    private static readonly ActionCatalogEntry[] NinkiSpenderActions =
+    [
+        Bunshin,
+        Bhavacakra,
+        HellfrogMedium,
+        ZeshoMeppo,
+        DeathfrogMedium,
+    ];
+
     internal static uint CurrentCombo(ICombatFrame frame) =>
-        OpenerAndManualRecoveryPolicy.ComboAction(frame,
-            [SpinningEdge.CanonicalId, GustSlash.CanonicalId, DeathBlossom.CanonicalId,
-                AeolianEdge.CanonicalId, ArmorCrush.CanonicalId, HakkeMujinsatsu.CanonicalId]);
+        ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
 
     internal static bool HasPendingMudra(ICombatFrame frame)
     {
@@ -888,7 +924,7 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
 
     internal static bool IsTenChiJinPending(ICombatFrame frame) =>
         !HasStatus(frame, TenChiJinStatus)
-        && OpenerAndManualRecoveryPolicy.AwaitingFollowUp(frame, TenChiJin, TransitionGraceMs, TenChiJinTerminalIds);
+        && FollowUpGuard.IsAwaitingStatus(frame, in TenChiJin, TransitionGraceMs, TenChiJinTerminalIds);
 
     internal static bool IsTenChiJinActiveOrPending(ICombatFrame frame) =>
         HasStatus(frame, TenChiJinStatus) || IsTenChiJinPending(frame);
@@ -898,7 +934,7 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
 
     internal static bool IsKassatsuPending(ICombatFrame frame) =>
         !HasStatus(frame, KassatsuStatus)
-        && OpenerAndManualRecoveryPolicy.AwaitingFollowUp(frame, Kassatsu, TransitionGraceMs, KassatsuFollowUpIds);
+        && FollowUpGuard.IsAwaitingStatus(frame, in Kassatsu, TransitionGraceMs, KassatsuFollowUpIds);
 
     /// <summary>检查自天地人开启以来是否已提交/确认终结技（水遁/土遁/风遁），用于区分正常收尾与走位早断。</summary>
     internal static bool WasTcjCompletedNormally(ICombatFrame frame, long tcjStartedAtMs)
@@ -925,33 +961,13 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
         return false;
     }
 
-    internal static int PendingSubmittedNinkiCost(ICombatFrame frame)
-    {
-        var entries = frame.ExecutionHistory.Entries.Span;
-        if (entries.IsEmpty)
-            return 0;
-
-        var sinceMs = frame.Header.SampledAtMs - TransitionGraceMs;
-        Span<AttemptId> seenAttempts = stackalloc AttemptId[16];
-        var seenCount = 0;
-        var pendingCost = 0;
-
-        for (var i = entries.Length - 1; i >= 0; i--)
-        {
-            ref readonly var entry = ref entries[i];
-            if (entry.OccurredAtMs < sinceMs)
-                continue;
-            if (entry.AttemptId != default && ContainsAttempt(seenAttempts[..seenCount], entry.AttemptId))
-                continue;
-            if (entry.AttemptId != default && seenCount < seenAttempts.Length)
-                seenAttempts[seenCount++] = entry.AttemptId;
-
-            if (entry.State == ExecutionHistoryState.Submitted && IsNinkiSpenderKey(entry.ActionKey))
-                pendingCost += NinkiCost;
-        }
-
-        return pendingCost;
-    }
+    internal static int PendingSubmittedNinkiCost(ICombatFrame frame) =>
+        PendingResourceQuery.PendingResourceCost(
+            frame,
+            NinkiSpenderActions,
+            NinkiCost,
+            TransitionGraceMs,
+            includeNonEffectConfirmed: false);
 
     /// <summary>
     /// 结合本地派发（900ms 回滚窗）与真实结印状态推演当前已结手印编码，避免低帧/延迟下重复按印变兔子；零堆分配。
@@ -1000,7 +1016,7 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
                 break;
             }
 
-            if (OpenerAndManualRecoveryPolicy.Matches(in entry, TenChiJin) || TryGetTcjStepKind(in entry) != 0)
+            if (PendingResourceQuery.MatchesAction(frame, in entry, in TenChiJin) || TryGetTcjStepKind(in entry) != 0)
                 break;
 
             if (entry.OccurredAtMs < sinceMs)
@@ -1084,7 +1100,7 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
             if (entry.State is not (ExecutionHistoryState.Submitted or ExecutionHistoryState.Confirmed))
                 continue;
 
-            if (OpenerAndManualRecoveryPolicy.Matches(in entry, TenChiJin) || IsNinjutsuEntry(in entry) || TryGetMudraCode(in entry) != 0)
+            if (PendingResourceQuery.MatchesAction(frame, in entry, in TenChiJin) || IsNinjutsuEntry(in entry) || TryGetMudraCode(in entry) != 0)
                 break;
 
             if (entry.OccurredAtMs < sinceMs)
@@ -1169,13 +1185,6 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
 
         return false;
     }
-
-    private static bool IsNinkiSpenderKey(ActionCatalogKey key) =>
-        key == Bunshin.Key
-        || key == Bhavacakra.Key
-        || key == HellfrogMedium.Key
-        || key == ZeshoMeppo.Key
-        || key == DeathfrogMedium.Key;
 
     private static bool IsNinjutsuEntry(in ExecutionHistoryEntry entry) =>
         entry.ActionKey == Ninjutsu.Key

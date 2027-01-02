@@ -14,6 +14,23 @@ internal sealed class DarkKnightPolicy
     internal const uint MpCapReserveThreshold = 8_800;
     internal const long TimelineBurstHoldLimitMs = 15_000;
 
+    private static readonly uint[] ComboLinkIds =
+    [
+        HardSlash.CanonicalId,
+        SyphonStrike.CanonicalId,
+        Unleash.CanonicalId
+    ];
+
+    internal static readonly uint[] DeliriumFollowUpIds =
+    [
+        ScarletDelirium.CanonicalId,
+        Comeuppance.CanonicalId,
+        Torcleaver.CanonicalId,
+        Impalement.CanonicalId,
+        Bloodspiller.CanonicalId,
+        Quietus.CanonicalId
+    ];
+
     internal static readonly BurstWindowOptions BurstOptions = new(
         OpenerDelayMs: 5_000,
         CarryHorizonMs: 15_000,
@@ -95,13 +112,17 @@ internal sealed class DarkKnightPolicy
             _outOfMeleeDurationMs = 0;
         }
 
-        var ownBurstActive = TryLevel(frame, out var level) && level >= LivingShadowLevel
-            ? IsLivingShadowActive(frame)
-            : HasStatus(frame, Delirium3836Status)
+        if (TryLevel(frame, out var level) && level >= LivingShadowLevel)
+        {
+            _burstCadence.ObserveOwnBurst(frame, IsLivingShadowActive(frame), in LivingShadow, actionDebounceMs: 15_000);
+        }
+        else
+        {
+            var statusActive = HasStatus(frame, Delirium3836Status)
                 || HasStatus(frame, Delirium1972Status)
-                || HasStatus(frame, BloodWeaponStatus)
-                || FrameQuery.RecentlyUsedAction(frame, BloodWeapon.Key, 15_000);
-        _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+                || HasStatus(frame, BloodWeaponStatus);
+            _burstCadence.ObserveOwnBurst(frame, statusActive, in BloodWeapon, actionDebounceMs: 15_000);
+        }
     }
 
     internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context, AcrTimelineView? timeline)
@@ -200,7 +221,7 @@ internal sealed class DarkKnightPolicy
         out string? matchedRuleId,
         EntitySnapshot? aimedAt = null)
     {
-        if (!TryLevel(frame, out var level))
+        if (!TryLevel(frame, out var level) || OpenerStateQuery.WaitingForPull(frame))
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
@@ -284,10 +305,13 @@ internal sealed class DarkKnightPolicy
             ? Math.Max(0L, elapsed)
             : 0L;
 
+    internal static uint ActiveCombo(ICombatFrame frame) =>
+        ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
+
     internal static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, EntitySnapshot? target,
         bool withinMeleeRange, int hits)
     {
-        var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+        var combo = ActiveCombo(frame);
         var allowAreaComboContinue = hits >= 2
             || (hits > 0 && withinMeleeRange && target is { } enemy && !TargetQuery.IsBossOrHighEndTarget(frame, in enemy));
         if (allowAreaComboContinue && combo == Unleash.CanonicalId && Ready(frame, StalwartSoul))

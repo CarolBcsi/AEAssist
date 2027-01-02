@@ -2,5 +2,7 @@
   "starter.title": "General",
   "starter.burst.enabled": "Enable Burst",
   "starter.burst.enabled_hint": "Controls whether the starter rotation uses burst windows.",
-  "starter.troubadour": "Troubadour (Party Mitigation)"
+  "starter.troubadour": "Troubadour (Party Mitigation)",
+  "starter.opener.standard": "Standard Opener",
+  "starter.opener.standard_hint": "Uses a 5s/0s countdown module followed by a two-step combat opening that hands back on manual deviation."
 }

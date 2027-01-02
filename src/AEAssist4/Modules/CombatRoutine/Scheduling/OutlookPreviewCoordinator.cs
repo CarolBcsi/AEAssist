@@ -124,6 +124,14 @@ internal sealed class OutlookPreviewCoordinator(
         }
     }
 
+    /// <summary>直接发布由起手运行时合成的下一发硬读条只读预告（用于进战起手阶段停步冲刷前瞻）。</summary>
+    public void PublishSynthesized(in CombatFrame frame, in OutlookCastPreview preview, long epoch)
+    {
+        _invokedThisFrame = true;
+        var phaseToken = ComputePhaseToken(in frame);
+        Publish(in preview, phaseToken, epoch, frame.Header.SampledAtMs);
+    }
+
     /// <summary>撤销当前已发布的前瞻预告。</summary>
     public void Revoke(string reason)
     {

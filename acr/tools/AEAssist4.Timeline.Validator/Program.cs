@@ -826,23 +826,25 @@ internal static class Program
             if (context.JobRoot is not null && context.ResolvedScriptSources.Count > 0)
             {
                 cacheDir = Path.Combine(Path.GetTempPath(), "ae-parse-job-" + Guid.NewGuid().ToString("N"));
-                context = TimelineValidatorRunner.CompileAndExtractContext(context, cacheDir, compiledOverride: null);
+                context = TimelineValidatorRunner.CompileAndExtractContext(context, cacheDir, compiledOverride: null, jobPath);
                 compiled = context.CompiledScript;
-            }
-
-            TimelinePublication? publication = null;
-            if (context.Schedule is not null || context.JobRoot is not null)
-            {
-                var (l2Findings, lowered) = TimelineL2Validator.Validate(context, jobPath);
-                publication = lowered;
-                findings.AddRange(l2Findings);
             }
 
             AcrCapabilityManifest? manifest = null;
             IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null;
             if (!string.IsNullOrWhiteSpace(context.AcrId))
-            {
                 (manifest, commandSpecs) = TimelineValidatorRunner.ResolveCapabilitiesAndSpecs(context.AcrId!, capDir, acrDir);
+
+            TimelinePublication? publication = null;
+            if (context.Schedule is not null || context.JobRoot is not null)
+            {
+                var (l2Findings, lowered) = TimelineL2Validator.Validate(context, jobPath, manifest);
+                publication = lowered;
+                findings.AddRange(l2Findings);
+            }
+
+            if (!string.IsNullOrWhiteSpace(context.AcrId))
+            {
                 var explicitCapRequested = !string.IsNullOrWhiteSpace(capDir) || !string.IsNullOrWhiteSpace(acrDir);
                 if (manifest is not null || explicitCapRequested)
                 {
@@ -862,21 +864,22 @@ internal static class Program
 
             var hasErrors = findings.Any(static f => f.Severity == ValidationSeverity.Error);
             JobPlanProjection? projection = null;
-            if (context.JobPlan is { } jobPlan)
+            if (context.JobPlan is not null || context.JsonOpenerOverride is not null)
             {
                 var declaredHash = context.JobRoot is { } jr && jr.TryGetProperty("encounterHash", out var hEl) && hEl.ValueKind == JsonValueKind.String
                     ? hEl.GetString()
                     : null;
                 projection = JobPlanProjector.Project(
                     context.Schedule,
-                    jobPlan,
+                    context.JobPlan,
                     manifest,
                     profile,
                     compiled,
                     context.EncounterId,
                     context.Schedule is not null ? TimelineScheduleHash.Of(context.Schedule) : declaredHash,
                     context.AcrId,
-                    context.PositionalScriptPlan);
+                    context.PositionalScriptPlan,
+                    publication?.OpenerOverride ?? context.JsonOpenerOverride);
             }
 
             var ok = !hasErrors && projection is not null;
@@ -1057,7 +1060,8 @@ internal static class Program
                 Console.WriteLine(
                     $"OK   {item.Manifest.AcrId} -> {path} " +
                     $"(actions={item.Manifest.ActionKeys.Count}, commands={item.Manifest.CommandNames.Count}, " +
-                    $"mutations={item.Manifest.MutationKeys.Count}, gauge={item.Manifest.JobGaugeFields.Count})");
+                    $"mutations={item.Manifest.MutationKeys.Count}, gauge={item.Manifest.JobGaugeFields.Count}, " +
+                    $"openers={item.Manifest.OpenerPresets.Count}, actionMeta={item.Manifest.ActionMetadata.Count})");
             }
 
             return 0;

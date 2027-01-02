@@ -1,5 +1,6 @@
 {
   "ai.dnc.section.opener": "Opener & Countdown",
+  "ai.dnc.opener.standard": "Standard Step Opener (15s Pre-dance / 5s Quick)",
   "ai.dnc.section.combat": "Combat & Partner",
   "ai.dnc.overlay.controls_title": "AI Controls",
   "ai.dnc.overlay.hotkeys_title": "AI Hotkeys",

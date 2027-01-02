@@ -21,9 +21,6 @@ public static class CallbackContextSettingsExtensions
     /// <summary>读 OrderedUniqueList 设置（有序去重列表控件）。</summary>
     public static IReadOnlyList<string> ReadStringList(this ICallbackContext context, string key) => Require(context, key, SettingValueKind.OrderedUniqueList).Items!;
 
-    /// <summary>读 CustomOpenerSteps 设置（结构化列表控件）。</summary>
-    public static IReadOnlyList<CustomOpenerStep> ReadSteps(this ICallbackContext context, string key) => Require(context, key, SettingValueKind.CustomOpenerSteps).OpenerSteps!;
-
     private static SettingValue Require(ICallbackContext context, string key, SettingValueKind kind)
     {
         ArgumentNullException.ThrowIfNull(context);

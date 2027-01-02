@@ -622,7 +622,7 @@ internal static class DarkKnightResidualOverride
     }
 
     private static uint LastComboId(ICombatFrame frame) =>
-        frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+        ActiveCombo(frame);
 
     private static float ClampGcds(long ms, long gcdMs) =>
         ms == long.MaxValue ? 120f : Math.Min(120f, Math.Max(0L, ms) / (float)gcdMs);

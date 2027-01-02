@@ -116,15 +116,16 @@ internal sealed class RedMageTracker
         {
             if (_inCombat)
                 _countdownPull = false;
-            if (frame.Encounter.CountdownRemainingMs > 0)
+            if (frame.Encounter.CountdownRemainingMs > 0 || frame.Opener.Phase == OpenerPhase.Countdown)
             {
-                _countdownPull = SettingQuery.ReadBoolOrDefault(context, RedMageSettings.CustomOpener, true);
+                _countdownPull = frame.Opener.ActiveOpenerId is RedMageOpener.StandardId or RedMageOpener.Lv100FullId
+                    || frame.Encounter.CountdownRemainingMs >= 14_000;
             }
 
             _firstBlade = false;
         }
-        else if (frame.Player.Combo is { RemainingMs: > 0, LastActionId: var last }
-            && (NormalizeBlade(last) == EnchantedRiposte.CanonicalId || last == Riposte.CanonicalId))
+        else if (RedMagePolicy.NormalizedCombo(frame) is var combo
+            && (combo == EnchantedRiposte.CanonicalId || combo == Riposte.CanonicalId))
         {
             _firstBlade = true;
         }
@@ -138,7 +139,7 @@ internal sealed class RedMageTracker
         if (inCombat)
         {
             var emboldenActive = (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, EmboldenSelfStatus) ?? 0) > 0;
-            _burstCadence.ObserveOwnBurst(frame, emboldenActive);
+            _burstCadence.ObserveOwnBurst(frame, emboldenActive, in Embolden);
         }
         else
         {

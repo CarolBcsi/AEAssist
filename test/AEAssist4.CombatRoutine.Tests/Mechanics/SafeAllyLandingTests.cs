@@ -310,8 +310,7 @@ public sealed class SafeAllyLandingTests
         {
             Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
                 { ["Ogcd:noop"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var emptyUi = new RotationUi([], [], []);

@@ -1588,17 +1588,25 @@ public static class AuditAcrCommand
             return result;
         }
 
-        public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation)
+        public OpenerHookResult InvokeOpenerHook(
+            string openerId,
+            string stepId,
+            ICombatFrame frame,
+            int stepIndex,
+            int gcdElapsedCount,
+            OpenerPhase phase,
+            long epoch,
+            OpenerStepHook? directHook = null)
         {
-            var result = _inner.AdvancePlan(frame, epoch, invocation);
-            if (result.Outcome == PlanStepOutcome.Execute && result.Intent is { } intent)
+            var result = _inner.InvokeOpenerHook(openerId, stepId, frame, stepIndex, gcdElapsedCount, phase, epoch, directHook);
+            if (result.Outcome == OpenerHookOutcome.Execute && !string.IsNullOrEmpty(result.Intent.ActionKey.Value))
             {
                 _decisions.Add(new DecisionRecord(
                     _nextExecuteSeq++,
                     frame.Header.SampledAtMs,
-                    intent.ActionKey.Value,
-                    ToSimulatedKind(intent.Kind),
-                    $"plan:{invocation.PlanKey}:{invocation.StepKey}"));
+                    result.Intent.ActionKey.Value,
+                    ToSimulatedKind(result.Intent.Kind),
+                    $"opener:{openerId}:{stepId}"));
             }
             return result;
         }
@@ -1844,7 +1852,7 @@ public static class AuditAcrCommand
         public int MaxLevel => _inner.MaxLevel;
         public string Kind => _inner.Kind;
         public IReadOnlyList<ResolverRegistration> ResolverRegistrations => _inner.ResolverRegistrations;
-        public IReadOnlyList<PlanDefinition> Plans => _inner.Plans;
+        public IReadOnlyList<OpenerProgram> Openers => _inner.Openers;
         public IReadOnlyList<Command> NamedCommands => _inner.NamedCommands;
         public PackageSessionKey SessionKey => _inner.SessionKey;
         public ActionCatalog ActionCatalog => _inner.ActionCatalog;

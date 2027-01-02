@@ -252,12 +252,12 @@ public sealed class CombatRoutineIpcProviderTests
             Role = JobRole.MeleeDps,
             Level = 100,
             PositionYalms = Vector3.Zero,
-            FacingRadians = 0f,
+            FacingRadians = 0f
         });
         var target = CombatRoutineServiceFixture.Enemy(9, 200) with
         {
             InCombat = true,
-            PositionYalms = new Vector3(0, 0, 3),
+            PositionYalms = new Vector3(0, 0, 3)
         };
         world.SetEntities([new(target, "Boss")]);
         world.SetCurrentTarget(9);
@@ -267,7 +267,7 @@ public sealed class CombatRoutineIpcProviderTests
         var config = new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = new CombatRoutineSettings { IsEnabled = true },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
         };
         var auras = CombatRoutineServiceStubs.Aura();
         using var service = CombatRoutineTestHost.Create(
@@ -326,7 +326,7 @@ public sealed class CombatRoutineIpcProviderTests
             InCombat = false,
             CurrentHp = 100,
             MaxHp = 100,
-            PositionYalms = new Vector3(0f, 0f, 2f),
+            PositionYalms = new Vector3(0f, 0f, 2f)
         };
         world.SetEntities([new(player, "Player"), new(target, "Dummy")]);
         world.SetCurrentTarget(9);
@@ -429,12 +429,12 @@ public sealed class CombatRoutineIpcProviderTests
         {
             Probe = new ProbeSettings { Enabled = false },
             CombatRoutine = new CombatRoutineSettings { IsEnabled = true },
-            TargetSelector = new TargetSelectorSettings { Enabled = false, Priority = TargetSelectorPriority.Nearest },
+            TargetSelector = new TargetSelectorSettings { Enabled = false, Priority = TargetSelectorPriority.Nearest }
         };
         var targetApi = DispatchProxyStub.Create<IMemApiTarget>((method, _) => method.Name switch
         {
             nameof(IMemApiTarget.CanAttackUnflaggedBattleNpc) => false,
-            _ => DispatchProxyStub.Default(method.ReturnType),
+            _ => DispatchProxyStub.Default(method.ReturnType)
         });
         var selector = new TargetSelectorService(config, targetApi, []);
         var auras = CombatRoutineServiceStubs.Aura();
@@ -510,8 +510,7 @@ public sealed class CombatRoutineIpcProviderTests
         var callbacks = new PackageCallbackMap
         {
             Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Gcd:noop"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => DispatchProxyStub.Default(method.ReturnType));
@@ -545,8 +544,7 @@ public sealed class CombatRoutineIpcProviderTests
         var callbacks = new PackageCallbackMap
         {
             Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Gcd:rule"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
         var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => DispatchProxyStub.Default(method.ReturnType));
@@ -601,7 +599,7 @@ public sealed class CombatRoutineIpcProviderTests
             TargetSelectorIpcProvider.GetConfigChannel => _getTargetSelectorConfig is not null,
             TargetSelectorIpcProvider.SetConfigChannel => _setTargetSelectorConfig is not null,
             TargetSelectorIpcProvider.GetStateChannel => _getTargetSelectorState is not null,
-            _ => false,
+            _ => false
         };
 
         public InMemoryIpcHub()

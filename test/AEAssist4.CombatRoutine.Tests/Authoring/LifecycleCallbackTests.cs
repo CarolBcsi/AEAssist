@@ -83,10 +83,9 @@ public sealed class LifecycleCallbackTests
         {
             Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
             Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
             Enter = registry.Register(sessionKey, PackageCallbackKind.Enter, frozen.Enter!),
             Exit = registry.Register(sessionKey, PackageCallbackKind.Exit, frozen.Exit!),
-            Update = registry.Register(sessionKey, PackageCallbackKind.Update, frozen.Update!),
+            Update = registry.Register(sessionKey, PackageCallbackKind.Update, frozen.Update!)
         };
         using var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
 

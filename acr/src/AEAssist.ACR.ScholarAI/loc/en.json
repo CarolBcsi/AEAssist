@@ -67,5 +67,7 @@
   "ai.sch.debug.ready": "Ready",
   "ai.sch.debug.cd_sec": "CD ({0:F1}s)",
   "ai.sch.debug.inactive": "Inactive",
-  "ai.sch.debug.switch_trace": "Trace Capture"
+  "ai.sch.debug.switch_trace": "Trace Capture",
+  "ai.sch.opener.standard": "Standard (Summon Eos + Broil Precast)",
+  "ai.sch.opener.deploy_shield": "Recitation Deploy Shield + Broil Precast"
 }

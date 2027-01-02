@@ -31,4 +31,6 @@ public sealed record TimelinePublication(
     // 隔离原因（格式/哈希/阶段/槽位/歧义）；null 表示未隔离。
     string? ForecastIsolationReason = null,
     // 预报内容修订号（内容变化时递增，与帧/代次无关）。
-    long ForecastContentRevision = 0);
+    long ForecastContentRevision = 0,
+    // 合并后的时间轴起手覆写规格（来自 .job.json v5 "opener" 与 ITimelineJobPlan.Opener）。
+    TimelineOpenerOverrideSpec? OpenerOverride = null);

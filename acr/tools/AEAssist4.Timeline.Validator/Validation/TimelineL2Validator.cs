@@ -15,10 +15,11 @@ namespace AEAssist4.Timeline.Validator.Validation;
 /// </summary>
 public static class TimelineL2Validator
 {
-    /// <summary>执行 L2 阶段图与脚本计划提取校验。</summary>
+    /// <summary>执行 L2 阶段图、脚本计划提取与声明式起手结构校验。</summary>
     public static (List<ValidationFinding> Findings, TimelinePublication? Publication) Validate(
         ParsedValidationContext context,
-        string? jobOrigin)
+        string? jobOrigin,
+        AcrCapabilityManifest? manifest = null)
     {
         var findings = new List<ValidationFinding>();
         TimelinePublication? publication = null;
@@ -90,7 +91,7 @@ public static class TimelineL2Validator
                     if (!jobContext.ScriptCompileAttempted && jobContext.ResolvedScriptSources.Count > 0)
                     {
                         standaloneCacheDir = Path.Combine(Path.GetTempPath(), "ae-l2-cache-" + Guid.NewGuid().ToString("N"));
-                        jobContext = TimelineValidatorRunner.CompileAndExtractContext(jobContext, standaloneCacheDir, compiledOverride: null);
+                        jobContext = TimelineValidatorRunner.CompileAndExtractContext(jobContext, standaloneCacheDir, compiledOverride: null, jobOrigin);
                         standaloneCompiled = jobContext.CompiledScript;
                     }
 
@@ -103,6 +104,38 @@ public static class TimelineL2Validator
                             : TimelinePositionalScriptPlan.Empty);
                     ValidateTrueNorthGuidance(positionalPlan, findings);
 
+                    TimelineOpenerOverrideSpec? effectiveOpener = null;
+                    if (jobContext.JobPlan is { } existingPlan)
+                    {
+                        if (!jobContext.OpenerMergedInExtraction && jobContext.JsonOpenerOverride is not null)
+                        {
+                            var scriptSpan = existingPlan.OpenerSourceSpans.Count > 0 ? existingPlan.OpenerSourceSpans[0] : (TimelineSourceSpan?)null;
+                            effectiveOpener = TimelineOpenerMerger.Merge(
+                                jobContext.JsonOpenerOverride,
+                                existingPlan.OpenerOverride,
+                                out var mergeDiags,
+                                scriptSpan,
+                                origin);
+                            EmitPlanDiagnostics(mergeDiags, findings);
+                        }
+                        else
+                        {
+                            effectiveOpener = existingPlan.OpenerOverride ?? jobContext.JsonOpenerOverride;
+                        }
+                    }
+                    else
+                    {
+                        effectiveOpener = jobContext.JsonOpenerOverride;
+                    }
+
+                    if (effectiveOpener is not null)
+                    {
+                        var openerLocation = jobContext.JobPlan is { OpenerSourceSpans.Count: > 0 } jpSpan
+                            ? $"{jpSpan.OpenerSourceSpans[0].RelativePath}:{Math.Max(1, jpSpan.OpenerSourceSpans[0].StartLine)}"
+                            : origin;
+                        ValidateOpenerSpec(effectiveOpener, openerLocation, manifest, findings);
+                    }
+
                     if (jobContext.JobPlan is { } jobPlan)
                     {
                         publication = new TimelinePublication(
@@ -113,7 +146,8 @@ public static class TimelineL2Validator
                             jobContext.CompiledScript,
                             jobContext.EncounterScriptPaths.ToArray(),
                             jobContext.EncounterPlan,
-                            jobContext.CompiledEncounterScript);
+                            jobContext.CompiledEncounterScript,
+                            OpenerOverride: effectiveOpener);
 
                         var canPublishToInterpreter = jobContext.Schedule is not null
                             || jobPlan.Watches.All(static w => w.Kind != TimelineWatchKind.Mechanic);
@@ -132,6 +166,19 @@ public static class TimelineL2Validator
                                     origin));
                             }
                         }
+                    }
+                    else if (effectiveOpener is not null)
+                    {
+                        publication = new TimelinePublication(
+                            sessionKey,
+                            jobContext.Schedule,
+                            jobContext.ScriptPaths.ToArray(),
+                            JobPlan: null,
+                            CompiledScript: null,
+                            EncounterScriptPaths: jobContext.EncounterScriptPaths.ToArray(),
+                            EncounterPlan: jobContext.EncounterPlan,
+                            CompiledEncounterScript: jobContext.CompiledEncounterScript,
+                            OpenerOverride: effectiveOpener);
                     }
                 }
                 finally
@@ -767,5 +814,325 @@ public static class TimelineL2Validator
             TimelinePhaseTriggerKind.All => $"all({string.Join(",", trigger.Children.Select(BuildTriggerIdentityKey))})",
             _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"unknown({(byte)trigger.Kind}){entityTag}"),
         };
+    }
+
+    /// <summary>校验合并后的起手覆写规格（倒计时轨道单调非重叠、轨道内递减触发、步骤 ID 唯一、步骤数 &lt;= 40 及连续 &gt;2 oGCD 挤占告警）。</summary>
+    internal static void ValidateOpenerSpec(
+        TimelineOpenerOverrideSpec spec,
+        string location,
+        AcrCapabilityManifest? manifest,
+        List<ValidationFinding> findings,
+        string? variantContext = null)
+    {
+        var scopeLabel = string.IsNullOrEmpty(variantContext) ? "opener" : $"opener.variants['{variantContext}']";
+
+        if (spec.Countdown is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } countdown })
+            ValidateOpenerCountdown(countdown, scopeLabel, location, findings);
+
+        if (spec.CombatOpening is { Mode: TimelineOpenerPartMode.Custom, CustomModule: { } opening })
+            ValidateOpenerCombatOpening(opening, scopeLabel, location, manifest, findings);
+
+        var seenVariants = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var variant in spec.Variants)
+        {
+            if (!seenVariants.Add(variant.OptionValue))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-OPENER-DUPLICATE-VARIANT",
+                    $"Duplicate opener variant option value '{variant.OptionValue}'.",
+                    location));
+            }
+            ValidateOpenerSpec(variant.Spec, location, manifest, findings, variant.OptionValue);
+        }
+    }
+
+    private static void ValidateOpenerCountdown(
+        CountdownModule countdown,
+        string scopeLabel,
+        string location,
+        List<ValidationFinding> findings)
+    {
+        var tracks = countdown.Tracks;
+        var seenTrackIds = new HashSet<string>(StringComparer.Ordinal);
+        int? direction = null;
+
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            var track = tracks[i];
+            if (string.IsNullOrWhiteSpace(track.TrackId) || !seenTrackIds.Add(track.TrackId))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-OPENER-DUPLICATE-TRACK",
+                    $"{scopeLabel}.countdown has missing or duplicate trackId '{track.TrackId}'.",
+                    location));
+            }
+
+            if (track.MinStartCountdownMs < 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-OPENER-TRACK-RANGE",
+                    $"{scopeLabel}.countdown track '{track.TrackId}' has negative minStartCountdownMs ({track.MinStartCountdownMs}).",
+                    location));
+            }
+
+            if (track.MaxStartCountdownMs.HasValue && track.MaxStartCountdownMs.Value < track.MinStartCountdownMs)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-OPENER-TRACK-RANGE",
+                    $"{scopeLabel}.countdown track '{track.TrackId}' has maxStartCountdownMs ({track.MaxStartCountdownMs.Value}) < minStartCountdownMs ({track.MinStartCountdownMs}).",
+                    location));
+            }
+
+            if (i > 0)
+            {
+                var prev = tracks[i - 1];
+                if (track.MinStartCountdownMs == prev.MinStartCountdownMs)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L2,
+                        ValidationSeverity.Error,
+                        "L2-OPENER-TRACK-ORDER",
+                        $"{scopeLabel}.countdown tracks '{prev.TrackId}' and '{track.TrackId}' share duplicate minStartCountdownMs ({track.MinStartCountdownMs}).",
+                        location));
+                }
+                else
+                {
+                    var stepDir = track.MinStartCountdownMs > prev.MinStartCountdownMs ? 1 : -1;
+                    if (direction is null)
+                    {
+                        direction = stepDir;
+                    }
+                    else if (direction.Value != stepDir)
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L2,
+                            ValidationSeverity.Error,
+                            "L2-OPENER-TRACK-ORDER",
+                            $"{scopeLabel}.countdown tracks must be strictly monotonic by minStartCountdownMs (broken at '{track.TrackId}').",
+                            location));
+                    }
+
+                    var low = stepDir > 0 ? prev : track;
+                    var high = stepDir > 0 ? track : prev;
+                    if (low.MaxStartCountdownMs.HasValue && low.MaxStartCountdownMs.Value >= high.MinStartCountdownMs)
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L2,
+                            ValidationSeverity.Error,
+                            "L2-OPENER-TRACK-OVERLAP",
+                            $"{scopeLabel}.countdown tracks '{low.TrackId}' ([{low.MinStartCountdownMs},{low.MaxStartCountdownMs.Value}]) and '{high.TrackId}' ([{high.MinStartCountdownMs},...]) overlap.",
+                            location));
+                    }
+                }
+            }
+
+            var seenStepIds = new HashSet<string>(StringComparer.Ordinal);
+            long? lastFixedTriggerMs = null;
+            string? lastFixedStepId = null;
+
+            for (var s = 0; s < track.Steps.Count; s++)
+            {
+                var step = track.Steps[s];
+                if (string.IsNullOrWhiteSpace(step.StepId) || !seenStepIds.Add(step.StepId))
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L2,
+                        ValidationSeverity.Error,
+                        "L2-OPENER-DUPLICATE-STEP",
+                        $"{scopeLabel}.countdown track '{track.TrackId}' has missing or duplicate stepId '{step.StepId}'.",
+                        location));
+                }
+
+                if (step.TriggerKind == CountdownTriggerKind.FixedWindow)
+                {
+                    if (step.ExpireBelowRemainingMs > step.TriggerAtRemainingMs)
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L2,
+                            ValidationSeverity.Error,
+                            "L2-OPENER-COUNTDOWN-WINDOW",
+                            $"{scopeLabel}.countdown track '{track.TrackId}' step '{step.StepId}' has expireBelowRemainingMs ({step.ExpireBelowRemainingMs}) > triggerAtRemainingMs ({step.TriggerAtRemainingMs}).",
+                            location));
+                    }
+
+                    if (lastFixedTriggerMs.HasValue && step.TriggerAtRemainingMs > lastFixedTriggerMs.Value)
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L2,
+                            ValidationSeverity.Error,
+                            "L2-OPENER-COUNTDOWN-ORDER",
+                            $"{scopeLabel}.countdown track '{track.TrackId}' step '{step.StepId}' triggers at {step.TriggerAtRemainingMs}ms, which is earlier than previous step '{lastFixedStepId}' ({lastFixedTriggerMs.Value}ms); countdown timings must be descending.",
+                            location));
+                    }
+
+                    lastFixedTriggerMs = step.TriggerAtRemainingMs;
+                    lastFixedStepId = step.StepId;
+                }
+            }
+        }
+    }
+
+    private static void ValidateOpenerCombatOpening(
+        CombatOpeningModule opening,
+        string scopeLabel,
+        string location,
+        AcrCapabilityManifest? manifest,
+        List<ValidationFinding> findings)
+    {
+        var steps = opening.Steps;
+        if (steps.Count > OpenerProgram.MaxOpeningSteps)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L2,
+                ValidationSeverity.Error,
+                "L2-OPENER-TOO-MANY-STEPS",
+                $"{scopeLabel}.combatOpening declares {steps.Count} steps, exceeding MaxOpeningSteps ({OpenerProgram.MaxOpeningSteps}).",
+                location));
+        }
+
+        if (opening.EarlyPullEntryStepIndex < 0 || opening.EarlyPullEntryStepIndex > steps.Count)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L2,
+                ValidationSeverity.Error,
+                "L2-OPENER-EARLY-PULL-INDEX",
+                $"{scopeLabel}.combatOpening earlyPullEntryStepIndex ({opening.EarlyPullEntryStepIndex}) is out of range [0..{steps.Count}].",
+                location));
+        }
+
+        Dictionary<string, ActionKind>? kindByKey = null;
+        if (manifest is { ActionMetadata.Count: > 0 })
+        {
+            kindByKey = new Dictionary<string, ActionKind>(manifest.ActionMetadata.Count, StringComparer.Ordinal);
+            foreach (var entry in manifest.ActionMetadata)
+                kindByKey[entry.Key] = entry.Kind;
+        }
+
+        var seenStepIds = new HashSet<string>(StringComparer.Ordinal);
+        var consecutiveOgcds = 0;
+        var ogcdStartStepId = string.Empty;
+        int? lastGcdAnchor = null;
+
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var step = steps[i];
+            if (string.IsNullOrWhiteSpace(step.StepId) || !seenStepIds.Add(step.StepId))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-OPENER-DUPLICATE-STEP",
+                    $"{scopeLabel}.combatOpening has missing or duplicate stepId '{step.StepId}'.",
+                    location));
+            }
+
+            if (step.GcdAnchor.HasValue && lastGcdAnchor.HasValue && step.GcdAnchor.Value != lastGcdAnchor.Value)
+                consecutiveOgcds = 0;
+            if (step.GcdAnchor.HasValue)
+                lastGcdAnchor = step.GcdAnchor.Value;
+
+            var laneKind = ClassifyOpeningStepLane(step, kindByKey);
+            if (laneKind == OpeningStepLaneClass.Ogcd)
+            {
+                if (consecutiveOgcds == 0)
+                    ogcdStartStepId = step.StepId;
+                consecutiveOgcds++;
+                if (consecutiveOgcds == 3)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L2,
+                        ValidationSeverity.Warning,
+                        "L2-OPENER-WEAVE-CLIP",
+                        $"{scopeLabel}.combatOpening has more than 2 consecutive oGCD weaves starting at step '{ogcdStartStepId}' through '{step.StepId}', which may clip the GCD.",
+                        location,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["startStepId"] = ogcdStartStepId,
+                            ["stepId"] = step.StepId,
+                        }));
+                }
+            }
+            else if (laneKind == OpeningStepLaneClass.Gcd)
+            {
+                consecutiveOgcds = 0;
+            }
+        }
+    }
+
+    private enum OpeningStepLaneClass : byte { Unknown = 0, Gcd = 1, Ogcd = 2 }
+
+    private static OpeningStepLaneClass ClassifyOpeningStepLane(
+        OpeningStep step,
+        Dictionary<string, ActionKind>? kindByKey)
+    {
+        switch (step.Action.Kind)
+        {
+            case OpenerActionRefKind.Potion:
+                return OpeningStepLaneClass.Ogcd;
+
+            case OpenerActionRefKind.Command:
+                if (!string.IsNullOrWhiteSpace(step.Action.CommandName)
+                    && (step.Action.CommandName.StartsWith("host.", StringComparison.OrdinalIgnoreCase)
+                        || step.Action.CommandName.StartsWith("mit.", StringComparison.OrdinalIgnoreCase)
+                        || step.Action.CommandName.StartsWith("util.", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return OpeningStepLaneClass.Ogcd;
+                }
+                return step.Weave != WeaveTiming.Asap || step.DelayUntilGcdRemainingMs.HasValue
+                    ? OpeningStepLaneClass.Ogcd
+                    : OpeningStepLaneClass.Unknown;
+
+            case OpenerActionRefKind.ActionCatalogKey:
+                if (kindByKey is not null
+                    && !string.IsNullOrWhiteSpace(step.Action.ActionKey.Value)
+                    && kindByKey.TryGetValue(step.Action.ActionKey.Value, out var kind))
+                {
+                    return kind == ActionKind.Gcd ? OpeningStepLaneClass.Gcd : OpeningStepLaneClass.Ogcd;
+                }
+                return step.Weave != WeaveTiming.Asap || step.DelayUntilGcdRemainingMs.HasValue
+                    ? OpeningStepLaneClass.Ogcd
+                    : OpeningStepLaneClass.Unknown;
+
+            case OpenerActionRefKind.RawActionId:
+                if (TryLookupJobActionSpec(step.Action.RawActionId, out var spec))
+                    return spec.Kind == SimulatedActionKind.Gcd ? OpeningStepLaneClass.Gcd : OpeningStepLaneClass.Ogcd;
+                return step.Weave != WeaveTiming.Asap || step.DelayUntilGcdRemainingMs.HasValue
+                    ? OpeningStepLaneClass.Ogcd
+                    : OpeningStepLaneClass.Unknown;
+
+            default:
+                return OpeningStepLaneClass.Unknown;
+        }
+    }
+
+    internal static bool TryLookupJobActionSpec(uint actionId, out SimulatedActionSpec spec)
+    {
+        if (actionId != 0)
+        {
+            foreach (var job in JobCatalog.All)
+            {
+                var actions = job.World.Actions;
+                for (var i = 0; i < actions.Count; i++)
+                {
+                    var candidate = actions[i];
+                    if (candidate.ActionId == actionId || (candidate.CanonicalId != 0 && candidate.CanonicalId == actionId))
+                    {
+                        spec = candidate;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        spec = default;
+        return false;
     }
 }

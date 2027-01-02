@@ -21,10 +21,6 @@ internal static class BardLevelSyncOgcdRules
     public static readonly PriorityPhase<BardContext>[] Phases =
     [
         PriorityPhase<BardContext>.Rule(
-            "level.ogcd.pre-pull-guard",
-            PrePullGuard,
-            guard: static (in BardContext ctx) => ctx.IsPrePull),
-        PriorityPhase<BardContext>.Rule(
             "level.ogcd.auto-cleanse",
             BardDefensiveRules.SelectAutoWardensPaean,
             guard: static (in BardContext ctx) => ctx.AutoCleanseEnabled && ctx.Frame.Encounter.InCombat == true),
@@ -67,9 +63,6 @@ internal static class BardLevelSyncOgcdRules
         ctx.Targets.HasPrimary
         && !ctx.BurstBlocked
         && !ctx.SaveBurstOnDyingTrash;
-
-    // 倒计时期间保留战歌/爆发/伤害能力技，尾窗由 GCD 侧负责预拉。
-    private static ResolverResult PrePullGuard(in BardContext ctx) => ResolverResult.StopLane;
 
     private static bool Recent(in BardContext ctx, BardAction action) =>
         FrameQuery.RecentlyUsedAction(ctx.Frame, BardActions.Of(action).Key, BurstBuffRecencyMs);

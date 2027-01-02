@@ -1196,7 +1196,7 @@ public sealed class DancerCombatRunTests
         File.WriteAllText(Path.Combine(timelineDir, "encounter.json"), MultiLogPhaseAnalyzer.SerializeEncounterJson(encounter));
         File.WriteAllText(Path.Combine(job, "dnc-esprit.job.json"), JobTimelineSerializer.Serialize(new JobTimelineDocument
         {
-            SchemaVersion = 4, Kind = "job", AcrId = "ai.dnc", Id = "dnc-esprit-job", Title = "Dancer",
+            SchemaVersion = 5, Kind = "job", AcrId = "ai.dnc", Id = "dnc-esprit-job", Title = "Dancer",
             EncounterId = "dnc-esprit", EncounterHash = TimelineScheduleHash.Of(schedule), Scripts = ["Threshold.cs"],
         }));
         File.WriteAllText(Path.Combine(job, "Threshold.cs"), """
@@ -1764,15 +1764,16 @@ public sealed class DancerCombatRunTests
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100, CountdownState = CountdownLifecycleState.Active },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
 
         var pullWindowFrame = idleFrame with
         {
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+            Encounter = idleFrame.Encounter with { PullWindowOpen = true },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
         var decision = gcd(pullWindowFrame, noCountdownPullCtx);
@@ -2397,7 +2398,7 @@ public sealed class DancerCombatRunTests
                     ExecutionHistory = new ExecutionHistory(new[]
                     {
                         new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("fan-dance"), FanDanceId,
-                            Enemy, null, null, frame.Header.SampledAtMs, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+                            player, Enemy, null, frame.Header.SampledAtMs, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
                     })
                 };
             var result = ogcd(framed, new ResolverContext(1, default));
@@ -3189,7 +3190,7 @@ public sealed class DancerCombatRunTests
             combat.IsBurstEnabled = true;
             combat.IsAoeEnabled = true;
 
-            for (long elapsed = 0; elapsed <= 16_400; elapsed += 200)
+            for (long elapsed = 0; elapsed <= 19_000; elapsed += 200)
             {
                 pullWorld.Advance(200);
                 if (elapsed >= 16_000 && pullWorld.Encounter.InCombat != true)
@@ -3199,10 +3200,12 @@ public sealed class DancerCombatRunTests
             }
 
             var useLogIds = pullWorld.UseLog.Select(x => x.ActionId).ToArray();
+            var standardStepIndex = Array.IndexOf(useLogIds, StandardStepId);
             var potIndex = Array.IndexOf(useLogIds, SimulatedPotions.DexterityPotionItemId);
             var finishIndex = Array.IndexOf(useLogIds, DoubleStandardFinishId);
-            Assert.True(potIndex >= 0, "Expected pre-pull Dexterity Potion when potion toggle is enabled.");
-            Assert.True(finishIndex > potIndex, "Expected Double Standard Finish pull after pre-pull potion.");
+            Assert.True(standardStepIndex >= 0, "Expected Standard Step during 16s countdown.");
+            Assert.True(finishIndex > standardStepIndex, "Expected Double Standard Finish after Standard Step.");
+            Assert.True(potIndex > finishIndex, "Expected Dexterity Potion in combat opening AFTER Double Standard Finish (never at -15.5s before Standard Step).");
             Assert.Equal(0u, pullWorld.LastFailureActionId);
             return 0;
         }, potion: true);

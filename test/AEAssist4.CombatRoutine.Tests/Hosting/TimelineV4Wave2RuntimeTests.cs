@@ -151,7 +151,7 @@ public sealed class TimelineV4Wave2RuntimeTests
 
         File.WriteAllText(Path.Combine(jobDirA, "alpha.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "fru-a",
@@ -162,7 +162,7 @@ public sealed class TimelineV4Wave2RuntimeTests
 
         File.WriteAllText(Path.Combine(jobDirB, "beta.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "fru-b",
@@ -318,11 +318,11 @@ public sealed class TimelineV4Wave2RuntimeTests
         Assert.Empty(host.ExecutedActions);
 
         var forcedPotion = new PriorityRequestTemplate(
-            "bard.potion", new("potion"), ActionLane.Ogcd, PriorityClass.Forced, 100, ActionTarget.Self, WeaveTiming.Asap, 3000, null, "bard.potion", PriorityInterruptionPolicy.InterruptPlan);
+            "bard.potion", new("potion"), ActionLane.Ogcd, PriorityClass.Forced, 100, ActionTarget.Self, WeaveTiming.Asap, 3000, null, "bard.potion", PriorityInterruptionPolicy.Preempt);
         var submitRes = scheduler.SubmitPriorityRequest(
             forcedPotion, rotation.SessionKey, scheduler.Epoch,
             new(rotation.Identity, InvocationKind.Timeline, "bard.potion"),
-            holdFrame, host, rotation, allowIdleOgcd: true, prePull: true, allowExplicitBurst: true);
+            holdFrame, host, rotation, allowIdleOgcd: true, allowExplicitBurst: true);
         Assert.Equal(PriorityRequestSubmitOutcome.Accepted, submitRes.Outcome);
 
         var forcedResult = scheduler.ExecuteFrame(holdFrame, holdHostState, host, rotation, enabled: true, paused: false);
@@ -336,7 +336,7 @@ public sealed class TimelineV4Wave2RuntimeTests
         var prePullSubmit = scheduler.SubmitPriorityRequest(
             forcedPotion, rotation.SessionKey, scheduler.Epoch,
             new(rotation.Identity, InvocationKind.Timeline, "bard.potion"),
-            countdownFrame, host, rotation, allowIdleOgcd: true, prePull: true, allowExplicitBurst: true);
+            countdownFrame, host, rotation, allowIdleOgcd: true, allowExplicitBurst: true);
         Assert.Equal(PriorityRequestSubmitOutcome.Accepted, prePullSubmit.Outcome);
         var prePullExec = scheduler.ExecuteFrame(countdownFrame, countdownState, host, rotation, enabled: true, paused: false);
         Assert.True(prePullExec.Succeeded);
@@ -349,7 +349,7 @@ public sealed class TimelineV4Wave2RuntimeTests
         var userOffSubmit = scheduler.SubmitPriorityRequest(
             forcedPotion, rotation.SessionKey, scheduler.Epoch,
             new(rotation.Identity, InvocationKind.Timeline, "bard.potion"),
-            userOffFrame, host, rotation, allowIdleOgcd: true, prePull: false, allowExplicitBurst: true);
+            userOffFrame, host, rotation, allowIdleOgcd: true, allowExplicitBurst: true);
         Assert.Equal(PriorityRequestSubmitOutcome.Rejected, userOffSubmit.Outcome);
         Assert.Equal(PriorityRequestReason.BurstDisabled, userOffSubmit.Reason);
     }
@@ -525,7 +525,7 @@ public sealed class TimelineV4Wave2RuntimeTests
             """);
         File.WriteAllText(Path.Combine(jobDir, "aoe.job.json"), $$"""
             {
-              "schemaVersion": 4,
+              "schemaVersion": 5,
               "kind": "job",
               "acrId": "bard",
               "encounterId": "aoe",
@@ -791,9 +791,9 @@ public sealed class TimelineV4Wave2RuntimeTests
         var frame = MakeFrame(1000, inCombat: true);
 
         var timelineReq = new PriorityRequestTemplate(
-            "tl.mit", new("mit"), ActionLane.Ogcd, PriorityClass.Forced, 100, ActionTarget.Self, WeaveTiming.Asap, 3000, null, "tl.mit", PriorityInterruptionPolicy.InterruptPlan);
+            "tl.mit", new("mit"), ActionLane.Ogcd, PriorityClass.Forced, 100, ActionTarget.Self, WeaveTiming.Asap, 3000, null, "tl.mit", PriorityInterruptionPolicy.Preempt);
         var manualReq = new PriorityRequestTemplate(
-            "hk.manual", new("manual"), ActionLane.Ogcd, PriorityClass.Forced, 100, ActionTarget.Self, WeaveTiming.Asap, 3000, null, "hk.manual", PriorityInterruptionPolicy.InterruptPlan);
+            "hk.manual", new("manual"), ActionLane.Ogcd, PriorityClass.Forced, 100, ActionTarget.Self, WeaveTiming.Asap, 3000, null, "hk.manual", PriorityInterruptionPolicy.Preempt);
 
         var tlRes = scheduler.SubmitPriorityRequest(timelineReq, rotation.SessionKey, scheduler.Epoch,
             new(rotation.Identity, InvocationKind.Timeline, "tl.mit"), frame, host, rotation, allowIdleOgcd: true);
@@ -849,7 +849,7 @@ public sealed class TimelineV4Wave2RuntimeTests
         var frame = MakeFrame(1000, inCombat: true);
 
         var timelineReq = new PriorityRequestTemplate(
-            "tl.mit", new("mit"), ActionLane.Ogcd, PriorityClass.Forced, 100, ActionTarget.Self, WeaveTiming.Asap, 3000, null, "tl.mit", PriorityInterruptionPolicy.InterruptPlan);
+            "tl.mit", new("mit"), ActionLane.Ogcd, PriorityClass.Forced, 100, ActionTarget.Self, WeaveTiming.Asap, 3000, null, "tl.mit", PriorityInterruptionPolicy.Preempt);
         var res = scheduler.SubmitPriorityRequest(timelineReq, rotation.SessionKey, scheduler.Epoch,
             new(rotation.Identity, InvocationKind.Timeline, "tl.mit"), frame, host, rotation, allowIdleOgcd: true);
         Assert.Equal(PriorityRequestSubmitOutcome.Accepted, res.Outcome);

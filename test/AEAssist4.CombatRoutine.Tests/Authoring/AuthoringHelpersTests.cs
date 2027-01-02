@@ -53,8 +53,7 @@ public sealed class AuthoringHelpersTests
             ("ratio", SettingValue.FromFiniteDouble(1.5)),
             ("label", SettingValue.FromText("hello")),
             ("mode", SettingValue.FromOptionKey("auto")),
-            ("songs", SettingValue.FromOrderedUniqueList(["wanderer", "mage", "army"])),
-            ("steps", SettingValue.FromCustomOpenerSteps([new("one", "burst")])));
+            ("songs", SettingValue.FromOrderedUniqueList(["wanderer", "mage", "army"])));
 
         Assert.True(context.ReadBool("toggled"));
         Assert.Equal(99L, context.ReadInt("count"));
@@ -62,7 +61,6 @@ public sealed class AuthoringHelpersTests
         Assert.Equal("hello", context.ReadString("label"));
         Assert.Equal("auto", context.ReadOption("mode"));
         Assert.Equal(["wanderer", "mage", "army"], context.ReadStringList("songs"));
-        Assert.Equal("one", Assert.Single(context.ReadSteps("steps")).StepKey);
     }
 
     private static ResolverContext Context(params (string Key, SettingValue Value)[] values) => new(

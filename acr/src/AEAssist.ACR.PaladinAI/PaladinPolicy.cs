@@ -13,6 +13,21 @@ internal sealed class PaladinPolicy
 
     internal const long TimelineBurstHoldLimitMs = 5_000;
 
+    private static readonly uint[] ComboLinkIds =
+    [
+        FastBlade.CanonicalId,
+        RiotBlade.CanonicalId,
+        TotalEclipse.CanonicalId
+    ];
+
+    internal static readonly uint[] RequiescatFollowUpIds =
+    [
+        Confiteor.CanonicalId,
+        BladeOfFaith.CanonicalId,
+        BladeOfTruth.CanonicalId,
+        BladeOfValor.CanonicalId
+    ];
+
     internal static readonly BurstWindowOptions BurstOptions = new(
         OpenerDelayMs: 6_000,
         CarryHorizonMs: 15_000,
@@ -76,10 +91,11 @@ internal sealed class PaladinPolicy
         else if (!inCombat)
             _combatStartSampledAtMs = long.MinValue;
 
-        var ownBurstActive = inCombat
-            && (HasStatus(frame, FightOrFlightStatus)
-                || FrameQuery.RecentlyUsedAction(frame, FightOrFlight.Key, 15_000));
-        _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+        _burstCadence.ObserveOwnBurst(
+            frame,
+            HasStatus(frame, FightOrFlightStatus),
+            in FightOrFlight,
+            actionDebounceMs: 15_000);
     }
 
     internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context, AcrTimelineView? timeline)
@@ -93,7 +109,7 @@ internal sealed class PaladinPolicy
         var hasTarget = TargetQuery.TryAttackTarget(frame, out var targetEntity, out _);
         EntitySnapshot? target = hasTarget ? targetEntity : null;
         var inOwnBurst = HasStatus(frame, FightOrFlightStatus)
-            || FrameQuery.RecentlyUsedAction(frame, FightOrFlight.Key, 15_000);
+            || PendingEffectQuery.IsActionOnDebounce(frame, in FightOrFlight, 15_000);
         var burst = ReadBurstWindow(frame, target, timeline, TimelineNowMs(frame), inOwnBurst);
         AcrMobilityLeasePublisher.PublishDamagingGapCloserPolicy(
             frame,
@@ -174,7 +190,7 @@ internal sealed class PaladinPolicy
         out string? matchedRuleId,
         EntitySnapshot? aimedAt = null)
     {
-        if (!TryLevel(frame, out var level))
+        if (!TryLevel(frame, out var level) || OpenerStateQuery.WaitingForPull(frame))
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
@@ -252,7 +268,7 @@ internal sealed class PaladinPolicy
     }
 
     internal static uint ActiveCombo(ICombatFrame frame) =>
-        frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0u;
+        ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
 
     internal static long TimelineNowMs(ICombatFrame frame) =>
         frame.Encounter.InCombat == true && frame.Encounter.CombatElapsedMs is { } elapsed
@@ -353,7 +369,7 @@ internal sealed class PaladinPolicy
             : (long?)null;
         var inMajorOwnBurst = inOwnBurst
             && isCurrentMajor
-            && !PendingEffectQuery.IsTransitionPending(frame, FightOrFlight.Key, 1_500);
+            && !FollowUpGuard.IsAwaitingStatus(frame, in FightOrFlight, 1_500);
         var untilNextMajor = cadence.UntilNextMajorBurstMsFor60sJob(fofCd, inMajorOwnBurst);
         return BurstWindowSnapshot.Read(
             frame,

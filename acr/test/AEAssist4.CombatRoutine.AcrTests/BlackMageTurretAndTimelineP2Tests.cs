@@ -198,7 +198,7 @@ public sealed class BlackMageTurretAndTimelineP2Tests
 
             var jobDoc = new JobTimelineDocument
             {
-                SchemaVersion = 4,
+                SchemaVersion = 5,
                 Kind = "job",
                 AcrId = "ai.blm",
                 Id = "blm-p2-e2e-blm",

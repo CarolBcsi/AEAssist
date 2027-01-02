@@ -50,6 +50,7 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
         return Rotation.Create()
             .ActionCatalog(PaladinActions.Catalog)
             .Ui(PaladinSettings.Ui)
+            .Openers(PaladinOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .Command(PaladinCommands.ShirkOtherTank, PaladinCommands.SpecShirkOtherTank)

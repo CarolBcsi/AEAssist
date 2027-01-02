@@ -138,18 +138,29 @@ internal static class RotationCandidateValidator
 
     public static void ValidateRegistrations(
         IReadOnlyList<ResolverRegistration> resolvers,
-        IReadOnlyList<PlanDefinition> plans,
+        IReadOnlyList<OpenerProgram> openers,
         IReadOnlyList<Command> commands)
     {
+        var totalOpenerSteps = 0;
+        for (var i = 0; i < openers.Count; i++)
+        {
+            if (openers[i].Countdown is { } cd)
+            {
+                for (var t = 0; t < cd.Tracks.Count; t++)
+                    totalOpenerSteps += cd.Tracks[t].Steps.Count;
+            }
+            if (openers[i].CombatOpening is { } opening)
+                totalOpenerSteps += opening.Steps.Count;
+        }
+
         if (resolvers.Count == 0
             || resolvers.Count > RotationManager.ResolverCapacity
-            || plans.Count > RotationManager.PlanCapacity
-            || plans.Sum(item => item.Steps.Count) > RotationManager.PlanStepCapacity
+            || openers.Count > RotationManager.OpenerCapacity
+            || totalOpenerSteps > RotationManager.OpenerStepCapacity
             || commands.Count > RotationManager.CommandCapacity
             || HasInvalidOrDuplicate(resolvers.Select(item => item.Key))
-            || HasInvalidOrDuplicate(plans.Select(item => item.Key))
-            || HasInvalidOrDuplicate(commands.Select(item => item.Name))
-            || plans.Any(item => item.Steps.Count == 0 || HasInvalidOrDuplicate(item.Steps.Select(step => step.Key))))
+            || HasInvalidOrDuplicate(openers.Select(item => item.Id))
+            || HasInvalidOrDuplicate(commands.Select(item => item.Name)))
         {
             throw new CandidateException(PackageResultReason.InvalidDefinition);
         }

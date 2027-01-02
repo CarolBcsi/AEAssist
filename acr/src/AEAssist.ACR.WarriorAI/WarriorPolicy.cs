@@ -11,6 +11,7 @@ internal sealed class WarriorPolicy
 {
     internal const long ProcMarginMs = 250;
     internal const long NascentChaosDurationMs = 30_000;
+    private static readonly uint[] ComboLinkIds = [HeavySwing.CanonicalId, Maim.CanonicalId, Overpower.CanonicalId];
     internal static readonly uint[] ChaosFollowUpIds = [InnerChaos.CanonicalId, ChaoticCyclone.CanonicalId];
     internal static readonly uint[] SpenderFollowUpIds = [SingleSpender.CanonicalId, FellCleaveId, AreaSpender.CanonicalId, DecimateId];
     // 解放的三次消耗在 15 秒窗口内额外回转 15 秒战嚎。
@@ -72,11 +73,11 @@ internal sealed class WarriorPolicy
         _hpToOne.Observe(frame);
         EntitySnapshot? engageTarget = TargetQuery.TryAttackTarget(frame, out var activeTarget, out _) ? activeTarget : null;
         _meleeEngagement.Observe(frame, engageTarget, MeleeRange);
-        var ownBurstActive = frame.Encounter.InCombat == true
-            && (HasStatus(frame, ReleaseStatus)
-                || HasStatus(frame, BerserkStatus)
-                || FrameQuery.RecentlyUsedAction(frame, Burst.Key, 15_000));
-        _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+        _burstCadence.ObserveOwnBurst(
+            frame,
+            HasStatus(frame, ReleaseStatus) || HasStatus(frame, BerserkStatus),
+            in Burst,
+            actionDebounceMs: 15_000);
     }
 
     internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context, AcrTimelineView? timeline)
@@ -154,7 +155,7 @@ internal sealed class WarriorPolicy
         out string? matchedRuleId,
         EntitySnapshot? aimedAt = null)
     {
-        if (!TryLevel(frame, out var level))
+        if (!TryLevel(frame, out var level) || OpenerStateQuery.WaitingForPull(frame))
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
@@ -214,10 +215,13 @@ internal sealed class WarriorPolicy
             ? Math.Max(0L, elapsed)
             : 0L;
 
+    internal static uint ActiveCombo(ICombatFrame frame) =>
+        ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
+
     internal static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, EntitySnapshot? target,
         bool withinMeleeRange, int hits, bool refreshTempest)
     {
-        var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+        var combo = ActiveCombo(frame);
         var allowAreaComboContinue = hits >= 2
             || (hits > 0 && withinMeleeRange && target is { } enemy && !TargetQuery.IsBossOrHighEndTarget(frame, in enemy))
             || (hits > 0 && refreshTempest && level is >= TempestAoeLevel and < TempestSingleLevel);

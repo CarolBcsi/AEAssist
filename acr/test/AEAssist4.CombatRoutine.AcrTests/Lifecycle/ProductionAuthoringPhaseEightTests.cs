@@ -26,19 +26,26 @@ public sealed class ProductionAuthoringPhaseEightTests
     }
 
     [Fact]
-    public async Task DependenciesPreserveValuesAndStructuredListsAreDeepFrozen()
+    public async Task DependenciesPreserveValuesAndOrderedListsAreDeepFrozen()
     {
         using var directory = new TemporaryDirectory();
-        var source = new List<CustomOpenerStep> { new("one", "burst") };
-        var definition = Definition() with { Settings = [.. Definition().Settings, new("opener", "opener", UiControlKind.StructuredList, SettingValue.FromCustomOpenerSteps(source), [new("burst", "burst")], Dependencies: [new("enabled", UiDependencyOperator.Equals, SettingValue.FromBool(true))], Capacity: 2)] };
+        var source = new List<string> { "burst", "filler" };
+        var definition = Definition() with
+        {
+            Settings =
+            [
+                .. Definition().Settings,
+                new("priority_order", "priority_order", UiControlKind.OrderedUniqueList, SettingValue.FromOrderedUniqueList(source), [new("burst", "burst"), new("filler", "filler")], Dependencies: [new("enabled", UiDependencyOperator.Equals, SettingValue.FromBool(true))], Capacity: 2)
+            ]
+        };
         var ui = new RotationUiService();
         await using var session = ui.CreateSession(new(new("p"), new("r")), PackageSessionKey.Create("phase8"), directory.Path, definition, EmptySet());
-        source[0] = new("changed", "burst");
+        source[0] = "changed";
 
-        Assert.True(session.IsApplicable("opener"));
+        Assert.True(session.IsApplicable("priority_order"));
         Assert.True(session.SetControl("enabled", SettingValue.FromBool(false)));
-        Assert.False(session.IsApplicable("opener"));
-        Assert.Equal("one", session.ContractSettings["opener"].OpenerSteps![0].StepKey);
+        Assert.False(session.IsApplicable("priority_order"));
+        Assert.Equal("burst", session.ContractSettings["priority_order"].Items![0]);
     }
 
     [Fact]

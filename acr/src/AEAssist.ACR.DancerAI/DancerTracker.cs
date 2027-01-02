@@ -293,10 +293,10 @@ internal sealed class DancerTracker
             if (entry.State is not (ExecutionHistoryState.Submitted or ExecutionHistoryState.Confirmed))
                 continue;
 
-            if (IsDanceStartOrFinishKey(entry.ActionKey))
+            if (IsDanceStartOrFinish(frame, in entry))
                 return false;
 
-            if (entry.ActualId == stepActionId || KeyMatchesStepId(entry.ActionKey, stepActionId))
+            if (MatchesStepId(frame, in entry, stepActionId))
                 return true;
         }
 
@@ -331,6 +331,23 @@ internal sealed class DancerTracker
         PirouetteId => key == Pirouette.Key,
         _ => false
     };
+
+    private static bool MatchesStepId(ICombatFrame frame, in ExecutionHistoryEntry entry, uint stepActionId) =>
+        DancerPolicy.StepAction(stepActionId) is { } step
+            ? PendingResourceQuery.MatchesAction(frame, in entry, in step)
+            : entry.ActualId == stepActionId;
+
+    private static bool IsDanceStartOrFinish(ICombatFrame frame, in ExecutionHistoryEntry entry) =>
+        PendingResourceQuery.MatchesAction(frame, in entry, in StandardStep)
+        || PendingResourceQuery.MatchesAction(frame, in entry, in TechnicalStep)
+        || PendingResourceQuery.MatchesAction(frame, in entry, in StandardFinish)
+        || PendingResourceQuery.MatchesAction(frame, in entry, in SingleStandardFinish)
+        || PendingResourceQuery.MatchesAction(frame, in entry, in DoubleStandardFinish)
+        || PendingResourceQuery.MatchesAction(frame, in entry, in TechnicalFinish)
+        || PendingResourceQuery.MatchesAction(frame, in entry, in SingleTechnicalFinish)
+        || PendingResourceQuery.MatchesAction(frame, in entry, in DoubleTechnicalFinish)
+        || PendingResourceQuery.MatchesAction(frame, in entry, in TripleTechnicalFinish)
+        || PendingResourceQuery.MatchesAction(frame, in entry, in QuadrupleTechnicalFinish);
 
     private static bool IsDanceStartOrFinishKey(ActionCatalogKey key) =>
         key == StandardStep.Key

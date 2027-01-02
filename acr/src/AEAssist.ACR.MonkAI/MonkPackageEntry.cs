@@ -39,6 +39,7 @@ public sealed class MonkPackageEntry : IRoutinePackage, ICombatRoutinePackageHos
         return Rotation.Create()
             .ActionCatalog(MonkActions.Catalog)
             .Ui(MonkSettings.Ui)
+            .Openers(MonkOpeners.All)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
             .ManagesAutoTrueNorth()

@@ -38,7 +38,7 @@ public sealed class SummonerPackageEntry : IRoutinePackage, ICombatRoutinePackag
             .Command("mit.party.addle", SummonerCommands.MitPartyAddle, SummonerCommands.SpecAddle)
             .Command("mit.self.radiant_aegis", SummonerCommands.MitSelfRadiantAegis, SummonerCommands.SpecRadiantAegis)
             .Command("util.anti_kb", SummonerCommands.UtilAntiKb, SummonerCommands.SpecSurecast)
-            .Plans([SummonerOpener.Build()])
+            .Openers(SummonerOpener.Build())
             .AoeTargeting(targeting.Select)
             .Mitigation(SummonerMitigation.Select)
             .OnEnter(_ =>

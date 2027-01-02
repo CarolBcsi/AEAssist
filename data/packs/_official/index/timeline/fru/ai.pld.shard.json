@@ -12,7 +12,7 @@
       "variant": "ai.pld",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.pld/fru.job.json",
-      "sha256": "3c2d5d9eca1d798f4a7f811604628dc9d67bc818178f6b6951c6eb428ebb15fc",
+      "sha256": "0345dc7b2e1b3d48f86f91eaea4486362576eca70217726a9c2243ed28cc6910",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

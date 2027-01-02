@@ -35,6 +35,7 @@ public sealed class BlueMagePackageEntry : IRoutinePackage, ICombatRoutinePackag
         return Rotation.Create()
             .ActionCatalog(BlueMageActions.Catalog)
             .Ui(BlueMageSettings.Ui)
+            .Openers(BlueMagePolicy.Openers)
             .StandalonePanels(debugPanel)
             .Command(BlueMageCommands.CommandAddle, BlueMageCommands.MitPartyAddle, BlueMageCommands.SpecAddle)
             .Command(BlueMageCommands.CommandGobskin, BlueMageCommands.MitPartyGobskin, BlueMageCommands.SpecGobskin)

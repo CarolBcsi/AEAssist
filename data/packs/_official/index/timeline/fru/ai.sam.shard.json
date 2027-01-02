@@ -12,7 +12,7 @@
       "variant": "ai.sam",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.sam/fru.job.json",
-      "sha256": "6ad22bb264c52682d819845fab9d1508093b69523895c11f52589d03698fa11b",
+      "sha256": "295bb47cb9513958486aee2ef10e7a9eedb0cfa5ecd759469be16e62e2b9ef62",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

@@ -443,7 +443,7 @@ internal static class SamuraiMicroRollout
 
     private static byte ReadComboStep(ICombatFrame frame)
     {
-        var lastCombo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+        var lastCombo = SamuraiPolicy.CurrentCombo(frame);
         if (lastCombo == Hakaze.CanonicalId || lastCombo == GyofuId)
             return 1;
         if (lastCombo == Jinpu.CanonicalId)

@@ -76,6 +76,8 @@ internal sealed class FrameView(
     public TargetSignSnapshot TargetSigns { get; private set; }
     public long? NextPartyRaidBuffInMs { get; private set; }
     public bool AnyPartyInterruptReady { get; private set; }
+    public OpenerRuntimeSnapshot Opener { get; private set; }
+    public ManualInterventionSnapshot ManualIntervention { get; private set; }
 
     internal ResolverGcdRejectionGuard? GcdRejections { get; set; }
 
@@ -143,6 +145,8 @@ internal sealed class FrameView(
         TargetSigns = default;
         NextPartyRaidBuffInMs = null;
         AnyPartyInterruptReady = false;
+        Opener = default;
+        ManualIntervention = default;
     }
 
     /// <summary>把这个帧变成当前帧。逐字段抄一遍——加了新字段忘了抄会编译不过（属性没有 setter 之外的去处）。
@@ -185,5 +189,7 @@ internal sealed class FrameView(
         TargetSigns = frame.TargetSigns;
         NextPartyRaidBuffInMs = frame.NextPartyRaidBuffInMs;
         AnyPartyInterruptReady = frame.AnyPartyInterruptReady;
+        Opener = frame.Opener;
+        ManualIntervention = frame.ManualIntervention;
     }
 }

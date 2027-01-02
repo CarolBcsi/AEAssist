@@ -1512,7 +1512,7 @@ public sealed class ReaperCombatRunTests
         var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
         var emptyCtx = new ResolverContext(1, default);
 
-        // 1. 倒计时仍超出 1.4s 勾刃窗口（PrePullOpenMs == 2000）时，不提前进入常规战斗 GCD。
+        // 1. 倒计时仍处于激活状态（CountdownRemainingMs == 2000）时，不提前进入常规战斗 GCD。
         var stillCountdownFrame = BuildReaperFrame(
             frozen.ActionCatalog,
             new ReaperGauge(0, 0, 0, 0, 0),
@@ -1524,7 +1524,7 @@ public sealed class ReaperCombatRunTests
         Assert.Equal(ResolverOutcome.NoDecision, pull(stillCountdownFrame, emptyCtx).Outcome);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(stillCountdownFrame, emptyCtx).Outcome);
 
-        // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：退出 Pull 并立即打常规起手 GCD。
+        // 2. 倒计时自然归零开窗（PullWindowOpen == true 且无活动倒计时）：退出 Pull 并立即打常规起手 GCD。
         var pullWindowFrame = BuildReaperFrame(
             frozen.ActionCatalog,
             new ReaperGauge(0, 0, 0, 0, 0),
@@ -1989,7 +1989,9 @@ public sealed class ReaperCombatRunTests
         {
             IsDungeon = isDungeon,
             InBossBattle = inBossBattle,
-            IsBetweenAreas = isBetweenAreas
+            IsBetweenAreas = isBetweenAreas,
+            CountdownState = prePullOpenMs is > 0 ? CountdownLifecycleState.Active : CountdownLifecycleState.Inactive,
+            PullWindowOpen = pullWindowOpen,
         };
         harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
         harness.Entities.Clear();
@@ -2045,8 +2047,7 @@ public sealed class ReaperCombatRunTests
                 OgcdQueueOpen: true,
                 CanSubmitOgcd: true,
                 SecondHalfOpen: false,
-                ClosedForCycle: false,
-                PrePullOpenMs: prePullOpenMs)
+                ClosedForCycle: false)
             {
                 PullWindowOpen = pullWindowOpen
             }
@@ -2517,11 +2518,13 @@ public sealed class ReaperCombatRunTests
     public void EnhancedHarpeCountdownPullWaitsUntil300MsAndAllowsMoving()
     {
         var frozen = FreezeReaperRotation();
-        var pull = frozen.ResolverHandlers["Pull:reaper-pull"];
-        var ctx = new ResolverContext(1, default);
+        var opener = Assert.Single(frozen.Openers, o => o.IsDefault);
+        var track5s = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "5s");
+        var precastStep = Assert.Single(track5s.Steps, s => s.StepId == "precast-harpe");
+        var precastHook = Assert.IsType<OpenerStepHook>(precastStep.Hook);
 
-        // 1. 倒计时提前挂好强化勾刃（0s 瞬发）时，1200ms 处不得提前开怪。
-        var earlyFrame = BuildReaperFrame(
+        // 1. 无强化勾刃时移动中禁止硬读勾刃，钩子返回 Wait。
+        var movingHardcastFrame = BuildReaperFrame(
             frozen.ActionCatalog,
             new ReaperGauge(0, 0, 0, 0, 0),
             distance: 15f,
@@ -2529,14 +2532,11 @@ public sealed class ReaperCombatRunTests
             inCombat: false,
             isBoss: true,
             prePullOpenMs: 1_200,
-            statuses:
-            [
-                new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
-                new StatusSnapshot(1, EnhancedHarpeStatus, 1, 12_000, 1)
-            ]);
-        Assert.Equal(ResolverOutcome.NoDecision, pull(earlyFrame, ctx).Outcome);
+            statuses: [new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1)]);
+        var movingHardcastCtx = new OpenerStepContext(movingHardcastFrame, default, 1, precastStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, precastHook(in movingHardcastCtx).Outcome);
 
-        // 2. 倒计时进 250ms 时，即使正在移动也立即瞬发强化勾刃开怪。
+        // 2. 持有强化勾刃（瞬发）时，即使正在移动也立即释放强化勾刃开怪。
         var pullFrame = BuildReaperFrame(
             frozen.ActionCatalog,
             new ReaperGauge(0, 0, 0, 0, 0),
@@ -2550,8 +2550,9 @@ public sealed class ReaperCombatRunTests
                 new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
                 new StatusSnapshot(1, EnhancedHarpeStatus, 1, 10_000, 1)
             ]);
-        var pullDecision = pull(pullFrame, ctx);
-        Assert.Equal(ResolverOutcome.Execute, pullDecision.Outcome);
+        var pullCtx = new OpenerStepContext(pullFrame, default, 1, precastStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var pullDecision = precastHook(in pullCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, pullDecision.Outcome);
         Assert.Equal("harpe", pullDecision.Intent.ActionKey.Value);
     }
 

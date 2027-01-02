@@ -2,7 +2,7 @@
 
 ## 支持范围
 
-- **Contracts ABI 版本握手**：`CombatRoutineContractVersion`（`Current = 3`、`MinSupported = 1`，支持区间 `[1, 3]`）与 `[assembly: CombatRoutinePackage(..., ContractVersion = ...)]`。宿主按程序集特性的命名参数判定版本：未显式声明 `ContractVersion` 的程序集按 v1 加载，显式版本不兼容则在入口前拒载；v1/v2 包沿用 `Resolve` 回调运行，v3 包显式注册 `WithCandidates`/`WithOutlook` 后启用协作能力。Contracts 程序集始终由宿主默认加载上下文提供，保证类型身份唯一。
+- **Contracts ABI 版本握手**：`CombatRoutineContractVersion`（`Current = 4`、`MinSupported = 4`）与 `[assembly: CombatRoutinePackage(..., ContractVersion = CombatRoutineContractVersion.Current)]`。宿主按程序集特性的命名参数判定版本：未显式声明 `ContractVersion` 的程序集按 v1 判定并在 v4 宿主上以 `IncompatibleContractVersion` 拒载；仅版本为 4 的包允许加载，显式注册 `WithCandidates`/`WithOutlook` 启用协作能力，通过 `Rotation.Openers(...)` 声明统一双子模块起手。Contracts 程序集始终由宿主默认加载上下文提供，保证类型身份唯一。
 - **ACR 信任模型**：仓库与发布流程控制的同进程受信任内部 DLL，不做安全沙箱、签名或程序集黑名单。
 - **生产 ACR identity**（23 个）：
   - 防护职能：骑士 `AEAssist.ACR.PaladinAI::ai.pld`、战士 `AEAssist.ACR.WarriorAI::ai.war`、暗黑骑士 `AEAssist.ACR.DarkKnightAI::ai.drk`、绝枪战士 `AEAssist.ACR.GunbreakerAI::ai.gnb`
@@ -30,7 +30,7 @@ dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutin
 dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll -trait gate=perf -automated -noColor
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor
 
-# 4) 时间轴 schema v4 与 ACR 无头校验
+# 4) 时间轴（副本轴 schema v4 / 职业轴 schema v5）与 ACR 无头校验
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=10
 

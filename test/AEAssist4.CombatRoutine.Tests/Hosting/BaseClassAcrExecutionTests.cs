@@ -62,8 +62,7 @@ public sealed class BaseClassAcrExecutionTests
         {
             Resolvers = new() { ["gcd"] = resolverId },
             Commands = [],
-            Plans = [],
-            Update = updateId,
+            Update = updateId
         };
         updates = counter;
         return new PackageRotationProxy(registry, session, metadata, callbacks,

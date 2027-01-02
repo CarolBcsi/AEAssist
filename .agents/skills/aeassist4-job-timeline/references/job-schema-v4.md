@@ -1,31 +1,32 @@
-# AEAssist4 Job Timeline Schema v4 Reference
+# AEAssist4 Job Timeline Schema v5 Reference
 
-In schema v4, a `.job.json` document is a minimal manifest that binds an `acrId` and an encounter (`encounterId` + `encounterHash`) to one or more phase-scoped C# scripts (`scripts[]`) implementing `AEAssist4.CombatRoutine.Contracts.ITimelineJobScript`.
+In schema v5, a `.job.json` document is a minimal manifest that binds an `acrId` and an encounter (`encounterId` + `encounterHash`, paired with a schema v4 `.encounter.json`) to an optional declarative `"opener"` override block and/or one or more phase-scoped C# scripts (`scripts[]`) implementing `AEAssist4.CombatRoutine.Contracts.ITimelineJobScript`. At least one of non-empty `scripts[]` or `"opener"` is required (`"scripts": []` or omitted `scripts` is valid when `"opener"` is declared).
 
 ## Top-Level Whitelist (`TimelineDocumentValidator`)
 
 | Field | Required | Description |
 |---|---|---|
-| `schemaVersion` | Yes | Must be `4` |
+| `schemaVersion` | Yes | Must be `5` |
 | `kind` | Recommended | `"job"` |
 | `id` | Recommended | Document identifier (e.g. `"ai.bard-uwu"`) |
 | `title` | Optional | Display title (canonical fallback) |
 | `titleI18n` | Optional | Localized title map `{ "zh-CN": "...", "en": "..." }` (non-empty string keys/values) |
 | `territoryId` | Optional | Duty territory ID (`uint`) used for repository layout & fallback pairing |
 | `acrId` | Yes | Target rotation ID (e.g. `"ai.bard"`, `"ai.mch"`, `"ai.pct"`, `"ai.war"`, `"ai.whm"`) |
-| `encounterId` | Recommended | Paired `.encounter.json` ID |
+| `encounterId` | Recommended | Paired `.encounter.json` ID (schema v4) |
 | `encounterHash` | Recommended | 16-hex-char `TimelineScheduleHash` of the paired encounter schedule |
-| `scripts` | Optional | Array of unique relative `.cs` script file paths inside the job timeline directory (no `..` traversal) |
+| `opener` | Optional | Declarative opener override block (`mode`: `"inherit"` / `"none"` / `"preset"` / `"override_parts"` / `"custom"`, `presetId?`, `optionKey?`, `displayName?`, `countdown?`, `combatOpening?`, `variants?`). Required when `scripts` is omitted or empty |
+| `scripts` | Optional | Array of unique relative `.cs` script file paths inside the job timeline directory (no `..` traversal). May be empty/omitted when top-level `"opener"` is declared |
 | `evidence` | Optional | Provenance entries |
 | `unresolved` | Optional | Open items / uncovered mechanics |
 
-> Legacy JSON fields (`burstPlan`, `mitigationPlan`, `rules`, `variables`, `root`, `jobResponse`) are **not** allowed in schema v4 `.job.json` manifests; `TimelineDocumentValidator` enforces the whitelist above.
+> Legacy JSON fields (`burstPlan`, `mitigationPlan`, `rules`, `variables`, `root`, `jobResponse`) are **not** allowed in schema v5 `.job.json` manifests; `TimelineDocumentValidator` enforces the whitelist above.
 
 ## Minimal `.job.json` Example
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "kind": "job",
   "acrId": "ai.bard",
   "id": "ai.bard-uwu",
@@ -37,6 +38,10 @@ In schema v4, a `.job.json` document is a minimal manifest that binds an `acrId`
   "territoryId": 777,
   "encounterId": "uwu",
   "encounterHash": "8b3e3fb3fcc1aa86",
+  "opener": {
+    "mode": "preset",
+    "presetId": "standard"
+  },
   "scripts": [
     "scripts/P01_P1.cs",
     "scripts/P02_P2.cs"
@@ -66,10 +71,11 @@ public class P01_P1Script : ITimelineJobScript
 }
 ```
 
-At load/validation time, `TimelineScriptCompiler` compiles the scripts into a collectible `AssemblyLoadContext`, and `TimelineScriptPlanExtractor` deterministically extracts a `TimelineCompiledJobPlan` (`DeclaredPhases`, `Flags`, `Ints`, `Options`, `PhaseBurstWindows`, `Watches`, `StaticMetadata`). Both `ITimelineWatchBuilder` and `ITimelineEncounterSensorBuilder` support single-string `.Note(text)` as well as bilingual `.Note(zhCn, en)` (which populates `NoteI18n` for multi-language Studio/HTML display without affecting runtime behavior).
+At load/validation time, `TimelineScriptCompiler` compiles the scripts into a collectible `AssemblyLoadContext` (enforcing `shape-v7` static shape rules), and `TimelineScriptPlanExtractor` deterministically extracts a `TimelineCompiledJobPlan` (`DeclaredPhases`, `Flags`, `Ints`, `Options`, `PhaseBurstWindows`, `OpenerOverride`, `Watches`, `StaticMetadata`). Both `ITimelineWatchBuilder` and `ITimelineEncounterSensorBuilder` support single-string `.Note(text)` as well as bilingual `.Note(zhCn, en)` (which populates `NoteI18n` for multi-language Studio/HTML display without affecting runtime behavior).
 
 ### `ITimelineJobPlan` & `ITimelineJobContext` Capabilities
 
+- **Opener Customization**: `plan.Opener()` or `plan.Opener(ConfigureOpener)` (named `private static` method group) to select presets, disable openers, override countdown/combatOpening modules, or bind option-driven variants alongside `.job.json` `"opener"`.
 - **Options**: `plan.DeclareOption(key, label, defaultValue, params allowedValues)` / `DeclareOption(key, label, description, defaultValue, allowedValues)` (up to 32 options, 16 values each; validated by `TLPL015`, read via `ctx.GetOption(key)` / `ctx.GetOptionEquals(key, value)` validated by `TLPL016`).
 - **Pre-pull & Status Removal Watches**: `plan.OnCountdown(remainingMs, windowMs = 500)`, `plan.OnPullInit()`, `plan.OnStatusRemoved(statusId, scope = Player)` / `plan.OnStatusRemoved(phaseId, statusId, scope = Player)` (validated by `TLPL013`).
 - **Command Retry**: `.UseCommand(...).RetryUntilWindowEnd()` retries throttled dispatches if initially rejected (e.g. cooldown about to finish) until accepted or the watch window ends (at most once).
@@ -84,6 +90,7 @@ At load/validation time, `TimelineScriptCompiler` compiles the scripts into a co
 - `projection.schemaVersion`: `1`
 - `projection.encounterId`, `projection.encounterHash`, `projection.acrId`
 - `projection.scripts[]`: `{ relativePath, scriptClassName, declaredPhases[] }`
+- `projection.opener`: optional `{ mode, presetId, optionKey, maxCountdownMs, estimatedCombatOpeningMs, countdownTiers[], combatOpeningSteps[], sourceSpan }` (negative-axis countdown bars with nullable `expireOffsetMs` and positive-axis opening lanes `gcd`/`ogcd`/`potion`/`item`)
 - `projection.flags[]`: `{ name, defaultValue, sourceSpan }`
 - `projection.ints[]`: `{ name, defaultValue, sourceSpan }`
 - `projection.options[]`: `{ key, label, defaultValue, allowedValues[], sourceSpan, description? }`

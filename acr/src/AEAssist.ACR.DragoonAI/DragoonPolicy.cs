@@ -9,11 +9,21 @@ namespace AEAssist.ACR.DragoonAI;
 /// <summary>按 7.58 龙骑士 5 段双循环、天龙眼、苍天龙血与时间轴/团辅对齐装配零分配求值上下文。</summary>
 internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
 {
-    private const long CountdownPullLeadMs = 500;
     internal const long FightEndDumpMs = 12_000;
     internal const long DowntimeDumpMs = 4_500;
     internal const long OpenerWindowMs = 15_000;
     internal const long OpenerLitanyMinElapsedMs = 4_500;
+
+    private static readonly uint[] ComboLinkIds =
+    [
+        TrueThrustId, RaidenThrustId, VorpalThrustId, LanceBarrageId,
+        DisembowelId, SpiralBlowId, FullThrustId, HeavensThrustId,
+        ChaosThrustId, ChaoticSpringId, FangAndClawId, WheelingThrustId,
+        DrakesbaneId, DoomSpikeId, DraconianFuryId, SonicThrustId, CoerthanTormentId,
+    ];
+
+    internal static uint CurrentCombo(ICombatFrame frame) =>
+        ComboStateQuery.EffectiveComboAction(frame, ComboLinkIds);
     private const long PowerSurgeRefreshThresholdMs = 16_000;
     private const long DotRefreshThresholdMs = 11_000;
     private const long SecondaryDotRefreshThresholdMs = 11_000;
@@ -230,7 +240,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         var fightRemainingMs = _timeline.FightRemainingMs(frame, nowMs);
         var downtimeInMs = EffectiveDowntimeInMs(frame, _timeline, nowMs, hasAttackableTarget: true);
         var saveBurst = !frame.DungeonSaveBurstDisabled;
-        var simCombo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0u;
+        var simCombo = CurrentCombo(frame);
 
         var dotStatusId = level >= ChaoticSpringLevel ? ChaoticSpringStatus : ChaosThrustStatus;
         var simPowerSurgeMs = Remaining(frame, PowerSurgeStatus);
@@ -390,13 +400,11 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        var pullWindowFallback = frame.ExecutionWindow.PullWindowOpen
-            && frame.ExecutionWindow.PrePullOpenMs is not > 0;
-        if (!pullWindowFallback && TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
+        var pullWindowFallback = OpenerStateQuery.CanPullAtZero(frame, allowEarlyPull: false, leadMs: 0);
+        if (!pullWindowFallback && OpenerStateQuery.WaitingForPull(frame))
         {
-            var pull = CountdownPull(frame, context);
-            matchedRuleId = pull.Outcome == ResolverOutcome.Execute ? "drg.gcd.countdown-pull" : null;
-            return pull;
+            matchedRuleId = null;
+            return ResolverResult.NoDecision;
         }
 
         if (!pullWindowFallback && frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
@@ -499,27 +507,6 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
 
     internal long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong targetObjectId) =>
         FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, targetObjectId, excludePlayerSource: true);
-
-    private static ResolverResult CountdownPull(ICombatFrame frame, ICallbackContext? context)
-    {
-        if (frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown))
-            return ResolverResult.NoDecision;
-
-        if (!TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach)
-            || !TargetQuery.IsBossOrHighEndTarget(frame, in target))
-            return ResolverResult.StopLane;
-
-        if (countdown > CountdownPullLeadMs)
-            return ResolverResult.StopLane;
-
-        var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
-        if (ReadyOnTarget(frame, TrueThrust, in target, distance, MeleeRange, native))
-            return IntentBuild.Gcd(TrueThrust.Key, ActionTarget.ForObjectId(target.ObjectId), prePull: true);
-
-        return ReadyOnTarget(frame, PiercingTalon, in target, distance, RangedReach, native)
-            ? IntentBuild.Gcd(PiercingTalon.Key, ActionTarget.ForObjectId(target.ObjectId), prePull: true)
-            : ResolverResult.StopLane;
-    }
 
     internal bool ShouldTakeDisembowelBranch(ICombatFrame frame, in EntitySnapshot target, byte level, long gcdMs,
         long nowMs, long fightRemainingMs, long downtimeInMs, bool saveBurst, bool allowSecondaryDot, bool forecast)

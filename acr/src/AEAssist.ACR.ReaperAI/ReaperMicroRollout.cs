@@ -159,9 +159,7 @@ internal static class ReaperMicroRollout
     public static ReaperMiniState FromGcdContext(in ReaperGcdContext ctx, ActionStateSnapshot? soulSliceState)
     {
         var gauge = ctx.Gauge;
-        var combo = ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: var lastId }
-            ? EncodeComboStep(lastId)
-            : (byte)0;
+        var combo = EncodeComboStep(ReaperPolicy.CurrentCombo(ctx.Frame));
         var raidExpectedIn = ctx.BurstClock.UntilNextBurstMs >= 999_000L
             ? int.MaxValue
             : ClampMs(ctx.BurstClock.UntilNextBurstMs);
@@ -205,9 +203,7 @@ internal static class ReaperMicroRollout
     public static ReaperMiniState FromOgcdContext(in ReaperOgcdContext ctx, ActionStateSnapshot? soulSliceState)
     {
         var gauge = ctx.Gauge;
-        var combo = ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: var lastId }
-            ? EncodeComboStep(lastId)
-            : (byte)0;
+        var combo = EncodeComboStep(ReaperPolicy.CurrentCombo(ctx.Frame));
         var raidExpectedIn = ctx.BurstClock.UntilNextBurstMs >= 999_000L
             ? int.MaxValue
             : ClampMs(ctx.BurstClock.UntilNextBurstMs);

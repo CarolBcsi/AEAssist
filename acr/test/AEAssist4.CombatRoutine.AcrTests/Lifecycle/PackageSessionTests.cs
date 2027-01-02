@@ -219,8 +219,28 @@ public sealed class PackageSessionTests
     public void CandidateActionDeclarationsAreDirectoryWideUniqueAndBounded()
     {
         var catalog = new ActionCatalog([new(new("action"), ActionKind.Gcd, 10, ActionTargetCompatibility.Hostile, false)]);
-        var plans = new[] { PlanDefinition.Create("one", PlanKind.Sequence, PlanActivationPolicy.Explicit).WithSteps([new("a"), new("b")]).WithCallback((_, _) => PlanStepResult.Wait) };
-        var metadata = new RotationMetadata(new(new("package"), new("rotation")), "name", "author", [], 1, 100, "Combat", Plans: plans, ActionCatalog: catalog);
+        var openers = new[]
+        {
+            OpenerProgram.Create(
+                "one",
+                "one",
+                new CountdownModule(
+                [
+                    new CountdownTrack(
+                        "5s",
+                        3_000,
+                        null,
+                        [
+                            new CountdownStep(
+                                "a",
+                                OpenerActionRef.FromAction(new("action")),
+                                CountdownTriggerKind.FixedWindow,
+                                TriggerAtRemainingMs: 3_000),
+                        ]),
+                ]),
+                combatOpening: null),
+        };
+        var metadata = new RotationMetadata(new(new("package"), new("rotation")), "name", "author", [], 1, 100, "Combat", Openers: openers, ActionCatalog: catalog);
         Assert.Equal([10u], RotationManager.CollectDeclaredActionIds([metadata]));
 
         var tooMany = new ActionCatalog(Enumerable.Range(1, RotationManager.ActionStateCapacity + 1).Select(index => new ActionCatalogEntry(new(index.ToString()), ActionKind.Gcd, (uint)index, ActionTargetCompatibility.Hostile, false)));

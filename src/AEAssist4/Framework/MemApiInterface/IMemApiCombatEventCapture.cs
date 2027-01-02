@@ -60,6 +60,9 @@ public interface IMemApiRsvCache
 /// <summary>宿主原生战斗事件采集器（从游戏回调采集帧间事件并以只读窥视/提交游标防跳帧丢事件）。</summary>
 public interface IMemApiCombatEventCapture
 {
+    /// <summary>标记 <see cref="CombatEventKind.ActionEffect"/> 来源为原生 <c>ActionType.Item</c> 的 <see cref="CombatEvent.Param2"/> 哨兵值。</summary>
+    internal const uint ActionEffectItemMarker = 2u;
+
     /// <summary>底层 ActionEffect 共享钩子是否已成功安装并处于激活状态。</summary>
     bool IsActionEffectHookActive => false;
 

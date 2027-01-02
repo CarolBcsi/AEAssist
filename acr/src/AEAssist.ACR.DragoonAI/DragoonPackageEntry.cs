@@ -34,6 +34,7 @@ public sealed class DragoonPackageEntry : IRoutinePackage, ICombatRoutinePackage
         return Rotation.Create()
             .ActionCatalog(DragoonActions.Catalog)
             .Ui(DragoonSettings.Ui)
+            .Openers(DragoonOpeners.All)
             .StandalonePanels(debugPanel)
             .ManagesAutoTrueNorth()
             .Facts(new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64))

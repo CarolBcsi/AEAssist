@@ -670,8 +670,7 @@ public sealed class SimulatedMeleePositionalTests
             {
                 ["Gcd:positional-fact"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve)
             },
-            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
-            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
         };
         using var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, factStore);
         using var dir = new TemporaryDirectory();

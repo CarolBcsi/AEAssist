@@ -3,9 +3,9 @@ flowchart TB
     subgraph AUTH["作者可见面 · 稳定契约 AEAssist4.CombatRoutine.Contracts"]
         direction TB
         IRP["IRoutinePackage<br/>PackageId · GetRotations · CreateRotation"]
-        ROT["Rotation<br/>delegate-first 流式构建<br/>Resolver / Command / Plans / Ui / Facts / Mitigation<br/>WithCandidates / WithOutlook / OnEnter / OnExit / OnUpdate / StandalonePanels"]
-        RES["Resolver(lane, handler)<br/>lane Pull · Always · Gcd · Ogcd<br/>返回值 NoDecision / Execute / StopLane / StopForFrame / PlanRequest"]
-        PLAN["PlanDefinition<br/>序列步骤、边界；只能由 ACR 自己的代码按 key 请求，<br/>外部没有绑定名"]
+        ROT["Rotation<br/>delegate-first 流式构建<br/>Resolver / Command / Openers / Ui / Facts / Mitigation<br/>WithCandidates / WithOutlook / OnEnter / OnExit / OnUpdate / StandalonePanels"]
+        RES["Resolver(lane, handler)<br/>lane Pull · Always · Gcd · Ogcd<br/>返回值 NoDecision / Execute / StopLane / StopForFrame"]
+        OPENER["OpenerProgram<br/>CountdownModule + CombatOpeningModule；<br/>由 OpenerCoordinator 按四层优先级（时间轴 &gt; 用户自定义 &gt; ACR 预设 &gt; Off）降级执行"]
         UICONT["RotationUi 声明<br/>hotkey · binding · mutation · 自定义页"]
         CAT["ActionCatalog<br/>动作 key 与 CanonicalId 声明"]
         FRAMEV["CombatFrame 只读帧值<br/>Header · 快照 · 事件 · 执行窗口 · 两份历史"]
@@ -31,7 +31,7 @@ flowchart TB
     subgraph SESSION["包会话与回调租约"]
         direction TB
         SESS["PackageSession<br/>一个已加载目录的会话"]
-        REG["PackageInvocationRegistry<br/>每个 resolver key / 命令名 / plan key 一个 cell，<br/>全部记在 owner session 名下"]
+        REG["PackageInvocationRegistry<br/>每个 resolver key / 命令名 / OpenerStepHook 一个 cell，<br/>全部记在 owner session 名下"]
         PROXY["PackageRotationProxy<br/>宿主侧的 rotation 代理"]
         SESS --> REG
         REG --> PROXY
@@ -72,7 +72,7 @@ flowchart TB
 
     IRP --> ROT
     ROT --> RES
-    ROT --> PLAN
+    ROT --> OPENER
     ROT --> UICONT
     ROT --> CAT
     ROT --> FRAMEV
@@ -91,7 +91,7 @@ flowchart TB
     classDef bound fill:#fef3c7,stroke:#b45309,color:#78350f
     classDef internal fill:#f1f5f9,stroke:#475569,color:#0f172a
     classDef proto fill:#dcfce7,stroke:#15803d,color:#14532d
-    class IRP,ROT,RES,PLAN,UICONT,CAT,FRAMEV,ABIL,CONSTRAINTS author
+    class IRP,ROT,RES,OPENER,UICONT,CAT,FRAMEV,ABIL,CONSTRAINTS author
     class PALC,SHARED,PREFER,SYS,ORDER bound
     class SCHED,TARG,TIMER,UI,HOTKEY,HOSTING,ROTMGR internal
     class PKG,SESS,REG,PROXY proto

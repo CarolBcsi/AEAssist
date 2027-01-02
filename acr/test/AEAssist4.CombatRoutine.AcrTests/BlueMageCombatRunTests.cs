@@ -374,15 +374,16 @@ public sealed class BlueMageCombatRunTests
 
         var activeCountdownFrame = precombatIdleFrame with
         {
-            Encounter = precombatIdleFrame.Encounter with { CountdownRemainingMs = 100 },
-            ExecutionWindow = precombatIdleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+            Encounter = precombatIdleFrame.Encounter with { CountdownRemainingMs = 100, CountdownState = CountdownLifecycleState.Active },
+            ExecutionWindow = precombatIdleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blue-mage-gcd"](activeCountdownFrame, emptyResolverCtx).Outcome);
 
         var pullWindowFrame = precombatIdleFrame with
         {
-            ExecutionWindow = precombatIdleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+            Encounter = precombatIdleFrame.Encounter with { PullWindowOpen = true },
+            ExecutionWindow = precombatIdleFrame.ExecutionWindow with { PullWindowOpen = true }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
         var pullWindowGcd = frozen.ResolverHandlers["Gcd:blue-mage-gcd"](pullWindowFrame, emptyResolverCtx);

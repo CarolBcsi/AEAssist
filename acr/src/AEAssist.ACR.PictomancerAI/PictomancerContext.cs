@@ -171,11 +171,11 @@ internal readonly ref struct PictomancerContext
 
     public bool HasSubtracting => HasStatus(Frame, Subtractive);
     public bool StarryPending =>
-        StarryLeft == 0 && PendingEffectQuery.IsTransitionPending(Frame, StarryMuse.Key, PendingGraceMs);
+        StarryLeft == 0 && FollowUpGuard.IsAwaitingStatus(Frame, in StarryMuse, PendingGraceMs);
     public bool PalettePending =>
-        !HasSubtracting && PendingEffectQuery.IsTransitionPending(Frame, Palette.Key, PendingGraceMs, PaletteFollowUpIds);
+        !HasSubtracting && FollowUpGuard.IsAwaitingStatus(Frame, in Palette, PendingGraceMs, PaletteFollowUpIds);
     public bool HammerPending =>
-        HammerLeft == 0 && PendingEffectQuery.IsTransitionPending(Frame, HammerMuse.Key, PendingGraceMs, HammerFollowUpIds);
+        HammerLeft == 0 && FollowUpGuard.IsAwaitingStatus(Frame, in HammerMuse, PendingGraceMs, HammerFollowUpIds);
     public ActionCatalogEntry Filler => HasTarget ? Color(Frame, Level, Aoe, HasSubtracting) : Red;
     public bool IsRainbowReady => HasTarget && Remaining(Frame, RainbowReady) > 0 && Ready(Frame, Rainbow, NativeTarget, Forecast);
     public bool IsPrismReady => HasTarget && Remaining(Frame, PrismReady) > 0 && Ready(Frame, Prism, NativeTarget, Forecast);
@@ -369,7 +369,7 @@ internal readonly ref struct PictomancerContext
         var isPrecombat = frame.Encounter.InCombat != true && !frame.IsProactiveAttack;
         if (isPrecombat)
         {
-            var isCountdown = OpenerAndManualRecoveryPolicy.WaitingForPull(frame);
+            var isCountdown = OpenerStateQuery.WaitingForPull(frame);
             EntitySnapshot preTarget = default;
             ulong? preNative = null;
             var preHasTarget = !isCountdown && TryAttackTarget(frame, null, out preTarget, out preNative);

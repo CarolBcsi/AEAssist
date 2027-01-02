@@ -6,6 +6,7 @@ using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Core;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using AEAssist4.Jobs.Astrologian;
 using AEAssist4.Jobs.Bard;
 using AEAssist4.Jobs.Beastmaster;
@@ -25,6 +26,8 @@ using AEAssist4.Jobs.Summoner;
 using AEAssist4.Jobs.Warrior;
 using AEAssist4.Jobs.WhiteMage;
 using AEAssist4.Simulation;
+using AEAssist4.Simulator.Mocks;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -880,6 +883,267 @@ public sealed class CrossAcrPitfallInvariantsTests
         }
 
         Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void All24AcrPackagesDeclareValidMonotonicV4OpenersAndRunZeroSecondAndOffCleanly()
+    {
+        var acrRoot = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR");
+        var folders = Directory.GetDirectories(acrRoot);
+        Assert.Equal(24, folders.Length);
+
+        var validatedJobPackages = 0;
+        foreach (var folderPath in folders)
+        {
+            var folder = Path.GetFileName(folderPath);
+            var assemblyPath = Path.Combine(folderPath, folder + ".dll");
+            Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+            var isBaseClass = string.Equals(folder, "BaseClassAI", StringComparison.Ordinal);
+
+            var context = new PackageAssemblyLoadContext(assemblyPath, PackageSessionKey.Create($"pitfall-openers-{folder}"));
+            try
+            {
+                var assembly = context.ResolveManagedAssembly(new System.Reflection.AssemblyName(folder))!;
+                var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+                var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+
+                foreach (var info in package.GetRotations())
+                {
+                    var frozen = package.CreateRotation(info.RotationId).Freeze();
+                    try
+                    {
+                        var catalogKeys = frozen.ActionCatalog.Entries.Select(e => e.Key).ToHashSet();
+                        var commandNames = frozen.Commands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+                        var boolSettings = (frozen.Ui?.Settings ?? [])
+                            .Where(s => s.DefaultValue.Kind == SettingValueKind.Bool)
+                            .Select(s => s.Key)
+                            .ToHashSet(StringComparer.Ordinal);
+
+                        // 严禁残留旧版 "opener" 字符串设置约定（诗人已改名为 "burst_timing"，赤魔已移除 "custom-opener"）。
+                        if (frozen.Ui is not null)
+                        {
+                            Assert.DoesNotContain(frozen.Ui.Settings, s => string.Equals(s.Key, "opener", StringComparison.Ordinal));
+                            Assert.DoesNotContain(frozen.Ui.Settings, s => string.Equals(s.Key, "custom-opener", StringComparison.Ordinal));
+                        }
+
+                        if (!isBaseClass)
+                        {
+                            Assert.NotEmpty(frozen.Openers);
+                            Assert.Equal(1, frozen.Openers.Count(o => o.IsDefault));
+                            validatedJobPackages++;
+                        }
+                        else
+                        {
+                            Assert.True(frozen.Openers.Count(o => o.IsDefault) <= 1, $"{folder} ({info.RotationId.Value}) has >1 default opener");
+                        }
+
+                        var openerIds = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var opener in frozen.Openers)
+                        {
+                            Assert.False(string.IsNullOrWhiteSpace(opener.Id), $"{folder}: opener Id empty");
+                            Assert.True(openerIds.Add(opener.Id), $"{folder}: duplicate opener Id '{opener.Id}'");
+                            Assert.False(string.IsNullOrWhiteSpace(opener.DisplayNameKey), $"{folder}/{opener.Id}: DisplayNameKey empty");
+
+                            if (opener.Countdown is { } cd)
+                            {
+                                Assert.NotEmpty(cd.Tracks);
+                                var trackIds = new HashSet<string>(StringComparer.Ordinal);
+                                for (var t = 0; t < cd.Tracks.Count; t++)
+                                {
+                                    var track = cd.Tracks[t];
+                                    Assert.True(trackIds.Add(track.TrackId), $"{folder}/{opener.Id}: duplicate track '{track.TrackId}'");
+                                    Assert.True(track.MinStartCountdownMs >= 0, $"{folder}/{opener.Id}/{track.TrackId}: negative MinStartCountdownMs");
+                                    if (track.MaxStartCountdownMs is { } maxMs)
+                                    {
+                                        Assert.True(maxMs >= track.MinStartCountdownMs,
+                                            $"{folder}/{opener.Id}/{track.TrackId}: MaxStartCountdownMs ({maxMs}) < MinStartCountdownMs ({track.MinStartCountdownMs})");
+                                    }
+
+                                    // 严格单调降序且互不重叠：下档显式上界必须严格小于上档下界。
+                                    if (t > 0)
+                                    {
+                                        var higher = cd.Tracks[t - 1];
+                                        Assert.True(track.MaxStartCountdownMs is { } lowerMax && lowerMax < higher.MinStartCountdownMs,
+                                            $"{folder}/{opener.Id}: track '{track.TrackId}' overlaps or is not monotonic below '{higher.TrackId}'");
+                                    }
+
+                                    var stepIds = new HashSet<string>(StringComparer.Ordinal);
+                                    foreach (var step in track.Steps)
+                                    {
+                                        Assert.True(stepIds.Add(step.StepId), $"{folder}/{opener.Id}/{track.TrackId}: duplicate step '{step.StepId}'");
+                                        ValidateOpenerRef(folder, opener.Id, step.StepId, step.Action, catalogKeys, commandNames);
+                                        ValidateOpenerCondition(folder, opener.Id, step.StepId, step.Condition, boolSettings);
+                                    }
+                                }
+                            }
+
+                            if (opener.CombatOpening is { } opening)
+                            {
+                                Assert.InRange(opening.Steps.Count, 1, OpenerProgram.MaxOpeningSteps);
+                                var stepIds = new HashSet<string>(StringComparer.Ordinal);
+                                foreach (var step in opening.Steps)
+                                {
+                                    Assert.True(stepIds.Add(step.StepId), $"{folder}/{opener.Id}: duplicate opening step '{step.StepId}'");
+                                    ValidateOpenerRef(folder, opener.Id, step.StepId, step.Action, catalogKeys, commandNames);
+                                    if (step.FallbackAction is { } fb)
+                                        ValidateOpenerRef(folder, opener.Id, step.StepId, fb, catalogKeys, commandNames);
+                                    ValidateOpenerCondition(folder, opener.Id, step.StepId, step.Condition, boolSettings);
+                                }
+                            }
+                        }
+
+                        // 对全部 23 战斗职业执行 0s 与 Off 确定性冒烟，确保 FailedActions == 0。
+                        if (!isBaseClass && info.SupportedJobs.Count > 0 && JobCatalog.For(info.SupportedJobs[0]) is { } jobDef)
+                        {
+                            var job = info.SupportedJobs[0];
+                            RunOpenerSmokeForJob(folder, info, job, jobDef, OpenerCountdownMode.Fixed0s, presetId: null);
+                            RunOpenerSmokeForJob(folder, info, job, jobDef, OpenerCountdownMode.Off, presetId: OpenerSelectorSnapshot.OffPresetId);
+                        }
+                    }
+                    finally
+                    {
+                        frozen.Dispose?.Invoke();
+                        frozen.ClearDelegates();
+                    }
+                }
+            }
+            finally
+            {
+                context.Unload();
+            }
+        }
+
+        Assert.Equal(23, validatedJobPackages);
+    }
+
+    private static void ValidateOpenerRef(
+        string folder,
+        string openerId,
+        string stepId,
+        OpenerActionRef actionRef,
+        HashSet<ActionCatalogKey> catalogKeys,
+        HashSet<string> commandNames)
+    {
+        switch (actionRef.Kind)
+        {
+            case OpenerActionRefKind.ActionCatalogKey:
+                Assert.True(catalogKeys.Contains(actionRef.ActionKey),
+                    $"{folder}/{openerId}/{stepId}: action '{actionRef.ActionKey.Value}' not in ActionCatalog");
+                break;
+            case OpenerActionRefKind.Command:
+                Assert.True(!string.IsNullOrWhiteSpace(actionRef.CommandName)
+                    && (commandNames.Contains(actionRef.CommandName) || FrameworkHostCommands.IsCommand(actionRef.CommandName)),
+                    $"{folder}/{openerId}/{stepId}: command '{actionRef.CommandName}' not declared");
+                break;
+        }
+    }
+
+    private static void ValidateOpenerCondition(
+        string folder,
+        string openerId,
+        string stepId,
+        OpenerCondition condition,
+        HashSet<string> boolSettings)
+    {
+        if (condition.Kind == OpenerConditionKind.SettingBoolTrue)
+        {
+            Assert.True(!string.IsNullOrWhiteSpace(condition.SettingKey) && boolSettings.Contains(condition.SettingKey),
+                $"{folder}/{openerId}/{stepId}: bool setting '{condition.SettingKey}' not declared in RotationUi");
+        }
+    }
+
+    private static void RunOpenerSmokeForJob(
+        string folder,
+        RotationInfo info,
+        JobId job,
+        IJobDefinition jobDef,
+        OpenerCountdownMode countdownMode,
+        string? presetId)
+    {
+        var level = (byte)Math.Min(100, info.MaxLevel);
+        var role = RoleForJob(job);
+        var world = new SimulatedCombatWorld();
+        world.DeclareProcSeed(1);
+        world.SetPlayer(SimulatedPlayer.Default with { Job = job, Level = level, Role = role });
+        world.DeclareRange(jobDef.World.ActionsForLevel(level));
+        if (jobDef.World.Potion is { } potion)
+        {
+            world.Declare(potion);
+            world.SetPotionItemId(potion.ActionId);
+        }
+        world.SetGauge(jobDef.World.CreateGaugeModel().GetPayload());
+        world.SetEncounter(world.Encounter with
+        {
+            InCombat = true,
+            CombatElapsedMs = 0,
+            CountdownRemainingMs = null,
+            TerritoryId = 1,
+            ContentId = 1,
+            IsHighEndDuty = true,
+            DutyState = DutyState.InProgress,
+        });
+        world.SetCurrentTarget(EnemyId);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, EnemyId, CombatEntityCategory.Hostile);
+        world.SetEntities([
+            new SimEntity(new(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0f,
+                false, false, null, null, true, false, false, true, 100_000, 100_000, 10_000, 10_000, null), "Player"),
+            new SimEntity(new(EnemyId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 2.5f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null, IsDummy: true) { IsBoss = true }, "Boss"),
+        ]);
+        world.SetParty([
+            new PartyMemberSnapshot(2, AllyId, JobId.Paladin, level, 100_000, 100_000, 10_000, 10_000, false)
+            {
+                IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(2f, 0f, 0f), Role = JobRole.Tank
+            },
+        ]);
+
+        using var dir = new TemporaryDirectory();
+        using var host = new MockDalamudHost(world, dir.Path);
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new OpenerAndManualRecoveryTests.HeadlessHotkeyInput());
+        });
+        var manager = App.Resolve<RotationManager>();
+        RedMageCombatRunTests.InstallBuiltPackage(manager.AcrRootDirectory, folder);
+        manager.ReloadAll();
+        var key = $"{packageIdFor(folder)}::{info.RotationId.Value}";
+        Assert.True(manager.SelectRotation(r => r.FolderName.Equals(folder, StringComparison.OrdinalIgnoreCase)),
+            $"Failed to select rotation {key}");
+        App.Resolve<AEAssist4.Config.Configuration>().TargetSelector.Enabled = false;
+        var combat = App.Resolve<ICombatRoutineService>();
+        combat.IsEnabled = false;
+        host.MockFramework.TriggerFrame();
+        combat.SetOpenerCountdownMode(countdownMode);
+        if (presetId is not null)
+            combat.SetSelectedOpenerPreset(presetId);
+        combat.IsEnabled = true;
+        combat.IsBurstEnabled = true;
+        combat.IsAoeEnabled = false;
+
+        for (var elapsed = 0; elapsed < 4_000; elapsed += 200)
+        {
+            world.Advance(200);
+            host.MockFramework.TriggerFrame();
+            host.MockFramework.TriggerFrame();
+        }
+
+        Assert.Equal(0u, world.LastFailureActionId);
+        Assert.DoesNotContain(combat.Snapshot.Attempts, a => a.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+        Assert.NotEmpty(world.UseLog);
+
+        static string packageIdFor(string folderName) => $"AEAssist.ACR.{folderName}";
+
+        static JobRole RoleForJob(JobId jobId) => jobId switch
+        {
+            JobId.Paladin or JobId.Warrior or JobId.DarkKnight or JobId.Gunbreaker => JobRole.Tank,
+            JobId.WhiteMage or JobId.Scholar or JobId.Astrologian or JobId.Sage => JobRole.Healer,
+            JobId.Bard or JobId.Machinist or JobId.Dancer => JobRole.RangedDps,
+            JobId.BlackMage or JobId.Summoner or JobId.RedMage or JobId.Pictomancer or JobId.BlueMage => JobRole.MagicDps,
+            _ => JobRole.MeleeDps,
+        };
     }
 
     private static FrozenRotation LoadFrozenRotationById(string folder, string dllName, string rotationId, out RotationFactStore factStore)

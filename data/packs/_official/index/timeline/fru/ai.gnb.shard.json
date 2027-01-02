@@ -12,7 +12,7 @@
       "variant": "ai.gnb",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.gnb/fru.job.json",
-      "sha256": "9be69b31c0f426138303f329741e597f7179a132cf17555b945d5c42b7c6bcc8",
+      "sha256": "93e6026729e6ec52758a898acf559f96624420b38bc9f86b90e6fe8f913f5e72",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

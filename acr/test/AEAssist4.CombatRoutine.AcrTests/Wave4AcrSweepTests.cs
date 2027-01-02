@@ -394,47 +394,95 @@ public sealed class Wave4AcrSweepTests
         using var loaded = LoadAcr(folder, assemblyName, timeline: null);
         var defaultSettings = new Dictionary<string, SettingValue>();
 
-        // 1. PrePullOpenMs = 1500ms（静止 + 有效目标）：预读对应等级单体填充魔法且标记 PrePull = true。
-        var castAt1500 = BuildHealerPrePullFrame(
+        // 验证四大治疗 v4 起手方案均声明了 DynamicPrecast 预读步骤，且通过宿主 OpenerRuntime 驱动时：
+        // - 倒计时进入 CastTime + Latency + SafetyMargin（<= 1600ms）后执行预读；
+        // - 倒计时 2200ms 远早于预读时机时等待不抢开；
+        // - 移动中或无有效目标时不发起预读。
+        var opener = Assert.Single(loaded.Frozen.Openers, o => o.IsDefault);
+        var shortTrack = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "5s");
+        var precastStep = Assert.Single(shortTrack.Steps, s => s.TriggerKind == CountdownTriggerKind.DynamicPrecast);
+        Assert.Equal(expectedActionKey, precastStep.Action.ActionKey.Value);
+
+        var scheduler = new CombatScheduler(false);
+        var host = new RecordingOpenerHost(resolvedFillerId, BossId);
+        var rotation = new OpenerProbeRotation(loaded.Frozen, job, opener);
+        scheduler.InstallPublication(rotation);
+
+        // 1. 倒计时 4000ms（先建立 5s 轨道）→ 2200ms（> 1500 + 0 + 100）：严禁提前拉怪，必须等待不提交。
+        var early4000 = BuildHealerPrePullFrame(
             job, level, loaded.Frozen.ActionCatalog, expectedActionKey, resolvedFillerId,
-            prePullOpenMs: 1_500, isMoving: false, hasTarget: true);
-        var decision1500 = EvaluateLane(loaded.Frozen, ResolverLane.Gcd, castAt1500, defaultSettings);
-        Assert.Equal(ResolverOutcome.Execute, decision1500.Outcome);
-        Assert.Equal(expectedActionKey, decision1500.Intent.ActionKey.Value);
-        Assert.Equal(BossId, decision1500.Intent.Target.Value);
-        Assert.True(decision1500.Intent.PrePull);
+            prePullOpenMs: 4_000, isMoving: false, hasTarget: true);
+        scheduler.ExecuteFrame(early4000, new ExecutionHostState(early4000.Header.SampledAtMs, 1, 0, 2_500, 0, false), host, rotation, true, false);
+        Assert.Empty(host.Executed);
 
-        // 2. PrePullOpenMs = 1200ms：同样安全预读。
-        var castAt1200 = castAt1500 with
-        {
-            ExecutionWindow = castAt1500.ExecutionWindow with { PrePullOpenMs = 1_200 },
-        };
-        var decision1200 = EvaluateLane(loaded.Frozen, ResolverLane.Gcd, castAt1200, defaultSettings);
-        Assert.Equal(ResolverOutcome.Execute, decision1200.Outcome);
-        Assert.Equal(expectedActionKey, decision1200.Intent.ActionKey.Value);
-        Assert.True(decision1200.Intent.PrePull);
+        var early2200 = BuildHealerPrePullFrame(
+            job, level, loaded.Frozen.ActionCatalog, expectedActionKey, resolvedFillerId,
+            prePullOpenMs: 2_200, isMoving: false, hasTarget: true) with { Header = new(5_100, 1, 1) };
+        scheduler.ExecuteFrame(early2200, new ExecutionHostState(5_100, 1, 0, 2_500, 0, false), host, rotation, true, false);
+        Assert.Empty(host.Executed);
 
-        // 3. PrePullOpenMs = 1700ms（> 1600ms）：严禁提前拉怪，必须 StopLane。
-        var earlyFrame = castAt1500 with
-        {
-            ExecutionWindow = castAt1500.ExecutionWindow with { PrePullOpenMs = 1_700 },
-        };
-        var earlyDecision = EvaluateLane(loaded.Frozen, ResolverLane.Gcd, earlyFrame, defaultSettings);
-        Assert.Equal(ResolverOutcome.StopLane, earlyDecision.Outcome);
-
-        // 4. 移动中（IsMoving == true）：停止预读。
+        // 2. 倒计时 1500ms（移动中）：不发起读条预读。
         var movingFrame = BuildHealerPrePullFrame(
             job, level, loaded.Frozen.ActionCatalog, expectedActionKey, resolvedFillerId,
-            prePullOpenMs: 1_200, isMoving: true, hasTarget: true);
-        var movingDecision = EvaluateLane(loaded.Frozen, ResolverLane.Gcd, movingFrame, defaultSettings);
-        Assert.Equal(ResolverOutcome.StopLane, movingDecision.Outcome);
+            prePullOpenMs: 1_500, isMoving: true, hasTarget: true) with { Header = new(5_200, 1, 1) };
+        scheduler.ExecuteFrame(movingFrame, new ExecutionHostState(5_200, 1, 0, 2_500, 0, false), host, rotation, true, false);
+        Assert.Empty(host.Executed);
 
-        // 5. 无有效目标：停止预读。
-        var noTargetFrame = BuildHealerPrePullFrame(
+        // 3. 倒计时 1500ms（静止 + 有效目标）：安全预读对应等级单体填充魔法。
+        var castAt1500 = BuildHealerPrePullFrame(
             job, level, loaded.Frozen.ActionCatalog, expectedActionKey, resolvedFillerId,
-            prePullOpenMs: 1_200, isMoving: false, hasTarget: false);
-        var noTargetDecision = EvaluateLane(loaded.Frozen, ResolverLane.Gcd, noTargetFrame, defaultSettings);
-        Assert.Equal(ResolverOutcome.StopLane, noTargetDecision.Outcome);
+            prePullOpenMs: 1_500, isMoving: false, hasTarget: true) with { Header = new(5_300, 1, 1) };
+        scheduler.ExecuteFrame(castAt1500, new ExecutionHostState(5_300, 1, 0, 2_500, 0, false), host, rotation, true, false);
+        var submitted = Assert.Single(host.Executed);
+        Assert.Equal(resolvedFillerId, submitted.ActionId);
+        Assert.Equal(BossId, submitted.TargetObjectId);
+
+        // 4. 无有效目标：即使进入 1200ms 预读窗也不得释放预读。
+        var noTargetScheduler = new CombatScheduler(false);
+        var noTargetHost = new RecordingOpenerHost(resolvedFillerId, BossId);
+        noTargetScheduler.InstallPublication(rotation);
+        var noTargetStart = BuildHealerPrePullFrame(
+            job, level, loaded.Frozen.ActionCatalog, expectedActionKey, resolvedFillerId,
+            prePullOpenMs: 4_000, isMoving: false, hasTarget: false);
+        noTargetScheduler.ExecuteFrame(noTargetStart, new ExecutionHostState(5_000, 1, 0, 2_500, 0, false), noTargetHost, rotation, true, false);
+        var noTarget1200 = BuildHealerPrePullFrame(
+            job, level, loaded.Frozen.ActionCatalog, expectedActionKey, resolvedFillerId,
+            prePullOpenMs: 1_200, isMoving: false, hasTarget: false) with { Header = new(5_200, 1, 1) };
+        noTargetScheduler.ExecuteFrame(noTarget1200, new ExecutionHostState(5_200, 1, 0, 2_500, 0, false), noTargetHost, rotation, true, false);
+        Assert.Empty(noTargetHost.Executed);
+        _ = defaultSettings;
+    }
+
+    private sealed class RecordingOpenerHost(uint resolvedActionId, ulong targetId) : IActionExecutionHost
+    {
+        public List<(uint ActionId, ulong TargetObjectId)> Executed { get; } = [];
+        public FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame)
+        {
+            if (intent.Target.Kind == ActionTargetKind.CurrentTarget && frame.CurrentTarget.ObjectId is null or 0)
+                return new(AEAssist4.CombatRoutine.Contracts.ErrorCode.TargetUnavailable, 0, default);
+            var id = resolvedActionId;
+            var tid = intent.Target.Kind == ActionTargetKind.ObjectId ? intent.Target.Value : targetId;
+            return new(AEAssist4.CombatRoutine.Contracts.ErrorCode.None, id, AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(tid));
+        }
+        public AEAssist4.CombatRoutine.Contracts.ErrorCode ValidateLive(ActionIntent intent, uint actualId, AEAssist4.Framework.MemApi.ResolvedActionTarget target)
+            => AEAssist4.CombatRoutine.Contracts.ErrorCode.None;
+        public bool Request(ActionIntent intent, uint actualId, AEAssist4.Framework.MemApi.ResolvedActionTarget target)
+        {
+            Executed.Add((actualId, target.ObjectId));
+            return true;
+        }
+    }
+
+    private sealed class OpenerProbeRotation(FrozenRotation frozen, JobId job, OpenerProgram opener) : IRotationCallbackHost
+    {
+        public string Name => "probe";
+        public string Author => "test";
+        public IReadOnlyList<JobId> SupportedJobs => [job];
+        public IReadOnlyList<ResolverRegistration> ResolverRegistrations => frozen.Resolvers;
+        public IReadOnlyList<OpenerProgram> Openers => [opener];
+        public ActionCatalog ActionCatalog => frozen.ActionCatalog;
+        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
+        public void Dispose() { }
     }
 
     private static TimelineSchedule BuildSchedule(long startMs, long endMs) =>
@@ -665,13 +713,17 @@ public sealed class Wave4AcrSweepTests
         captured = captured with
         {
             ActionStates = states,
+            Encounter = captured.Encounter with
+            {
+                CountdownRemainingMs = prePullOpenMs,
+                CountdownState = prePullOpenMs is > 0 ? CountdownLifecycleState.Active : CountdownLifecycleState.Inactive,
+            },
             ExecutionWindow = captured.ExecutionWindow with
             {
                 CanSubmitGcd = true,
                 CanSubmitOgcd = false,
                 GcdRemainingMs = 0,
                 GcdDurationMs = 2_500,
-                PrePullOpenMs = prePullOpenMs,
             },
         };
         if (JobCatalog.For(job) is { } jobDef)

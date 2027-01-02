@@ -169,10 +169,10 @@ public sealed class CollaborationRollbackTests
             ResolvedActionTarget.ForObjectId(EnemyId), 0L));
     }
 
-    // ─────────────────────────── 4) 旧 v2 DLL 不重编译：旧调度路径与旧回调 ───────────────────────────
+    // ─────────────────────────── 4) 旧 v2 DLL 破坏性升级门禁：v4 拒绝旧包且不触发任何回调 ───────────────────────────
 
     [Fact]
-    public void LegacyV2DllUnchangedRunsOldSchedulerPathWithNewCapabilitiesAbsent()
+    public void LegacyV2DllUnchangedIsRejectedByV4ContractHandshakeWithoutCallbacks()
     {
         using var root = new TemporaryDirectory();
         var installedPath = InstallLegacyFixture(root.Path, V2Folder, V2Resource);
@@ -194,35 +194,13 @@ public sealed class CollaborationRollbackTests
             using var harness = new RotationManagerTestHarness(acrRootDirectory: root.Path, client: client, initialJob: null);
             var manager = harness.Manager;
             manager.ReloadAll();
-            var loaded = Assert.Single(manager.Snapshot.LoadedRotations);
-            Assert.Equal(2, loaded.ContractVersion);
-            currentJob = JobId.Bard;
-            Assert.True(manager.SelectRotationByKey("test.legacy.v2::main"));
 
-            // 旧 DLL 的公开协作能力必须全部保持不支持（v2 包即使未重编也不启用任何新路径）。
-            var rotation = loaded.Rotation;
-            Assert.Equal(2, rotation.ContractVersion);
-            Assert.False(rotation.SupportsOutlook);
-            Assert.False(rotation.SupportsCandidates("Gcd:legacy-gcd"));
-            Assert.Equal(CandidateBuildOutcome.Unsupported, rotation.BuildCandidates(BuildFrame(), "Gcd:legacy-gcd", 1).Outcome);
-            Assert.Equal(OutlookInvocationOutcome.Unsupported, rotation.InvokeOutlook(BuildFrame(), 1).Outcome);
-
-            // 真实调度器 + 旧 v2 包（未重编）：走旧 Resolve、恰好 1 次请求/attempt，无任何新能力诊断/冻结。
-            var scheduler = new CombatScheduler();
-            var host = new RollbackHost();
-            var frame = BuildFrame();
-            ExecuteFrame(scheduler, host, rotation, frame, 100);
-
-            Assert.Contains("v2.gcd", trace);
-            Assert.Equal(1, host.Requests);
-            var attempt = Assert.Single(scheduler.Attempts);
-            Assert.Equal(10u, attempt.ActualId);
-            Assert.DoesNotContain(scheduler.Diagnostics, d => d.StartsWith("Candidate:", StringComparison.Ordinal));
-            Assert.DoesNotContain(scheduler.Diagnostics, d => d.StartsWith("Outlook:", StringComparison.Ordinal));
-            Assert.False(scheduler.IsPendingQueuedCastActive);
-
-            // 文件内容未变（未重编译）；卸载后旧 ALC 可回收。
-            Assert.True(manager.Unload(V2Folder));
+            // Contracts v4 为破坏性升级（MinSupported=4）：未重编译的旧 v2 DLL 必须在实例化前被拒绝。
+            Assert.Empty(manager.Snapshot.LoadedRotations);
+            var record = Assert.Single(manager.Snapshot.Records, item => item.FolderName == V2Folder);
+            Assert.Equal(RotationLoadState.Failed, record.State);
+            Assert.Equal(PackageResultReason.IncompatibleContractVersion, record.Reason);
+            Assert.Empty(trace);
             Assert.Equal(resourceHash, HashOfFile(installedPath));
         }
         finally

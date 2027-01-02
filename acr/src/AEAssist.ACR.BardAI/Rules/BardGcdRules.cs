@@ -8,7 +8,6 @@ namespace AEAssist.ACR.BardAI.Rules;
 /// <summary>诗人 GCD 分层纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 public static class BardGcdRules
 {
-    private const long PrePullLeadWindowMs = 800;
     private const long NormalDotRefreshMs = 4_500;
     // 猛者尾段续期提前量：一个 GCD（2.5s）+ 1.5s 落手余量。
     // 只留 3s 时最后一发战技常压在猛者剩 0.3~0.5 秒的同一个 GCD 上，真机延迟一抖快照就落到窗外。
@@ -38,10 +37,6 @@ public static class BardGcdRules
     /// <summary>分层路由求值的静态 GCD 优先级阶段表。</summary>
     public static readonly PriorityPhase<BardContext>[] Phases =
     [
-        PriorityPhase<BardContext>.Rule(
-            "gcd.pre-pull-guard",
-            PrePullGuard,
-            guard: static (in BardContext ctx) => ctx.IsPrePull),
         PriorityPhase<BardContext>.Table(guard: null, EmergencyAndRescueRules),
         PriorityPhase<BardContext>.Table(guard: null, BurstAndGaugeRules),
         PriorityPhase<BardContext>.Rule(
@@ -73,27 +68,7 @@ public static class BardGcdRules
             || ctx.Targets.AoeCircleCount <= 2
             || (ctx.Targets.Primary.IsBoss == true && ctx.Targets.SecondaryDotTarget.IsBoss == true));
 
-    // 1. 倒计时预拉守卫：仅在临近开怪窗口尾段提交带 PrePull 标志的首发战技，避免提前拉怪。
-    private static ResolverResult PrePullGuard(in BardContext ctx)
-    {
-        if (ctx.PrePullOpenMs > PrePullLeadWindowMs)
-            return ResolverResult.StopLane;
-
-        var targetId = ctx.Targets.Primary.ObjectId;
-        if (CanMaintainDots(in ctx)
-            && !ctx.Targets.PrimaryDotBlacklisted
-            && !ctx.Targets.PrimaryDying
-            && ctx.IsReady(BardAction.Stormbite))
-        {
-            return ctx.Gcd(BardAction.Stormbite, targetId, prePull: true);
-        }
-
-        return ctx.IsReady(BardAction.BurstShot)
-            ? ctx.Gcd(BardAction.BurstShot, targetId, prePull: true)
-            : ResolverResult.StopLane;
-    }
-
-    // 2. 紧急 DoT 安全续期：优先响应显式强制续毒命令；主/副目标双 DoT 临期或猛者尾段对齐高倍率快照、军神尾段防断时强制续期。
+    // 1. 紧急 DoT 安全续期：优先响应显式强制续毒命令；主/副目标双 DoT 临期或猛者尾段对齐高倍率快照、军神尾段防断时强制续期。
     private static ResolverResult EmergencyDotSafety(in BardContext ctx)
     {
         if (ctx.Control.HasRequestedForceIronJaws(ctx.SampledAtMs)

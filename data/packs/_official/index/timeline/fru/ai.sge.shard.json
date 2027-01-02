@@ -12,7 +12,7 @@
       "variant": "ai.sge",
       "root": "bundle",
       "path": "duties/fru/timeline/jobs/ai.sge/fru.job.json",
-      "sha256": "4e15940d80d5a0080bae097f9cef83ec111be2957337562b34d6c3def8f37e84",
+      "sha256": "6aa9a1fe064ac8d024159eabb05d5526b481ac6489bfdeab4648f6bfd63b101d",
       "sourceId": "_official",
       "territoryId": 1238,
       "encounterId": "fru",

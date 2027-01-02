@@ -85,7 +85,7 @@ public sealed class GcdForecastFrame : ICombatFrame
     public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => _source!.IsActionTargetReachable(action, targetObjectId);
     public bool IsGcdRetryDeferred(ActionCatalogKey action, ulong targetObjectId) => _source!.IsGcdRetryDeferred(action, targetObjectId);
     public EncounterSnapshot Encounter => _source!.Encounter;
-    public ExecutionWindow ExecutionWindow => _source!.ExecutionWindow with { CanSubmitGcd = true, PrePullOpenMs = null, GcdRemainingMs = 0 };
+    public ExecutionWindow ExecutionWindow => _source!.ExecutionWindow with { CanSubmitGcd = true, GcdRemainingMs = 0 };
     public CombatEventBatch Events => _source!.Events;
     public ExecutionHistory ExecutionHistory => _source!.ExecutionHistory;
     public PriorityRequestHistory PriorityRequestHistory => _source!.PriorityRequestHistory;
@@ -112,4 +112,6 @@ public sealed class GcdForecastFrame : ICombatFrame
     public TargetSignSnapshot TargetSigns => _source!.TargetSigns;
     public long? NextPartyRaidBuffInMs => _source!.NextPartyRaidBuffInMs;
     public bool AnyPartyInterruptReady => _source!.AnyPartyInterruptReady;
+    public OpenerRuntimeSnapshot Opener => _source!.Opener;
+    public ManualInterventionSnapshot ManualIntervention => _source!.ManualIntervention;
 }

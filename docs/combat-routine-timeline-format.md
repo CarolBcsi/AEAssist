@@ -1,10 +1,10 @@
-# 外部时间轴格式与受控阶段脚本（schemaVersion 4）
+# 外部时间轴格式与受控阶段脚本（副本轴 v4 / 职业轴 v5）
 
 外部时间轴（副本轴 + 职业对策轴）归宿主管理，由 `IContentPackRuntime` 从官方内容包 `Packs/_official/`（`duties/<dutyKey>/timeline/`）及当前角色显式授权的内容包/本地稿解析：`TimelineSessionCoordinator.EffectiveTimelinesDirectory` 指向 `RuntimePathLayout.OfficialPackDirectory`（开发 `Output/<Config>/Packs/_official/`，生产 `<installDir>/Packs/_official/` 或数据根 `Packs/_official/`），`EffectiveBundledTimelinesDirectory` 恒为 `null`。作者编辑与部署使用 Studio 及 Pack v2 内容包布局（`--packs-dir <packsDir> --pack-id <id>`，默认用户包 `local`，`_official` 只读），见 [content-packs.md](content-packs.md)。
 
-结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，副本轴 `schedule` 解析器为 `TimelineScheduleReader`，受控脚本编译与静态计划提取归 `AEAssist4.Scripting`，宿主运行时由 `EncounterTimelineLoader`、`TimelineSessionCoordinator`、`EncounterSensorHost`、`TimelineScriptHost`、`TimelineInterpreter` 与 `EncounterPhaseTracker` 驱动，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md` 与 `combat-routine-encounter-timeline/spec.md`。
+结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，副本轴 `schedule` 解析器为 `TimelineScheduleReader`，受控脚本编译与静态计划提取归 `AEAssist4.Scripting`，宿主运行时由 `EncounterTimelineLoader`、`TimelineSessionCoordinator`、`EncounterSensorHost`、`TimelineScriptHost`、`TimelineInterpreter` 与 `EncounterPhaseTracker` 驱动，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md`、`combat-routine-encounter-timeline/spec.md` 与 `combat-routine-opener/spec.md`。
 
-文档采用 schema 4（拒绝 v3 及更早版本），分为纯副本轴（`.encounter.json`）与绑定它的受控 C# 职业对策轴（`.job.json` + `.cs` 脚本）。
+纯副本轴（`.encounter.json`）采用 **schema v4**（Boss 机制事实保持 `offsetMs >= 0`），职业对策轴（`.job.json` + 可选 `.cs` 脚本）采用 **schema v5**（顶层新增 `"opener"` 块，支持整体替换、子模块独立覆写、指定 ACR 预设或禁用起手；当声明 `"opener"` 时允许 `"scripts": []` 或省略 `"scripts"`）。
 
 ## 目录与选中
 
@@ -27,17 +27,18 @@
 | `scripts` | 否 | 可选非空相对路径 `.cs` 副本感知脚本数组（须位于时间轴目录内，禁止 `..` 穿越与重复） |
 | `id` / `title` / `territoryId` / `contentId` / `encounter` / `zone` / `patch` / `layout` / `evidence` / `unresolved` | 否 | 副本元数据与区号匹配字段 |
 
-### 职业对策轴清单（`.job.json`，`kind: "job"`）
+### 职业对策轴清单（`.job.json`，`kind: "job"`，schema v5）
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `schemaVersion` | 是 | 必须为 `4` |
+| `schemaVersion` | 是 | 必须为 `5` |
 | `kind` | 否 | `"job"` |
 | `acrId` | 是 | 适用 rotation id（如 `"ai.bard"`） |
 | `encounterId` | 是 | 关联的副本轴 `id` |
 | `encounterHash` | 是 | 关联副本轴 `schedule` 的 16 位小写十六进制 SHA-256 指纹 |
-| `scripts` | 是 | 非空相对路径 `.cs` 脚本数组（须位于时间轴目录内，禁止 `..` 穿越） |
-| `id` / `title` / `territoryId` / `evidence` / `unresolved` | 否 | 文档元数据与可选正整数 `territoryId` |
+| `opener` | 否 | 顶层起手定制块（`TimelineOpenerOverrideSpec`）：支持 `mode`（`"replace_all"` / `"override_parts"` / `"select_preset"` / `"inherit"` / `"none"`）、`presetId`、`optionKey` 以及独立 `countdown`/`combatOpening` 子模块（各自支持 `"custom"`/`"preset"`/`"inherit"`/`"none"`，`defaultManualDeviation` 默认 `"hand_back_to_rotation"`） |
+| `scripts` | 条件必填 | 相对路径 `.cs` 脚本数组（须位于时间轴目录内，禁止 `..` 穿越）；存在 `"opener"` 时允许 `[]` 或省略，否则必须非空 |
+| `id` / `title` / `titleI18n` / `territoryId` / `evidence` / `unresolved` | 否 | 文档元数据与可选正整数 `territoryId` |
 
 未知顶层字段在加载期被拒绝。
 
@@ -73,8 +74,9 @@ public interface ITimelineJobScript
 ### `ITimelineJobPlan` 声明原语
 
 - `Phases(params string[] phaseIds)`：声明本脚本覆盖的阶段 ID（无阶段图副本可使用 `"*"` 或 `"global"`）。
-- `DeclareFlag(string name, bool defaultValue = false)` / `DeclareInt(string name, long defaultValue = 0)`：声明归属单次战斗 run 的强类型运行期状态（`ResetRun` 复位回默认值）。
-- `AllowBurstWindow(string phaseId, long startMs, long endMs)` / `HoldBurstWindow(string phaseId, long startMs, long endMs)`：声明阶段本地坐标系的爆发允许/禁止时段 `[startMs, endMs)`；提取器同时按 `phaseGraph` 期望时长将其投影到参考战斗时间轴（`ProjectedBurstWindows`）。
+- `DeclareFlag(string name, bool defaultValue = false)` / `DeclareInt(string name, long defaultValue = 0)` / `DeclareOption(...)`：声明归属单次战斗 run 的强类型运行期状态（`ResetRun` 复位回默认值）及用户选项。
+- `Opener(Action<ITimelineOpenerBuilder> configure)` / `Opener()`：声明脚本侧起手覆盖（`.UsePreset(id)` / `.Disable()` / `.ForOption(...)` / `.Countdown(...)` / `.CombatOpening(...)`），静态提取至 `TimelineCompiledJobPlan.OpenerOverride`；与 `.job.json` `"opener"` 冲突时由 `TimelineOpenerMerger` 报 `TLPL020+`。
+- `AllowBurstWindow(string phaseId, long startMs, long endMs)` / `HoldBurstWindow(string phaseId, long startMs, long endMs)`：声明阶段本地坐标系的爆发允许/禁止时段 `[startMs, endMs)`（`OpenerRuntime` 步骤豁免 `0..5s` 禁爆发锁）；提取器同时按 `phaseGraph` 期望时长将其投影到参考战斗时间轴（`ProjectedBurstWindows`）。
 - 监听注册链（返回 `ITimelineWatchBuilder`）：
   - `OnMechanic(eventId, anchor, leadMs, windowMs)` / `OnMechanic(phaseId, eventId, ...)` / `OnMechanic(phaseId, actionId, occurrence, ...)`：按副本事件语义解析机制时间窗 `[triggerOffsetMs, triggerOffsetMs + windowMs)`，半开区间、不迟到补放。
   - `OnPhaseEnter(phaseId)`：每次进入目标阶段（含进战斗初始阶段与重入阶段）触发一次。
@@ -146,22 +148,22 @@ public interface ITimelineEncounterScript
 ## 编译权限、静态形状规则与熔断器
 
 - **编译权限与入口发现（`TimelineScriptEntryAnalyzer`，`entry-v1`）**：开放完整 BCL（`TRUSTED_PLATFORM_ASSEMBLIES`）、契约程序集及当前进程已加载的宿主/插件/游戏程序集，允许任意 C# 能力，无编译期 API 拦截或语言改写；仅要求至少存在一个带公共无参构造函数的公共非抽象非泛型入口类实现目标脚本接口（`TLSC007`–`TLSC008`）。
-- **形状分析（`TimelineScriptShapeAnalyzer`，`shape-v2`）**：
-  - `TLSC001`：`Configure(ITimelineJobPlan)` 仅允许 `const` 局部变量与以 `plan` 为根的平坦链式配置语句，禁止分支、循环、`try`、Lambda 等控制流。
+- **形状分析（`TimelineScriptShapeAnalyzer`，职业脚本 `shape-v7` / 副本感知脚本 `shape-v2`）**：
+  - `TLSC001`：`Configure(ITimelineJobPlan)` 仅允许 `const` 局部变量与以 `plan` 为根的平坦链式配置语句（含 `plan.Opener(...)`），禁止分支、循环、`try`、Lambda 等控制流。
   - `TLSC002`：所有监听链必须以合法终端动作收尾。
-  - `TLSC003`：`.Run(...)` 与 `.Poll(...)` 只接受本编译程序集内的方法组，拒绝 Lambda、匿名方法与显式委托构造。
+  - `TLSC003`：`.Run(...)`、`.Poll(...)` 与起手动态步骤钩子只接受本编译程序集内的方法组（起手钩子须为 `private static`），拒绝 Lambda、匿名方法与显式委托构造。
   - `TLSC004`：所有注册及上下文标识符（含命令参数名）必须为编译期非空常量字符串。
-- **计划提取与白名单校验（`TimelineScriptPlanExtractor` + `EncounterTimelineLoader`）**：
-  - 干跑 `Configure` 配对源码范围与传递副作用，校验 `Phases`、`OnMechanic` 解析、`DeclareFlag`/`DeclareInt` 唯一性与 `phaseBound: true` 阶段图存在性（`TLPL001`–`TLPL014`）。
+- **计划提取与白名单校验（`TimelineScriptPlanExtractor` + `TimelineOpenerMerger` + `EncounterTimelineLoader`）**：
+  - 干跑 `Configure` 配对源码范围与传递副作用，校验 `Phases`、`OnMechanic` 解析、`DeclareFlag`/`DeclareInt` 唯一性、`phaseBound: true` 阶段图存在性（`TLPL001`–`TLPL014`）及 `.job.json` 与脚本起手子模块冲突（`TLPL020+`）。
   - 缓存按内容 SHA-256 原子落盘为 `{hash}.dll` / `{hash}.pdb` / `{hash}.meta.json` 及各自 `.sha256` 校验文件。
-  - 加载期对照 rotation 白名单校验监听链直连与处理函数传递提取的全部命令（含 `CommandSpec` 参数校验）、设置变更、热键、确认动作键与命名事实，任一未命中即返回 `EncounterTimelineLoadOutcome.InvalidReference`。
+  - 加载期对照 rotation 白名单校验监听链直连、起手步骤与处理函数传递提取的全部命令（含 `CommandSpec` 参数校验）、动作键、设置变更、热键、确认动作键与命名事实，任一未命中即返回 `EncounterTimelineLoadOutcome.InvalidReference`。
 - **阶段图自动已访问追踪（`EncounterPhaseTracker`）**：每次进入阶段自动置位内部 `done_<phaseId> = true`（脱战复位），外部显式传入同名变量优先，使无序轮盘阶段池收敛无需手写样板规则。
 - **运行时熔断器（`TimelineScriptHost`）**：1 次初始化异常、连续 3 次回调异常或连续 5 帧总耗时 `> 1.0ms` 自动跳闸停用脚本，副本时间轴与 ACR 照常执行。
 
 ## 容量上限与生命周期
 
 - 上限（`TimelineLimits`）：单份计划监听项 `<= 1024`、动作派发槽位 `<= 1024`、Flags/Ints 总数 `<= 256`、同时在途确认槽位 `<= 64`。
-- 仅在战斗中或倒计时期间启动；装载、脱战、换场景或换运行时会话时全部单次访问状态、Flags/Ints、爆发暂缓、在途确认与本轮 `Rotation.Facts` 自动复位。暂停期间不推进，恢复后不补放错过的窗口或事件。
+- 在战斗中、倒计时中或 `PullWindowOpen` 为真期间保持单一连续 `RunGeneration`（消除倒计时归零至进战瞬间误重置 `OnPullInit` 与黑板），并同步 `CountdownClockTracker` 的 `CountdownGeneration`；仅在三者全部为假、倒计时取消、装载、换场景或换运行时会话时复位。暂停期间不推进，恢复后不补放错过的窗口或事件。
 
 ## 离线五级校验工具
 

@@ -122,7 +122,7 @@ internal static class WarriorOgcdRules
             && !ctx.DowntimeSoon
             && FrameQuery.ActionReadySoon(ctx.Frame, Burst.Key, ctx.GcdMs)
             && (ctx.HasTempest
-                || (ctx.Frame.Player.Combo is { RemainingMs: > 0 } activeCombo && activeCombo.LastActionId == Maim.CanonicalId));
+                || ActiveCombo(ctx.Frame) == Maim.CanonicalId);
         if (ctx.Melee && (ctx.Releasing || preReleaseSetup)
             && IsPotionBurstWindow(in ctx)
             && ctx.Frame.AutoPotionEnabled

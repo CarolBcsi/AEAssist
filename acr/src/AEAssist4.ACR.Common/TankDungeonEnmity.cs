@@ -187,8 +187,8 @@ public static class TankDungeonEnmity
         // 给刚交出去的武器技/魔法留出敌人列表更新的时间，不对同一只怪紧接着交挑衅。
         var since = frame.Header.SampledAtMs - ProvokeDebounceMs;
         var recentThrow = RecentActionUse.Find(frame.ExecutionHistory, spec.Ranged.Key, since);
-        var recentArea = RecentActionUse.Find(frame.ExecutionHistory, spec.AreaFirst.Key, since) is { Submitted: not null } or { Confirmed: not null }
-            || RecentActionUse.Find(frame.ExecutionHistory, spec.AreaSecond.Key, since) is { Submitted: not null } or { Confirmed: not null };
+        var recentArea = PendingEffectQuery.IsActionOnDebounce(frame, spec.AreaFirst, ProvokeDebounceMs)
+            || PendingEffectQuery.IsActionOnDebounce(frame, spec.AreaSecond, ProvokeDebounceMs);
         var bestId = 0UL;
         (bool OutsideArea, float Distance, ulong Id) bestRank = default;
         foreach (ref readonly var enemy in frame.Entities.Span)
@@ -241,8 +241,9 @@ public static class TankDungeonEnmity
         if (!Ready(frame, spec.AreaFirst, spec.Accepts) || AreaHitsProtectedTarget(frame, spec.CircleRadius))
             return null;
 
-        return frame.Player.Combo is { LastActionId: var previous, RemainingMs: > 0 }
-            && previous == spec.AreaFirst.CanonicalId
+        ReadOnlySpan<uint> aoeLinks = stackalloc uint[2] { spec.AreaFirst.CanonicalId, spec.AreaSecond.CanonicalId };
+        var previous = ComboStateQuery.EffectiveComboAction(frame, aoeLinks);
+        return previous == spec.AreaFirst.CanonicalId
             && Ready(frame, spec.AreaSecond, spec.Accepts)
             ? spec.AreaSecond
             : spec.AreaFirst;
