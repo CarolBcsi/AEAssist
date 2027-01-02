@@ -15,7 +15,7 @@
   "ai.sam.hold_gyoten_moving_hint": "Holds Hissatsu: Gyoten while moving to prevent unintended dashes.",
   "ai.sam.auto_ranged_filler": "Auto unenhanced Enpi",
   "ai.sam.short.auto_ranged_filler": "Enpi",
-  "ai.sam.auto_ranged_filler_hint": "Uses unenhanced Enpi automatically while out of melee range (Enhanced Enpi and countdown pull unaffected).",
+  "ai.sam.auto_ranged_filler_hint": "Uses unenhanced Enpi automatically while out of melee range or on countdown pull (Enhanced Enpi unaffected; disable to stop automatic unenhanced Enpi).",
   "ai.sam.auto_damage_dash": "Auto Hissatsu: Gyoten",
   "ai.sam.short.auto_damage_dash": "Gyoten",
   "ai.sam.auto_damage_dash_hint": "Uses Hissatsu: Gyoten automatically (manual cast only when off).",

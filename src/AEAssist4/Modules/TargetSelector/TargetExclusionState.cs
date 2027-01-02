@@ -63,7 +63,7 @@ internal sealed class TargetExclusionState
             return false;
         if (_damageExcludedTargets.Contains(id))
             return true;
-        return !ranker.IsAllowedByDuty(in frame, id);
+        return !ranker.IsDamageAllowedByDuty(in frame, id);
     }
 
     /// <summary>刷新排除、提权、临时阻挡与定向格挡集合。</summary>

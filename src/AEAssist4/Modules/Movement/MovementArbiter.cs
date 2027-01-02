@@ -41,7 +41,11 @@ public enum MovementLockReason : byte
     /// <summary>The game has suspended player movement.</summary>
     GameControl = 17,
     /// <summary>宏观移动采用副本内直接坐标传送（SetPos）方式推进。</summary>
-    MacroSetPos = 18
+    MacroSetPos = 18,
+    /// <summary>脱战寻路因地面存疑而停步，保留防卡计时。</summary>
+    MicroIdleFloor = 19,
+    /// <summary>沿实测连续地面短步回到相邻可走格，保留防卡计时。</summary>
+    MicroFloorRecovery = 20
 }
 
 /// <summary>
@@ -112,6 +116,11 @@ public sealed class MovementArbiter
         Math.Clamp(marginMs, MinStopFlushMarginMs, MaxStopFlushMarginMs);
 
     private readonly IMemApiMovement _movement;
+    private readonly IMemApiNavigation _navigation;
+    private readonly IMemApiCollision? _collision;
+    private float _lastFloorProbeSec = float.NegativeInfinity;
+    private Vector3 _floorExit;
+    private long _floorExitEpoch;
     private readonly MacroNavexController _macroController;
     private readonly MacroNavexController _combatNavexController;
 
@@ -140,10 +149,12 @@ public sealed class MovementArbiter
         IMemApiMovement movement,
         IMemApiNavigation navigation,
         MacroNavexController? macroController = null,
-        MacroNavexController? combatNavexController = null)
+        MacroNavexController? combatNavexController = null,
+        IMemApiCollision? collision = null)
     {
         _movement = movement ?? throw new ArgumentNullException(nameof(movement));
-        ArgumentNullException.ThrowIfNull(navigation);
+        _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
+        _collision = collision;
         _macroController = macroController ?? new MacroNavexController(navigation);
         _combatNavexController = combatNavexController ?? new MacroNavexController(navigation);
     }
@@ -161,6 +172,7 @@ public sealed class MovementArbiter
     public bool IsAutoDriving =>
         _owner is MovementOwner.MicroSolver or MovementOwner.CombatPositioning or MovementOwner.MacroNavex
         && LastLockReason is MovementLockReason.MicroHazard
+            or MovementLockReason.MicroFloorRecovery
             or MovementLockReason.CombatPositioningDirect
             or MovementLockReason.CombatPositioningNavex
             or MovementLockReason.MacroNavex
@@ -308,6 +320,9 @@ public sealed class MovementArbiter
         _userOverrideUntilSec = float.NegativeInfinity;
         _lastManualOverrideEndedSec = float.NegativeInfinity;
         _microHoldUntilSec = float.NegativeInfinity;
+        _lastFloorProbeSec = float.NegativeInfinity;
+        _floorExit = default;
+        _floorExitEpoch = 0;
         _lastSetPosSec = float.NegativeInfinity;
         _lastSetPosWasHoldPosition = false;
         _lastSetPosHoldDestination3D = Vector3.Zero;
@@ -544,6 +559,27 @@ public sealed class MovementArbiter
 
             if (effectiveHasActiveHazard)
                 _microHoldUntilSec = MathF.Max(_microHoldUntilSec, nowSec + holdAfterClearSec);
+
+            // 地面不足以放行时仍由微观层停步。只有这类纯地面等待计入寻路超时。
+            if (micro.FloorConstraint == MicroFloorConstraint.IdleFloorOnlyHold
+                && macro.IsActive
+                && macro.TravelMode is MacroTravelMode.NavexPath or MacroTravelMode.AutoSlopeDirect or MacroTravelMode.DirectWalkExplicit
+                && combatStateKnown && !inCombat && !hasCombatPositioning
+                && micro.HoldPosition && !micro.IsActive && !effectiveHasActiveHazard
+                && !wantsFacing && !hasValidExternalFacing && nowSec >= _microHoldUntilSec
+                && !isCastingOutsideSlidecast && !isChannelFreezeActive && !micro.NeedStopBeforeNextCast)
+            {
+                if (macro.TravelMode is MacroTravelMode.NavexPath or MacroTravelMode.AutoSlopeDirect
+                    && IsFiniteVector3(macro.Destination3D) && macro.DirectMoveDirection3D == Vector3.Zero
+                    && !needStopBeforeNextCast && micro.FloorExitCandidate is { } exit
+                    && TryRecoverFloor(playerPos3D, exit, nowSec))
+                {
+                    return Record(new MovementArbiterDecision(_owner, true, false, 0f), MovementLockReason.MicroFloorRecovery);
+                }
+
+                _movement.Stop();
+                return Record(new MovementArbiterDecision(_owner, false, true, 0f), MovementLockReason.MicroIdleFloor);
+            }
 
             return DriveMicroMovement(
                 playerPos3D,
@@ -1169,6 +1205,65 @@ public sealed class MovementArbiter
         return decision;
     }
 
+    private bool TryRecoverFloor(Vector3 player, Vector3 candidate, float nowSec)
+    {
+        if (_collision is not { IsAvailable: true } || !IsFiniteVector3(player) || !IsFiniteVector3(candidate)
+            || !float.IsFinite(nowSec) || !_navigation.IsAvailable)
+            return false;
+
+        // 同一格角只发一个有限短步。请求、地图或所有权变化后不重放旧指令。
+        var elapsed = nowSec - _lastFloorProbeSec;
+        if (elapsed < 2f)
+            return elapsed is >= 0f and <= 0.3f && LastLockReason == MovementLockReason.MicroFloorRecovery
+                && _movement.IsOverrideActive && MatchesFloorExit(candidate, _floorExit)
+                && _navigation.IsGroundReady && _navigation.SessionEpoch == _floorExitEpoch;
+
+        var start = new Vector2(player.X, player.Z);
+        var end = new Vector2(candidate.X, candidate.Z);
+        var distance = Vector2.Distance(start, end);
+        if (distance is < 0.15f or > Mechanics.DynamicFloorGrid.CellSizeYalms)
+            return false;
+
+        _lastFloorProbeSec = nowSec;
+        if (!_navigation.IsGroundReady || !_collision.TryProbeFloor(start, player.Y, out var hit, 0.25f, 0.25f))
+            return false;
+
+        // 每段不超过 0.2 码，以上一次落地高度为基准，拒绝断层、过陡坡面及下方装饰地板。
+        var samples = (int)MathF.Ceiling(distance / 0.2f);
+        var maxRise = distance / samples + 0.05f;
+        for (var i = 1; i <= samples; i++)
+        {
+            var point = Vector2.Lerp(start, end, (float)i / samples);
+            if (!_collision.TryProbeFloor(point, hit.Point.Y, out hit, maxRise, maxRise))
+                return false;
+        }
+
+        // 允许起点贴着网格外沿，但实际落点必须在网格上且从角色位置直视可达。
+        var target = new Vector3(end.X, hit.Point.Y, end.Y);
+        if (MathF.Abs(target.Y - candidate.Y) > 0.5f
+            || _collision.TryProbeHorizontalBarrier(start, end, MathF.Max(player.Y, target.Y), out _)
+            || _collision.TryProbeHorizontalBarrier(end, start, MathF.Max(player.Y, target.Y), out _)
+            || !_navigation.QueryGroundContains(target, halfExtentY: 0.75f)
+            || !_navigation.QueryGroundIsConnected(player, target)
+            || !_navigation.QueryGroundHasLineOfSight(player, target))
+            return false;
+
+        _floorExit = candidate;
+        _floorExitEpoch = _navigation.SessionEpoch;
+        _movement.MoveTowards(target, 0.1f);
+        return _movement.IsOverrideActive;
+    }
+
+    // 精修点和地面采样高度可在同格内轻微变化。始终比对首帧候选，不累积漂移，也不改写已核验的移动终点。
+    private static bool MatchesFloorExit(Vector3 candidate, Vector3 initial)
+    {
+        static float Cell(float coordinate) => MathF.Floor(coordinate / Mechanics.DynamicFloorGrid.CellSizeYalms);
+
+        return MathF.Abs(candidate.Y - initial.Y) <= 0.5f
+            && HorizontalDistance(candidate, initial) <= 0.25f
+            && Cell(candidate.X) == Cell(initial.X) && Cell(candidate.Z) == Cell(initial.Z);
+    }
+
     private MovementArbiterDecision DriveMicroMovement(
         Vector3 playerPos3D,
         in MicroMovementRequest micro,
@@ -1453,6 +1548,9 @@ public sealed class MovementArbiter
 
     private MovementMacroBlockKind ComputeMacroBlockKind()
     {
+        if (LastLockReason is MovementLockReason.MicroIdleFloor or MovementLockReason.MicroFloorRecovery)
+            return MovementMacroBlockKind.None;
+
         if (IsStopFlushActive
             || _owner is MovementOwner.UserManualOverride
                 or MovementOwner.TransitLockout

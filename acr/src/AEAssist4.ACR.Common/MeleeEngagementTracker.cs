@@ -102,7 +102,7 @@ public readonly record struct MeleeEngagementSnapshot(
 
     /// <summary>返回当前战斗中连续脱离目标近战圈的毫秒数。</summary>
     public long OutOfMeleeDurationMs(ICombatFrame frame) =>
-        frame.Encounter.InCombat == true && OutOfMeleeSinceMs != long.MaxValue
+        OutOfMeleeSinceMs != long.MaxValue
             ? Math.Max(0, frame.Header.SampledAtMs - OutOfMeleeSinceMs)
             : 0;
 
@@ -325,7 +325,7 @@ public struct MeleeEngagementTracker
 
         _lastObservedMs = nowMs;
 
-        if (frame.Encounter.InCombat != true
+        if ((frame.Encounter.InCombat != true && target?.InCombat != true)
             || frame.Player.IsDead == true
             || target is not { } enemy
             || FrameQuery.HitboxDistanceYalms(frame.Player, enemy) is not { } dist

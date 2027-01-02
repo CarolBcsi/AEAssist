@@ -10,7 +10,7 @@
   "ai.rpr.auto_enshroud_hint": "When off, holds Enshroud to save burst or phase; re-enable to resume automatic double/triple enshroud.",
   "ai.rpr.auto_ranged_filler": "Auto hardcast Harpe",
   "ai.rpr.short.auto_ranged_filler": "Harpe",
-  "ai.rpr.auto_ranged_filler_hint": "Hardcasts Harpe while stationary out of melee range (Enhanced Harpe, Harvest Moon, and pull unaffected).",
+  "ai.rpr.auto_ranged_filler_hint": "Hardcasts Harpe while stationary out of melee range or on countdown pull (Enhanced Harpe and Harvest Moon unaffected).",
   "ai.rpr.auto_arcane_crest": "Auto Arcane Crest",
   "ai.rpr.short.auto_arcane_crest": "Arcane Crest",
   "ai.rpr.auto_arcane_crest_hint": "Automatically uses Arcane Crest before guaranteed hits for a personal barrier and party HoT on break (independent of Auto Mitigation).",

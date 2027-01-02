@@ -1047,4 +1047,135 @@ public sealed class MechanicsTraversalAndStateTests
         Assert.True(plan.WasPreempted);
         Assert.False(plan.IsValid);
     }
+
+    [Fact]
+    public void PortalLanding_StepsOffReturnPortalPad_AndPreventsPingPong()
+    {
+        var kernel = new TacticalPipelineKernel();
+        var input = CreateBaseInput(new Vector2(83.90f, 109.11f), nowSec: 123.0f);
+        input.TraversalState = new TraversalStateSnapshot { CurrentIslandId = 0, ElevationY = 0f };
+        input.PlatformIslands[0] = new PlatformIslandSpec { IslandId = 0, Bounds = ArenaBoundsSpec.Rect(new Vector2(80f, 100f), 10f, 20f), ElevationY = 0f, IsWalkableNow = true };
+        input.PlatformIslands[1] = new PlatformIslandSpec { IslandId = 1, Bounds = ArenaBoundsSpec.Rect(new Vector2(120f, 100f), 10f, 20f), ElevationY = 0f, IsWalkableNow = true };
+        input.PlatformIslandCount = 2;
+
+        input.Affordances[0] = new AffordanceSpec
+        {
+            Id = 2400u,
+            TriggerKind = AffordanceTriggerKind.WalkInZone,
+            LaunchMode = AffordanceLaunchMode.FixedLanding,
+            FromIslandId = 1,
+            ToIslandId = 0,
+            TriggerXZ = new Vector2(112f, 110f),
+            TriggerRadiusYalms = 1.2f,
+            LandingXZ = new Vector2(88f, 110f),
+            IsPortal = true
+        };
+        input.Affordances[1] = new AffordanceSpec
+        {
+            Id = 2402u,
+            TriggerKind = AffordanceTriggerKind.WalkInZone,
+            LaunchMode = AffordanceLaunchMode.FixedLanding,
+            FromIslandId = 0,
+            ToIslandId = 1,
+            TriggerXZ = new Vector2(88f, 110f),
+            TriggerRadiusYalms = 1.2f,
+            LandingXZ = new Vector2(112f, 110f),
+            IsPortal = true
+        };
+        input.AffordanceCount = 2;
+
+        // AdamantPurge covering entire LeftDeck.
+        input.Hazards[0] = HazardPrimitive.CreateRect(
+            new Vector2(91f, 100f), -MathF.PI * 0.5f, 22f, 21f, 0f, 125.0f, 126.0f, id: 24475u);
+        input.HazardCount = 1;
+
+        var plan = new CommittedTrajectoryPlan();
+        var cancel = SolveCancellationToken.None;
+        kernel.Solve(input, plan, ref cancel);
+
+        Assert.True(plan.IsValid);
+        Assert.True(plan.HasActiveTransitionAction);
+        Assert.Equal(TrajectoryMoveMode.Portal, plan.ActiveTransitionSegment.MoveMode);
+        Assert.True(
+            Vector2.Distance(plan.TargetPointXZ, new Vector2(112f, 110f)) >= 1.65f,
+            $"Expected landing target to step off return portal pad (112, 110), got {plan.TargetPointXZ}.");
+    }
+
+    [Fact]
+    public void MicroSolver_PlayerStandingOnPortalWithCooldown_StepsOffImmediately()
+    {
+        var kernel = new TacticalPipelineKernel();
+        var input = CreateBaseInput(new Vector2(111.99f, 109.97f), nowSec: 125.0f);
+        input.TraversalState = new TraversalStateSnapshot { CurrentIslandId = 1, ElevationY = 0f };
+        input.PlatformIslands[0] = new PlatformIslandSpec { IslandId = 0, Bounds = ArenaBoundsSpec.Rect(new Vector2(80f, 100f), 10f, 20f), ElevationY = 0f, IsWalkableNow = true };
+        input.PlatformIslands[1] = new PlatformIslandSpec { IslandId = 1, Bounds = ArenaBoundsSpec.Rect(new Vector2(120f, 100f), 10f, 20f), ElevationY = 0f, IsWalkableNow = true };
+        input.PlatformIslandCount = 2;
+
+        // Return portal is on cooldown (Status 2578 SystemLock).
+        input.Affordances[0] = new AffordanceSpec
+        {
+            Id = 2400u,
+            TriggerKind = AffordanceTriggerKind.WalkInZone,
+            LaunchMode = AffordanceLaunchMode.FixedLanding,
+            FromIslandId = 1,
+            ToIslandId = 0,
+            TriggerXZ = new Vector2(112f, 110f),
+            TriggerRadiusYalms = 1.2f,
+            LandingXZ = new Vector2(88f, 110f),
+            ValidFromSec = 144.0f,
+            IsPortal = true
+        };
+        input.AffordanceCount = 1;
+
+        var plan = new CommittedTrajectoryPlan();
+        var cancel = SolveCancellationToken.None;
+        kernel.Solve(input, plan, ref cancel);
+
+        Assert.True(plan.IsValid);
+        Assert.NotEqual(SolveTier.Unavoidable, plan.Tier);
+        Assert.True(plan.PlanNeedsMove);
+        Assert.True(plan.NeedsMove);
+        Assert.True(
+            Vector2.Distance(plan.TargetPointXZ, new Vector2(112f, 110f)) >= 1.65f,
+            $"Expected player to step off portal pad (112, 110), got {plan.TargetPointXZ}.");
+        Assert.InRange(plan.TargetPointXZ.X, 110f, 130f);
+        Assert.InRange(plan.TargetPointXZ.Y, 80f, 120f);
+    }
+
+    [Fact]
+    public void PortalWithExplicitSoakGoal_IsNotRepelled()
+    {
+        var kernel = new TacticalPipelineKernel();
+        var portalPos = new Vector2(112f, 110f);
+        var input = CreateBaseInput(portalPos, nowSec: 125.0f);
+        input.TraversalState = new TraversalStateSnapshot { CurrentIslandId = 1, ElevationY = 0f };
+        input.PlatformIslands[0] = new PlatformIslandSpec { IslandId = 0, Bounds = ArenaBoundsSpec.Rect(new Vector2(80f, 100f), 10f, 20f), ElevationY = 0f, IsWalkableNow = true };
+        input.PlatformIslands[1] = new PlatformIslandSpec { IslandId = 1, Bounds = ArenaBoundsSpec.Rect(new Vector2(120f, 100f), 10f, 20f), ElevationY = 0f, IsWalkableNow = true };
+        input.PlatformIslandCount = 2;
+
+        input.Affordances[0] = new AffordanceSpec
+        {
+            Id = 2400u,
+            TriggerKind = AffordanceTriggerKind.WalkInZone,
+            LaunchMode = AffordanceLaunchMode.FixedLanding,
+            FromIslandId = 1,
+            ToIslandId = 0,
+            TriggerXZ = portalPos,
+            TriggerRadiusYalms = 1.2f,
+            LandingXZ = new Vector2(88f, 110f),
+            ValidFromSec = 144.0f,
+            IsPortal = true
+        };
+        input.AffordanceCount = 1;
+        input.Goal = GoalSpec.CreateSoakDisk(portalPos, 1.5f);
+
+        var plan = new CommittedTrajectoryPlan();
+        var cancel = SolveCancellationToken.None;
+        kernel.Solve(input, plan, ref cancel);
+
+        Assert.True(plan.IsValid);
+        Assert.True(
+            Vector2.Distance(plan.TargetPointXZ, portalPos) <= 1.5f,
+            $"Expected explicit SoakDisk goal on portal to keep player inside portal, got {plan.TargetPointXZ}.");
+    }
 }

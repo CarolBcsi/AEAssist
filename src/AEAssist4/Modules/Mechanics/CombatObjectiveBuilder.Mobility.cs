@@ -218,7 +218,7 @@ public sealed partial class CombatObjectiveBuilder
 
             case MobilityTargetMode.AnchorReturn:
                 if (spec.OwnedAnchorDataId != 0u
-                    && TryFindOwnedEntityPosition(frame.Entities.Span, frame.Player.ObjectId, spec.OwnedAnchorDataId, out var anchorPos))
+                    && TryFindOwnedEntityPosition(frame.Entities.Span, frame.Player.ObjectId, spec.OwnedAnchorDataId, out var anchorPos, frame.Player.PositionYalms?.Y))
                 {
                     // 未获显式 MobilityLease(ReturnToAnchor) 授权时，常规回黑魔纹交由 BlackMageAI 决策（可权衡 BTL 与 Retrace），
                     // 宿主求解器仅在致命生存避险（IsSurvivalOnly）时才考虑 7419。
@@ -610,8 +610,9 @@ public sealed partial class CombatObjectiveBuilder
         Span<Vector2> probePos = stackalloc Vector2[1];
         Span<float> probeHitbox = stackalloc float[1];
         var hasSafeAlly = CollectSafeAlliesForMobility(in frame, playerXZ, 1.5f, 25f, in domain, activeHazards, nowSec, safetyMargin, allyKinematics, probeIds, probePos, probeHitbox, partyRoster: in partyRoster) > 0;
-        var hasSelfStationAnchor = TryFindOwnedEntityPosition(entities, playerId, JobStationCatalog.LeyLinesAnchorDataId, out _);
-        var hasHellsGate = TryFindOwnedEntityPosition(entities, playerId, JobStationCatalog.HellsGateAnchorDataId, out _);
+        var playerY = frame.Player.PositionYalms?.Y;
+        var hasSelfStationAnchor = TryFindOwnedEntityPosition(entities, playerId, JobStationCatalog.LeyLinesAnchorDataId, out _, playerY);
+        var hasHellsGate = TryFindOwnedEntityPosition(entities, playerId, JobStationCatalog.HellsGateAnchorDataId, out _, playerY);
         var hasLotd = false;
         byte kenki = 0;
         if (frame.JobGauge is { } gauge && frame.Player.JobId is { } jobId)
@@ -862,13 +863,17 @@ public sealed partial class CombatObjectiveBuilder
         ReadOnlySpan<EntitySnapshot> entities,
         ulong ownerId,
         uint dataId,
-        out Vector2 posXZ)
+        out Vector2 posXZ,
+        float? playerY = null)
     {
+        const float maxVerticalDeltaYalms = 6.0f;
         for (var i = 0; i < entities.Length; i++)
         {
             ref readonly var e = ref entities[i];
             if (e.DataId == dataId && e.OwnerObjectId == ownerId && e.PositionYalms is { } pos)
             {
+                if (playerY is { } py && MathF.Abs(pos.Y - py) > maxVerticalDeltaYalms)
+                    continue;
                 posXZ = new Vector2(pos.X, pos.Z);
                 return true;
             }

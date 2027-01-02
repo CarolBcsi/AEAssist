@@ -102,7 +102,12 @@ internal static class ViperOpeners
             return OpenerHookResult.Wait;
         }
 
-        if (level >= WrithingSnapLevel
+        var allowRangedFiller = !context.Settings.TryGetSetting(ViperSettings.AutoRangedFiller, out var fillerSetting)
+            || fillerSetting.Kind != SettingValueKind.Bool
+            || fillerSetting.Bool;
+        if (allowRangedFiller
+            && frame.Player.IsMoving != true
+            && level >= WrithingSnapLevel
             && ReadyOnTarget(frame, WrithingSnap, in target, distance is <= RangedReach, native))
         {
             return OpenerHookResult.Execute(IntentBuild.Gcd(WrithingSnap.Key, hostile).Intent);

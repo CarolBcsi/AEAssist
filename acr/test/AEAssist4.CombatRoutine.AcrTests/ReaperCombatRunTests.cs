@@ -2554,6 +2554,31 @@ public sealed class ReaperCombatRunTests
         var pullDecision = precastHook(in pullCtx);
         Assert.Equal(OpenerHookOutcome.Execute, pullDecision.Outcome);
         Assert.Equal("harpe", pullDecision.Intent.ActionKey.Value);
+
+        var fillerOffSettings = new DecisionSettingsRead(new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false)
+        });
+        var enhancedOffCtx = new OpenerStepContext(pullFrame, fillerOffSettings, 1, precastStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var enhancedOffDecision = precastHook(in enhancedOffCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, enhancedOffDecision.Outcome);
+        Assert.Equal("harpe", enhancedOffDecision.Intent.ActionKey.Value);
+
+        var hardcastPullFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 15f,
+            moving: false,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 1_000,
+            statuses: [new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1)]);
+        var hardcastOffCtx = new OpenerStepContext(hardcastPullFrame, fillerOffSettings, 1, precastStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, precastHook(in hardcastOffCtx).Outcome);
+        var hardcastOnCtx = new OpenerStepContext(hardcastPullFrame, default, 1, precastStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var hardcastOnDecision = precastHook(in hardcastOnCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, hardcastOnDecision.Outcome);
+        Assert.Equal("harpe", hardcastOnDecision.Intent.ActionKey.Value);
     }
 
     [Fact]

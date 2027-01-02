@@ -679,6 +679,39 @@ public sealed class ViperCombatRunTests
     }
 
     [Fact]
+    public void CountdownWrithingSnapHonorsAutoRangedFillerAndSuppressesMoving()
+    {
+        var frozen = FreezeViperRotation();
+        var opener = Assert.Single(frozen.Openers, o => o.IsDefault);
+        var track1s = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "1s");
+        var pullStep = Assert.Single(track1s.Steps, s => s.StepId == "pull");
+        var pullHook = Assert.IsType<OpenerStepHook>(pullStep.Hook);
+        var fillerOffSettings = new DecisionSettingsRead(new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false)
+        });
+
+        var farPull = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 12f,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 300);
+
+        var farOffCtx = new OpenerStepContext(farPull, fillerOffSettings, 1, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullHook(in farOffCtx).Outcome);
+        var farOnCtx = new OpenerStepContext(farPull, default, 1, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var onStationary = pullHook(in farOnCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, onStationary.Outcome);
+        Assert.Equal("writhing-snap", onStationary.Intent.ActionKey.Value);
+
+        var movingPull = farPull with { Player = farPull.Player with { IsMoving = true } };
+        var movingCtx = new OpenerStepContext(movingPull, default, 1, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullHook(in movingCtx).Outcome);
+    }
+
+    [Fact]
     public void TargetBeyondTwentyYalmsDoesNotSubmitWrithingSnapOrUncoiledFury()
     {
         var frozen = FreezeViperRotation();

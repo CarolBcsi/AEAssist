@@ -1081,6 +1081,49 @@ public sealed class SamuraiCombatRunTests
     }
 
     [Fact]
+    public void CountdownPullHonorsAutoRangedFillerToggleAndPreservesMeleePull()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var opener = Assert.Single(frozen.Openers, o => o.IsDefault);
+        var track5s = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "5s");
+        var pullStep = Assert.Single(track5s.Steps, s => s.StepId == "pull");
+        var pullHook = Assert.IsType<OpenerStepHook>(pullStep.Hook);
+        var fillerOffSettings = new DecisionSettingsRead(new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false)
+        });
+
+        var farPull = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 12f,
+            moving: false,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 300);
+
+        var farOffCtx = new OpenerStepContext(farPull, fillerOffSettings, 3, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullHook(in farOffCtx).Outcome);
+        var farOnCtx = new OpenerStepContext(farPull, default, 3, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var enabledDecision = pullHook(in farOnCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, enabledDecision.Outcome);
+        Assert.Equal("enpi", enabledDecision.Intent.ActionKey.Value);
+
+        var nearPull = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 2.5f,
+            moving: false,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 300);
+        var nearOffCtx = new OpenerStepContext(nearPull, fillerOffSettings, 3, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var meleeDecision = pullHook(in nearOffCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, meleeDecision.Outcome);
+        Assert.Equal("hakaze", meleeDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void MovingHoldsGyotenWhileStationaryDisabledToggleAndBurstTailReleaseAndRespectsReachability()
     {
         var frozen = FreezeSamuraiRotation();

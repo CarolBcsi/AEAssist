@@ -10,7 +10,7 @@
   "ai.rpr.auto_enshroud_hint": "关闭时暂缓夜游魂衣以便留爆发或压阶段；重新开启即恢复自动附体。",
   "ai.rpr.auto_ranged_filler": "自动读条勾刃",
   "ai.rpr.short.auto_ranged_filler": "勾刃",
-  "ai.rpr.auto_ranged_filler_hint": "脱离近战圈且停稳时自动读条勾刃（不影响强化勾刃、收获月与开怪）。",
+  "ai.rpr.auto_ranged_filler_hint": "脱离近战圈且停稳时（含倒计时开怪）自动读条勾刃（不影响强化勾刃与收获月）。",
   "ai.rpr.auto_arcane_crest": "自动神秘纹护盾",
   "ai.rpr.short.auto_arcane_crest": "神秘纹",
   "ai.rpr.auto_arcane_crest_hint": "全屏或必吃伤害判定前自动开启神秘纹，为自身套盾并在破盾后触发全队持续恢复（独立于自动减伤开关）。",

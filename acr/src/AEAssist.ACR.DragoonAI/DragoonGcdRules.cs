@@ -23,7 +23,6 @@ internal static class DragoonGcdRules
     [
         new("drg.gcd.melee-branch", MeleeBranch),
         new("drg.gcd.melee-starter", MeleeStarter),
-        new("drg.gcd.ranged-power-surge", RangedPowerSurge),
         new("drg.gcd.piercing-talon", PiercingTalonFallback),
     ];
 
@@ -140,43 +139,7 @@ internal static class DragoonGcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 5. 远离近战时：若主目标在 10 米内且龙枪临期则以死天枪→音速刺续龙枪。
-    private static ResolverResult RangedPowerSurge(in DragoonGcdContext ctx)
-    {
-        var lineCheckEntry = ctx.ComboAction is DoomSpikeId or DraconianFuryId
-            ? SonicThrust
-            : (ctx.DraconianFire && ctx.Level >= DraconianFuryLevel ? DraconianFury : DoomSpike);
-
-        if (ctx.AimedAt is not null
-            || ctx.Frame.AoeDisabled
-            || ctx.Level < SonicThrustLevel
-            || !CanReach(ctx.Frame, lineCheckEntry, in ctx.Target, ctx.Distance, DoomSpikeLineLength))
-        {
-            return ResolverResult.NoDecision;
-        }
-
-        var powerSurgeLeft = Remaining(ctx.Frame, PowerSurgeStatus);
-        if (ctx.ComboAction is DoomSpikeId or DraconianFuryId
-            && ReadyOnTarget(ctx.Frame, SonicThrust, in ctx.Target, ctx.Distance, DoomSpikeLineLength, ctx.Native, ctx.Forecast))
-            return HostileGcd(SonicThrust, in ctx.Target);
-
-        var powerSurgeCoversFight = ctx.FightRemainingMs != long.MaxValue && powerSurgeLeft >= ctx.FightRemainingMs;
-        var refreshBeforeGap = ctx.FightRemainingMs > DotBreakEvenThresholdMs && powerSurgeLeft <= 20_000
-            && (ctx.DowntimeInMs is > 0 and <= 6_000 || ctx.Policy.AllTargetsUntargetableSoon(ctx.NowMs, 6_000));
-        if ((!powerSurgeCoversFight && (ctx.DraconianFire || ctx.FightRemainingMs > 7_500) && powerSurgeLeft <= 5_400) || refreshBeforeGap)
-        {
-            if (ctx.DraconianFire && ctx.Level >= DraconianFuryLevel
-                && ReadyOnTarget(ctx.Frame, DraconianFury, in ctx.Target, ctx.Distance, DoomSpikeLineLength, ctx.Native, ctx.Forecast))
-                return HostileGcd(DraconianFury, in ctx.Target);
-
-            if (ReadyOnTarget(ctx.Frame, DoomSpike, in ctx.Target, ctx.Distance, DoomSpikeLineLength, ctx.Native, ctx.Forecast))
-                return HostileGcd(DoomSpike, in ctx.Target);
-        }
-
-        return ResolverResult.NoDecision;
-    }
-
-    // 6. 贯穿尖远程过渡兜底。
+    // 5. 贯穿尖远程过渡兜底。
     private static ResolverResult PiercingTalonFallback(in DragoonGcdContext ctx) =>
         ctx.Level >= PiercingTalonLevel
         && ctx.AllowLowPotencyRangedFiller

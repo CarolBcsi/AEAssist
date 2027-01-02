@@ -873,4 +873,46 @@ public sealed class HostMechanicsWiringTests
         Assert.False(guardRes.StopAutoAttack);
         Assert.False(guardRes.ForceCancelCast);
     }
+
+    [Theory]
+    [InlineData(-879.0f, true)]
+    [InlineData(-900.0f, false)]
+    public void StationAnchorAndOwnedEntity_IgnoreLeyLinesOnDifferentFloor(float playerY, bool expectActive)
+    {
+        var leyLines = new EntitySnapshot(
+            ObjectId: 0x7001UL,
+            DataId: AEAssist4.Jobs.JobStationCatalog.LeyLinesAnchorDataId,
+            Category: CombatEntityCategory.Friendly,
+            PositionYalms: new Vector3(820.493f, -879.0f, -806.286f),
+            HitboxRadiusYalms: 0.5f,
+            FacingRadians: 0f,
+            IsMoving: false,
+            IsCasting: false,
+            CastActionId: null,
+            CastRemainingMs: null,
+            IsTargetable: false,
+            IsHostile: false,
+            IsDead: false,
+            InCombat: false,
+            CurrentHp: 0u,
+            MaxHp: 0u,
+            CurrentMp: 0u,
+            MaxMp: 0u,
+            CurrentTargetObjectId: null)
+        {
+            OwnerObjectId = LocalPlayerId
+        };
+
+        var playerPos = new Vector3(819.97f, playerY, -822.02f);
+        var frame = new CombatFrame
+        {
+            Header = new CombatFrameHeader(10_000L, 1368u, 1UL),
+            Player = new PlayerSnapshot(LocalPlayerId, JobId.BlackMage, 100, playerPos, 0f, 170_000u, 170_000u, 10_000u, 10_000u, InCombat: true),
+            Entities = new[] { leyLines },
+            Statuses = new[] { new StatusSnapshot(LocalPlayerId, 737u, LocalPlayerId, RemainingMs: 25_000L, Stacks: null) }
+        };
+
+        var zones = EncounterPerceptionPipeline.CollectStationValueZones(in frame, frame.Entities.Span, playerPos);
+        Assert.Equal(expectActive, zones.Count > 0);
+    }
 }

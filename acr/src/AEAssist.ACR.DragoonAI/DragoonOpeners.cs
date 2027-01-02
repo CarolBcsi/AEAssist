@@ -84,8 +84,15 @@ internal static class DragoonOpeners
         if (ReadyOnTarget(frame, TrueThrust, in target, distance, MeleeRange, native))
             return OpenerHookResult.Execute(IntentBuild.Gcd(TrueThrust.Key, hostile).Intent);
 
-        if (ReadyOnTarget(frame, PiercingTalon, in target, distance, RangedReach, native))
+        var allowRangedFiller = !context.Settings.TryGetSetting(DragoonSettings.AutoRangedFiller, out var fillerSetting)
+            || fillerSetting.Kind != SettingValueKind.Bool
+            || fillerSetting.Bool;
+        if (allowRangedFiller
+            && frame.Player.IsMoving != true
+            && ReadyOnTarget(frame, PiercingTalon, in target, distance, RangedReach, native))
+        {
             return OpenerHookResult.Execute(IntentBuild.Gcd(PiercingTalon.Key, hostile).Intent);
+        }
 
         return OpenerHookResult.Wait;
     }

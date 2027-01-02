@@ -51,6 +51,7 @@ public sealed class MacroTransitionWorkspace
     internal readonly bool[] IslandBoundsValid = new bool[TacticalInputSlot.MaxPlatformIslands];
     internal readonly TrajectorySegment[] ScratchSegments = new TrajectorySegment[CommittedTrajectoryPlan.MaxSegments];
     internal readonly TrajectorySegment[] BestSegments = new TrajectorySegment[CommittedTrajectoryPlan.MaxSegments];
+    internal readonly HazardPrimitive[] PortalAvoidHazards = new HazardPrimitive[TacticalInputSlot.MaxHazards + TacticalInputSlot.MaxAffordances];
     internal int NodeCount;
     internal int CandidateCount;
     internal int BestSegmentCount;
@@ -67,6 +68,79 @@ public static partial class TacticalTransitionPlanner
     private const float PreWaitEpsilonSec = 0.05f;
     private const float PostLandSafetyHorizonSec = 0.60f;
     private const float HopBasePenalty = 4.0f;
+    private const uint PortalStepOffIdBase = 0x7F00_0000u;
+
+    /// <summary>计算返程传送门落地步出/防滞留避让圆半径。</summary>
+    internal static float ComputePortalAvoidRadius(in AffordanceSpec aff) =>
+        MathF.Max(aff.TriggerRadiusYalms, 1.0f) + 0.5f;
+
+    /// <summary>判断单个目标规约是否显式要求进入指定传送门触发圈（如强制踩传送门目标）。</summary>
+    private static bool GoalTargetsPortal(in GoalSpec goal, Vector2 portalXZ, float avoidRadius) =>
+        goal.Kind != GoalKind.None && Vector2.Distance(goal.TargetPosition, portalXZ) <= avoidRadius;
+
+    /// <summary>判断给定交互物是否属于当前岛上应避让的非目标返程传送门。</summary>
+    internal static bool IsAvoidableReturnPortal(
+        TacticalInputSlot input,
+        in AffordanceSpec aff,
+        byte islandId,
+        out float avoidRadius)
+    {
+        avoidRadius = 0f;
+        if (aff.TriggerKind != AffordanceTriggerKind.WalkInZone || !aff.IsPortal || aff.ForceExecute)
+            return false;
+        if (aff.FromIslandId != islandId)
+            return false;
+
+        var radius = ComputePortalAvoidRadius(in aff);
+        if (GoalTargetsPortal(in input.Goal, aff.TriggerXZ, radius))
+            return false;
+        var hcCount = input.HardConstraints.Count;
+        for (var i = 0; i < hcCount; i++)
+        {
+            var hcGoal = input.HardConstraints[i].Goal;
+            if (GoalTargetsPortal(in hcGoal, aff.TriggerXZ, radius))
+                return false;
+        }
+
+        avoidRadius = radius;
+        return true;
+    }
+
+    /// <summary>将指定岛屿上的非目标返程传送门避让圆追加到预分配危险缓冲中，返回新增数量。</summary>
+    internal static int AppendReturnPortalAvoidHazards(
+        MacroTransitionWorkspace macroWs,
+        TacticalInputSlot input,
+        ReadOnlySpan<HazardPrimitive> baseHazards,
+        byte islandId,
+        float startSec,
+        out int totalCount)
+    {
+        var dest = macroWs.PortalAvoidHazards;
+        var baseLen = Math.Min(baseHazards.Length, dest.Length);
+        baseHazards[..baseLen].CopyTo(dest.AsSpan(0, baseLen));
+        totalCount = baseLen;
+
+        var affCount = Math.Clamp(input.AffordanceCount, 0, TacticalInputSlot.MaxAffordances);
+        var added = 0;
+        for (var i = 0; i < affCount && totalCount < dest.Length; i++)
+        {
+            ref readonly var aff = ref input.Affordances[i];
+            if (!IsAvoidableReturnPortal(input, in aff, islandId, out var avoidRadius))
+                continue;
+            dest[totalCount++] = HazardPrimitive.CreateCircle(
+                aff.TriggerXZ,
+                avoidRadius,
+                startSec,
+                startSec + 6.0f,
+                id: PortalStepOffIdBase + (uint)i,
+                dangerWeight: 2.0f) with
+            {
+                IsContinuousAvoidance = true
+            };
+            added++;
+        }
+        return added;
+    }
 
     /// <summary>解析玩家当前所属平台岛屿 ID 与对应可行走域（按高度与 XZ 边界就近消歧垂直叠置岛屿；可复用 <paramref name="cacheWs"/> 避免多边形重复分配）。</summary>
     public static byte ResolveCurrentIsland(
@@ -770,21 +844,51 @@ public static partial class TacticalTransitionPlanner
             TraversalState = finalStateSnap
         };
 
-        finalRes = microSolver.Solve(
-            microWs,
-            in finalDomain,
+        var portalAvoidAdded = AppendReturnPortalAvoidHazards(
+            macroWs,
+            input,
             hazards,
-            in input.Goal,
-            in finalPlayer,
+            finalNode.IslandId,
             curSec,
-            in microCfg,
-            computeClock: null,
-            ReadOnlySpan<BranchSafeRegion>.Empty,
-            activeBranchMask: 0,
-            resolvedBranchId: 0,
-            input.GoalDeadlineSec,
-            in input.LatencyBudget,
-            updateHysteresis: false);
+            out var portalAvoidTotal);
+
+        if (portalAvoidAdded > 0)
+        {
+            finalRes = microSolver.Solve(
+                microWs,
+                in finalDomain,
+                macroWs.PortalAvoidHazards.AsSpan(0, portalAvoidTotal),
+                in input.Goal,
+                in finalPlayer,
+                curSec,
+                in microCfg,
+                computeClock: null,
+                ReadOnlySpan<BranchSafeRegion>.Empty,
+                activeBranchMask: 0,
+                resolvedBranchId: 0,
+                input.GoalDeadlineSec,
+                in input.LatencyBudget,
+                updateHysteresis: false);
+        }
+
+        if (portalAvoidAdded == 0 || finalRes.Tier == SolveTier.Unavoidable)
+        {
+            finalRes = microSolver.Solve(
+                microWs,
+                in finalDomain,
+                hazards,
+                in input.Goal,
+                in finalPlayer,
+                curSec,
+                in microCfg,
+                computeClock: null,
+                ReadOnlySpan<BranchSafeRegion>.Empty,
+                activeBranchMask: 0,
+                resolvedBranchId: 0,
+                input.GoalDeadlineSec,
+                in input.LatencyBudget,
+                updateHysteresis: false);
+        }
 
         if (finalRes.Tier == SolveTier.Unavoidable)
             return false;

@@ -167,7 +167,7 @@ internal readonly ref struct DragoonOgcdContext(
     public bool CanRefreshPowerSurgeSoon =>
         ComboAction is 0 or TrueThrustId or RaidenThrustId or DoomSpikeId or DraconianFuryId
         && (WithinMelee
-            || (Level >= SonicThrustLevel && DragoonPolicy.CanReach(Frame, DoomSpike, in Target, Distance, DoomSpikeLineLength)));
+            || (Aoe && Level >= SonicThrustLevel && DragoonPolicy.CanReach(Frame, DoomSpike, in Target, Distance, DoomSpikeLineLength)));
 
     /// <summary>开场或停手/复活后缺失龙枪增伤（+10%）且 1–2 个 GCD 内可补齐时，暂缓交出核心爆发与独立能力技。</summary>
     public bool WaitingForPowerSurge =>

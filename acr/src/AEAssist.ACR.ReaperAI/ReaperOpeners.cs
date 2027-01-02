@@ -85,8 +85,14 @@ internal static class ReaperOpeners
             return OpenerHookResult.Skip;
 
         var hasEnhancedHarpe = HasStatus(frame, EnhancedHarpeStatus);
-        if (!hasEnhancedHarpe && HardcastGuard.CannotHardcast(frame, 1_300L))
-            return OpenerHookResult.Wait;
+        if (!hasEnhancedHarpe)
+        {
+            var allowRangedFiller = !context.Settings.TryGetSetting(ReaperSettings.AutoRangedFiller, out var fillerSetting)
+                || fillerSetting.Kind != SettingValueKind.Bool
+                || fillerSetting.Bool;
+            if (!allowRangedFiller || HardcastGuard.CannotHardcast(frame, 1_300L))
+                return OpenerHookResult.Wait;
+        }
 
         var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
         if (!ReadyOnTarget(frame, Harpe, target, distance is <= RangedRange, native))

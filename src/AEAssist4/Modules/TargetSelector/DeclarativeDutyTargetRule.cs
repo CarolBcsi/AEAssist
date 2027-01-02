@@ -241,6 +241,8 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
             if (rule.ExcludeIfTargetHasStatusId != 0u
                 && FrameQuery.HasStatus(in frame, entity.ObjectId, rule.ExcludeIfTargetHasStatusId))
                 continue;
+            if (IsOutsideVerticalDelta(in frame, in entity, rule.MaxVerticalDeltaYalms))
+                continue;
             return true;
         }
         return false;
@@ -401,6 +403,8 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
             {
                 return null;
             }
+            if (IsOutsideVerticalDelta(in frame, in candidate, rule.MaxVerticalDeltaYalms))
+                return null;
 
             directPriority = rule.Priority;
         }
@@ -474,11 +478,22 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
             {
                 continue;
             }
+            if (IsOutsideVerticalDelta(in frame, in candidate, rule.MaxVerticalDeltaYalms))
+                continue;
 
             return true;
         }
 
         return false;
+    }
+
+    private static bool IsOutsideVerticalDelta(in CombatFrame frame, in EntitySnapshot candidate, float? maxVerticalDeltaYalms)
+    {
+        if (maxVerticalDeltaYalms is not { } limit)
+            return false;
+        if (frame.Player.PositionYalms is not { } playerPos || candidate.PositionYalms is not { } candPos)
+            return false;
+        return MathF.Abs(candPos.Y - playerPos.Y) > limit;
     }
 
     private bool Applies(in CombatFrame frame) =>

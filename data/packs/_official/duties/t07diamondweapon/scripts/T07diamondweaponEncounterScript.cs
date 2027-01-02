@@ -126,22 +126,23 @@ public sealed class T07diamondweaponEncounterScript : EcsEncounterModule
     {
         private const ushort ModIdShip = 10;
         private const short ModPrioShip = 20;
+        private const uint SidSystemLock = 2578u;
 
-        // Shared map (TerritoryType 950/951 -> n4fh, Map 670): 4 deck teleporter pads.
+        // Shared map (TerritoryType 950/951 -> n4fh, Map 670): verified planmap.lgb deck teleporter centers.
         private static readonly Vector2[] PadPositions =
         [
-            new Vector2(111.5f, 110f),
-            new Vector2(111.5f, 90f),
-            new Vector2(88.5f, 110f),
-            new Vector2(88.5f, 90f)
+            new Vector2(112f, 110f),
+            new Vector2(112f, 90f),
+            new Vector2(88f, 110f),
+            new Vector2(88f, 90f)
         ];
 
         private static readonly Vector2[] PadLandings =
         [
-            new Vector2(88.5f, 110f),
-            new Vector2(88.5f, 90f),
-            new Vector2(111.5f, 110f),
-            new Vector2(111.5f, 90f)
+            new Vector2(88f, 110f),
+            new Vector2(88f, 90f),
+            new Vector2(112f, 110f),
+            new Vector2(112f, 90f)
         ];
 
         private bool _leftRemains;
@@ -191,6 +192,10 @@ public sealed class T07diamondweaponEncounterScript : EcsEncounterModule
 
             if (_leftWalkable && _rightWalkable)
             {
+                var validFromSec = 0f;
+                if (world.TryGetStatus(world.Player.EntityId, SidSystemLock, out var sysLock))
+                    validFromSec = world.NowSec + MathF.Max(0.2f, sysLock.RemainingSec);
+
                 for (var i = 0; i < 4; i++)
                 {
                     var fromRight = i < 2;
@@ -202,8 +207,9 @@ public sealed class T07diamondweaponEncounterScript : EcsEncounterModule
                         FromIslandId = (byte)(fromRight ? 1 : 0),
                         ToIslandId = (byte)(fromRight ? 0 : 1),
                         TriggerXZ = PadPositions[i],
-                        TriggerRadiusYalms = 1f,
+                        TriggerRadiusYalms = 1.2f,
                         LandingXZ = PadLandings[i],
+                        ValidFromSec = validFromSec,
                         IsPortal = true
                     });
                 }

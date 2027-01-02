@@ -255,7 +255,10 @@ internal static class SamuraiOpeners
             return OpenerHookResult.Wait;
         }
 
-        if (hasMeikyo || isMeikyoPending || frame.Player.IsMoving == true || remaining is > EnpiPullLeadMs)
+        var allowRangedFiller = !context.Settings.TryGetSetting(SamuraiSettings.AutoRangedFiller, out var fillerSetting)
+            || fillerSetting.Kind != SettingValueKind.Bool
+            || fillerSetting.Bool;
+        if (hasMeikyo || isMeikyoPending || frame.Player.IsMoving == true || remaining is > EnpiPullLeadMs || !allowRangedFiller)
             return OpenerHookResult.Wait;
 
         if (ReadyOnTarget(frame, preTarget, distance is <= EnpiRange, Enpi))

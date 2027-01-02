@@ -645,6 +645,122 @@ public sealed class DragoonCombatRunTests
     }
 
     [Fact]
+    public void SingleTargetOutOfMeleeNeverUsesDoomSpikeLineForPowerSurge()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var fillerOnCtx = new ResolverContext(1, default);
+        var fillerOffCtx = new ResolverContext(1, default,
+            new Dictionary<string, SettingValue> { [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false) });
+        var gauge = new DragoonGauge(0, 0, false, 0);
+        const uint draconianFireStatus = 1863;
+
+        var singleFar = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 7f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null)
+            { IsBoss = true }
+        };
+
+        // 单目标缺龙枪且距离 6.5y（位于死天枪 10y 射程内），开局与中途都绝不打死天枪/音速刺/天龙眼。
+        foreach (var comboId in new uint[] { 0u, DoomSpikeId, DraconianFuryId })
+        {
+            var frameOn = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+                nowMs: 10_000, combatElapsedMs: 500, canSubmitGcd: true, entities: singleFar,
+                comboLastActionId: comboId, isMoving: false,
+                statuses: [new(1, draconianFireStatus, 1, 15_000, 1)]);
+            frozen.Update?.Invoke(frameOn, lifecycleCtx);
+            var decisionOn = frozen.ResolverHandlers["Gcd:dragoon-gcd"](frameOn, fillerOnCtx);
+            Assert.Equal(ResolverOutcome.Execute, decisionOn.Outcome);
+            Assert.Equal("piercing-talon", decisionOn.Intent.ActionKey.Value);
+
+            var decisionOff = frozen.ResolverHandlers["Gcd:dragoon-gcd"](frameOn, fillerOffCtx);
+            Assert.Equal(ResolverOutcome.NoDecision, decisionOff.Outcome);
+        }
+    }
+
+    [Fact]
+    public void CountdownPullHonorsAutoRangedFillerAndSuppressesMovingPiercingTalon()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var opener = Assert.Single(frozen.Openers, o => o.IsDefault);
+        var track1s = Assert.Single(opener.Countdown!.Tracks, t => t.TrackId == "1s");
+        var pullStep = Assert.Single(track1s.Steps, s => s.StepId == "pull");
+        var pullHook = Assert.IsType<OpenerStepHook>(pullStep.Hook);
+        var fillerOffSettings = new DecisionSettingsRead(new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false)
+        });
+        var gauge = new DragoonGauge(0, 0, false, 0);
+
+        var bossFar = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 12.5f), 0.5f, 0f,
+                false, false, null, null, true, true, false, false, 100_000, 100_000, 0, 0, null)
+            { IsBoss = true }
+        };
+        var bossNear = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2.5f), 0.5f, 0f,
+                false, false, null, null, true, true, false, false, 100_000, 100_000, 0, 0, null)
+            { IsBoss = true }
+        };
+
+        var farStationary = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false,
+            nowMs: 1_000, canSubmitGcd: true, entities: bossFar, isMoving: false);
+        farStationary = farStationary with
+        {
+            Encounter = farStationary.Encounter with { CountdownRemainingMs = 300, CountdownState = CountdownLifecycleState.Active }
+        };
+        frozen.Update?.Invoke(farStationary, lifecycleCtx);
+        var farOffCtx = new OpenerStepContext(farStationary, fillerOffSettings, 1, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullHook(in farOffCtx).Outcome);
+        var farOnCtx = new OpenerStepContext(farStationary, default, 1, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var farOn = pullHook(in farOnCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, farOn.Outcome);
+        Assert.Equal("piercing-talon", farOn.Intent.ActionKey.Value);
+
+        var farMoving = farStationary with { Player = farStationary.Player with { IsMoving = true } };
+        frozen.Update?.Invoke(farMoving, lifecycleCtx);
+        var farMovingCtx = new OpenerStepContext(farMoving, default, 1, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        Assert.Equal(OpenerHookOutcome.Wait, pullHook(in farMovingCtx).Outcome);
+
+        var nearStationary = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false,
+            nowMs: 1_000, canSubmitGcd: true, entities: bossNear, isMoving: false);
+        nearStationary = nearStationary with
+        {
+            Encounter = nearStationary.Encounter with { CountdownRemainingMs = 300, CountdownState = CountdownLifecycleState.Active }
+        };
+        frozen.Update?.Invoke(nearStationary, lifecycleCtx);
+        var nearOffCtx = new OpenerStepContext(nearStationary, fillerOffSettings, 1, pullStep.StepId, 0, OpenerPhase.Countdown, 1, default);
+        var nearOff = pullHook(in nearOffCtx);
+        Assert.Equal(OpenerHookOutcome.Execute, nearOff.Outcome);
+        Assert.Equal("true-thrust", nearOff.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PrecombatTeammatePullWhileMovingTowardsBossSuppressesPiercingTalon()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new DragoonGauge(0, 0, false, 0);
+
+        var boss = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 9f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null)
+            { IsBoss = true }
+        };
+        var approaching = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false,
+            nowMs: 1_000, canSubmitGcd: true, entities: boss, isMoving: true);
+        frozen.Update?.Invoke(approaching, lifecycleCtx);
+        var decision = frozen.ResolverHandlers["Gcd:dragoon-gcd"](approaching, resolverCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, decision.Outcome);
+    }
+
+    [Fact]
     public void DungeonTrashDyingPackHoldsBurstAndChaosDotAndReservesSecondLifeSurgeCharge()
     {
         var frozen = LoadFrozenRotation();

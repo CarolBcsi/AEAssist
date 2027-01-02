@@ -97,7 +97,253 @@ public sealed class T05rubyweaponEncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new SpreadFromIconComponent(this, IconMeteorStream, 4f, durationSec: 4.1f, clearActionId: AidMeteorStream));
         ActivatePersistentComponent(new StackWithIconComponent(this, IconStack, AidHighPowerLasers, 6f, durationSec: 5.5f));
         ActivatePersistentComponent(new SpreadFromIconComponent(this, IconHomingLaser, 6f, durationSec: 4.9f, clearActionId: AidHomingLasers));
+        ActivatePersistentComponent(new RavensclawGroundComponent(this));
         ActivatePersistentComponent(new RubyWeaponOwnershipComponent(this));
+    }
+
+    /// <summary>
+    /// Models n4fe clw06/clw06_2 curved ridges (from ck211..ck331.pcb) for Normal Liquefaction (19094)
+    /// and Undermine (19095). Strictly uses T05 Normal action IDs only.
+    /// </summary>
+    private sealed class RavensclawGroundComponent : EncounterComponent
+    {
+        private const uint AidCutAndRunShell = 19096u;
+        private const float LiquefactionDurationSec = 25.0f;
+        private const float RidgeSafeDiskRadius = 0.55f;
+        private const uint HazardIdLiquefactionSafe = 0x74190940u;
+        private const uint HazardIdUndermineLong = 0x74190951u;
+        private const uint HazardIdUndermineShort = 0x74190952u;
+        private const uint HazardIdUndermineCenter = 0x74190953u;
+        private static readonly Vector2 ArenaCenter = new(100f, 100f);
+
+        private static readonly Vector2[] SouthArmSpine =
+        [
+            new(0.00f, 0.00f),
+            new(-0.01f, 2.12f),
+            new(-0.01f, 3.78f),
+            new(0.12f, 5.52f),
+            new(0.71f, 7.02f),
+            new(0.78f, 8.30f),
+            new(-0.27f, 9.33f),
+            new(-0.81f, 9.96f),
+            new(-1.15f, 10.70f),
+            new(-1.14f, 11.48f),
+            new(-0.72f, 12.03f),
+            new(-0.03f, 13.55f),
+            new(1.25f, 14.56f),
+            new(1.63f, 16.16f),
+            new(0.63f, 17.44f)
+        ];
+
+        private static readonly Vector2[] CardinalRidgeOffsets = BuildRidgeOffsets(rotate45: false);
+        private static readonly Vector2[] IntercardinalRidgeOffsets = BuildRidgeOffsets(rotate45: true);
+
+        private bool _hasRidgeOrientation;
+        private bool _isIntercardinal;
+        private bool _liquefactionActive;
+        private float _liquefactionEndSec;
+        private int _lockedRidgeIdx = -1;
+        private bool _undermineActive;
+        private float _undermineEndSec;
+
+        public RavensclawGroundComponent(EncounterModule module) : base(module) { }
+
+        public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
+
+        public override void Reset()
+        {
+            _hasRidgeOrientation = false;
+            _isIntercardinal = false;
+            _liquefactionActive = false;
+            _liquefactionEndSec = 0f;
+            _lockedRidgeIdx = -1;
+            _undermineActive = false;
+            _undermineEndSec = 0f;
+        }
+
+        public override void OnMapEffect(in MapEffectEvent mapEffect)
+        {
+            if (mapEffect.Index != 9)
+                return;
+            if (mapEffect.State == 0x00020001u)
+            {
+                _liquefactionActive = true;
+                _liquefactionEndSec = MathF.Max(_liquefactionEndSec, mapEffect.ObservedAtSec + 18.0f);
+            }
+            else if (mapEffect.State is 0x00080004u or 0x00040004u)
+            {
+                _liquefactionActive = false;
+                _lockedRidgeIdx = -1;
+            }
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            var id = cast.ActionId;
+            if (id == AidBurstLarge)
+            {
+                var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                var d = pos - ArenaCenter;
+                if (d.LengthSquared() > 16f)
+                {
+                    var ang = MathF.Atan2(d.X, d.Y);
+                    _isIntercardinal = MathF.Abs(MathF.Sin(2f * ang)) >= 0.5f;
+                    _hasRidgeOrientation = true;
+                }
+                return;
+            }
+
+            if (id == AidLiquefaction)
+            {
+                _liquefactionActive = true;
+                _liquefactionEndSec = nowSec + LiquefactionDurationSec;
+                _lockedRidgeIdx = -1;
+                return;
+            }
+
+            if (id == AidUndermine)
+            {
+                _undermineActive = true;
+                _undermineEndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4.0f;
+                return;
+            }
+
+            if (id == AidCutAndRunShell)
+            {
+                _liquefactionActive = false;
+                _lockedRidgeIdx = -1;
+                _undermineActive = false;
+            }
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidUndermine)
+                _undermineActive = false;
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidUndermine)
+                _undermineActive = false;
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidCutAndRunShell)
+            {
+                _liquefactionActive = false;
+                _lockedRidgeIdx = -1;
+                _undermineActive = false;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            var now = world.NowSec;
+            if (_liquefactionActive && now >= _liquefactionEndSec)
+            {
+                _liquefactionActive = false;
+                _lockedRidgeIdx = -1;
+            }
+            if (_undermineActive && now > _undermineEndSec + 0.5f)
+                _undermineActive = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            var now = world.NowSec;
+            var bossId = world.HasPrimaryBoss ? world.PrimaryBoss.EntityId : 0UL;
+
+            if (_liquefactionActive && _hasRidgeOrientation)
+            {
+                var offsets = _isIntercardinal ? IntercardinalRidgeOffsets : CardinalRidgeOffsets;
+                if (_lockedRidgeIdx < 0 || _lockedRidgeIdx >= offsets.Length)
+                {
+                    var bestIdx = -1;
+                    var bestScore = float.MaxValue;
+                    for (var i = 0; i < offsets.Length; i++)
+                    {
+                        var pt = ArenaCenter + offsets[i];
+                        var distToPlayer = Vector2.Distance(world.Player.PosXZ, pt);
+                        var distToCenter = offsets[i].Length();
+                        var score = distToPlayer + (distToCenter > 11.2f ? (distToCenter - 11.2f) * 1.5f : 0f);
+                        if (score < bestScore)
+                        {
+                            bestScore = score;
+                            bestIdx = i;
+                        }
+                    }
+                    _lockedRidgeIdx = bestIdx;
+                }
+
+                if (_lockedRidgeIdx >= 0)
+                {
+                    var targetPt = ArenaCenter + offsets[_lockedRidgeIdx];
+                    var safeDisk = HazardSpec.Circle(
+                        targetPt,
+                        RidgeSafeDiskRadius,
+                        now,
+                        MathF.Max(now + 0.5f, _liquefactionEndSec),
+                        HazardCertainty.DeterministicStatic,
+                        bossId,
+                        HazardIdLiquefactionSafe,
+                        dangerWeight: 5.0f,
+                        actionId: AidLiquefaction) with
+                    {
+                        IsInvertedSafeZone = true,
+                        IsContinuousAvoidance = true
+                    };
+                    sink.SubmitHazard(in safeDisk);
+                }
+            }
+
+            if (_undermineActive && _hasRidgeOrientation)
+            {
+                var rot = _isIntercardinal ? MathF.PI * 0.25f : 0f;
+                var startSec = MathF.Max(now, _undermineEndSec - 0.35f);
+                sink.SubmitHazard(HazardSpec.Cross(
+                    ArenaCenter, rot, 19.5f, 2.4f, startSec, _undermineEndSec,
+                    id: HazardIdUndermineLong, dangerWeight: 4.0f, actionId: AidUndermine));
+                sink.SubmitHazard(HazardSpec.Cross(
+                    ArenaCenter, rot + (MathF.PI * 0.25f), 11.5f, 2.0f, startSec, _undermineEndSec,
+                    id: HazardIdUndermineShort, dangerWeight: 4.0f, actionId: AidUndermine));
+                sink.SubmitHazard(HazardSpec.Circle(
+                    ArenaCenter, 4.5f, startSec, _undermineEndSec,
+                    id: HazardIdUndermineCenter, dangerWeight: 4.0f, actionId: AidUndermine));
+            }
+        }
+
+        private static Vector2[] BuildRidgeOffsets(bool rotate45)
+        {
+            var pts = new Vector2[1 + (4 * (SouthArmSpine.Length - 1))];
+            pts[0] = Vector2.Zero;
+            var write = 1;
+            var cos45 = MathF.Cos(MathF.PI * 0.25f);
+            var sin45 = MathF.Sin(MathF.PI * 0.25f);
+
+            for (var q = 0; q < 4; q++)
+            {
+                var qRad = q * MathF.PI * 0.5f;
+                var cosQ = MathF.Cos(qRad);
+                var sinQ = MathF.Sin(qRad);
+                for (var s = 1; s < SouthArmSpine.Length; s++)
+                {
+                    var p = SouthArmSpine[s];
+                    var dx = (p.X * cosQ) + (p.Y * sinQ);
+                    var dz = (-p.X * sinQ) + (p.Y * cosQ);
+                    if (rotate45)
+                    {
+                        var rx = (dx * cos45) + (dz * sin45);
+                        var rz = (-dx * sin45) + (dz * cos45);
+                        dx = rx;
+                        dz = rz;
+                    }
+                    pts[write++] = new Vector2(dx, dz);
+                }
+            }
+            return pts;
+        }
     }
 
     /// <summary>
