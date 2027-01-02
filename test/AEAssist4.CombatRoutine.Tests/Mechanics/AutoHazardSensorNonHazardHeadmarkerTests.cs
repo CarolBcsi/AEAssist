@@ -110,4 +110,59 @@ public sealed class AutoHazardSensorNonHazardHeadmarkerTests
         var countOnFollowUp = sensor.SenseHazards(in fFollowUp, dest, nowSec: 72.5f);
         Assert.Equal(0, countOnFollowUp);
     }
+
+    [Fact]
+    public void AutoHazardSensor_IgnoresRotationHeadmarkers167And168WhileKeepingUnclaimedHeadmarker()
+    {
+        var sensor = new AutoHazardSensor(CreateEmptyActionGeometryData());
+        var playerPos = new Vector3(105.25f, 0f, 99.744f);
+        var bossId = 1073748039UL;
+        var bossPos = new Vector3(99.992f, 0f, 99.992f);
+
+        var bossEntity = new EntitySnapshot(bossId, 15678u, CombatEntityCategory.Hostile, bossPos, 4f, 0f,
+            false, false, null, null, true, true, false, true, 1_000_000u, 1_000_000u, 0u, 0u, null)
+        {
+            IsBoss = true
+        };
+        var allyPos = new Vector3(102.0f, 0f, 101.0f);
+        var allyEntity = MakeAllyEntity(Ally1Id, allyPos, JobRole.Healer);
+        var party = new[]
+        {
+            MakePartyMember(0, LocalPlayerId, playerPos, JobId.Gunbreaker, JobRole.Tank),
+            MakePartyMember(1, Ally1Id, allyPos, JobId.WhiteMage, JobRole.Healer)
+        };
+        Span<HazardPrimitive> dest = new HazardPrimitive[16];
+
+        // 旋转方向指示头标 167/168（d1004turning_right/left_c0p）即使未认领也不得转为 5y 禁区。
+        var rotationFrame = new CombatFrame
+        {
+            Header = new CombatFrameHeader(30_065L, 1123u, 1UL),
+            Player = MakeGnbPlayer(playerPos),
+            Entities = new[] { bossEntity, allyEntity },
+            Party = party,
+            Events = new CombatEventBatch(30_000L, 30_065L, new EventLoss(EventLossKind.Complete, null),
+                new[]
+                {
+                    new CombatEvent(CombatEventKind.Headmarker, bossId, 167u, 30_050L, 1, 1, TargetObjectId: bossId),
+                    new CombatEvent(CombatEventKind.Headmarker, bossId, 168u, 30_065L, 1, 2, TargetObjectId: bossId)
+                })
+        };
+        Assert.Equal(0, sensor.SenseHazards(in rotationFrame, dest, nowSec: 30.065f));
+
+        // 反例：普通未认领头标（如 999u 落于队友身上）仍须生成默认躲避圆，确认白名单未过宽。
+        var unknownFrame = new CombatFrame
+        {
+            Header = new CombatFrameHeader(31_000L, 1123u, 1UL),
+            Player = MakeGnbPlayer(playerPos),
+            Entities = new[] { bossEntity, allyEntity },
+            Party = party,
+            Events = new CombatEventBatch(30_900L, 31_000L, new EventLoss(EventLossKind.Complete, null),
+                new[]
+                {
+                    new CombatEvent(CombatEventKind.Headmarker, bossId, 999u, 31_000L, 1, 3, TargetObjectId: Ally1Id)
+                })
+        };
+        Assert.Equal(1, sensor.SenseHazards(in unknownFrame, dest, nowSec: 31.0f));
+        Assert.Equal(999u, dest[0].ActionId);
+    }
 }
