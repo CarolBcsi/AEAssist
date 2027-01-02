@@ -428,6 +428,12 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
             && TargetSelection.TryFindEntity(frame, objectId, out var entity)
             && TryGetDutyPriority(rules, frame, entity, out _, out _, out _));
 
+    /// <summary>判定副本规则是否允许对该目标造成伤害（仅校验规则排除，不将纯选敌顺位独占视为禁伤）。</summary>
+    public bool IsDamageAllowedByDuty(in CombatFrame frame, ulong objectId) =>
+        !TryGetRules(frame.Header.TerritoryId, out var rules)
+        || (TargetSelection.TryFindEntity(frame, objectId, out var entity)
+            && TryGetDutyPriority(rules, frame, entity, out _, out _, out _));
+
     public ulong? GetExclusiveTarget(in CombatFrame frame) =>
         TryGetRules(frame.Header.TerritoryId, out var rules) ? GetExclusiveTarget(rules, frame, out _) : null;
 

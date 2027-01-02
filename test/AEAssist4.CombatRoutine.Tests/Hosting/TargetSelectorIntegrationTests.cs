@@ -207,6 +207,68 @@ public sealed class TargetSelectorIntegrationTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void MandragoraCrewWithKeepCurrentTargetOrDisabledSelectorDoesNotMarkBossInvincible(
+        bool selectorEnabled, bool keepCurrentTarget)
+    {
+        const uint territoryId = 1123u;
+        const uint onionNameId = 12036u;
+        const ulong bossId = 11UL;
+        const uint gcdId = 1u;
+
+        var world = World();
+        world.Declare(SimulatedActionSpec.Gcd(gcdId));
+        world.SetHeader(territoryId, 1);
+        world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress, IsDutyStarted = true, InCombat = true });
+
+        var boss = new SimEntity(
+            EnemyTargetRankerTests.Enemy(bossId, distance: 2f, hp: 1_000_000u) with { DataId = 15655u, InCombat = true },
+            "Treasure Boss");
+        var crew = Enumerable.Range(0, 5).Select(i => new SimEntity(
+            EnemyTargetRankerTests.Enemy(25UL - (ulong)i, distance: 4f + i, hp: 60_000u) with
+            {
+                DataId = 15695u + (uint)i,
+                BattleNpcNameId = onionNameId + (uint)i,
+                AttackMarkerNumber = (byte)(i + 1),
+                InCombat = true
+            },
+            $"Mandragora {i + 1}")).ToArray();
+
+        world.SetEnemyList([bossId, .. crew.Select(static c => c.Snapshot.ObjectId)]);
+        world.SetEntities([boss, .. crew]);
+        world.SetCurrentTarget(bossId);
+
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var selector = provider.GetRequiredService<ICombatFrameTargetSelector>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = selectorEnabled;
+        settings.PrioritizeAttackMarkers = false;
+        settings.KeepCurrentTarget = keepCurrentTarget;
+
+        world.Advance(160);
+        Publish(provider, routine);
+
+        // 1) 硬目标保持 Boss 不切走。
+        Assert.Equal(bossId, world.CurrentTargetObjectId);
+
+        // 2) Boss 不得被 MandragoraCrew 顺位独占规则判定为禁伤。
+        var lastFrame = routine.Snapshot.LastFrame;
+        Assert.True(TargetSelection.TryFindEntity(lastFrame, bossId, out var bossSnapshot));
+        Assert.False(selector.IsDamageExcluded(in lastFrame, in bossSnapshot));
+
+        // 3) ApplyDamageExclusionsToFrame 不得将 Boss 改写为 IsInvincible = true。
+        Assert.False(bossSnapshot.IsInvincible);
+
+        // 4) 对 Boss 施放 GCD 与 TargetSelection.Collect 仍可正常命中 Boss。
+        var collected = new ulong[16];
+        var collectedCount = TargetSelection.Collect(in lastFrame, collected);
+        Assert.Contains(bossId, collected.AsSpan(0, collectedCount).ToArray());
+        Assert.True(world.TryUseAction(gcdId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(bossId)).Succeeded);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void SelectorAcquiresOrSwitchesHardTargetWhileCasting(bool previousTargetCleared)
