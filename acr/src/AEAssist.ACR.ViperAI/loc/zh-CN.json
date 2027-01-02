@@ -4,7 +4,7 @@
   "ai.vpr.overlay.hotkeys_title": "AI 热键",
   "ai.vpr.auto_ranged_filler": "自动飞蛇之牙",
   "ai.vpr.short.auto_ranged_filler": "飞蛇之牙",
-  "ai.vpr.auto_ranged_filler_hint": "脱离近战圈时自动用飞蛇之牙维持输出（不影响飞蛇之尾与倒计时开怪）。",
+  "ai.vpr.auto_ranged_filler_hint": "脱离近战圈及倒计时开怪时自动用飞蛇之牙维持输出（不影响飞蛇之尾，关闭后不再自动使用飞蛇之牙）。",
   "ai.vpr.hotkey.feint": "牵制",
   "ai.vpr.hotkey.true_north": "手动真北",
   "ai.vpr.hotkey.arms_length": "亲疏自行",

@@ -6,7 +6,7 @@
   "ai.drg.hold_jump_moving_hint": "Holds High Jump, Dragonfire Dive, and Stardiver while moving (unless expiring soon) to avoid movement lock.",
   "ai.drg.auto_ranged_filler": "Auto Piercing Talon",
   "ai.drg.short.auto_ranged_filler": "Talon",
-  "ai.drg.auto_ranged_filler_hint": "Uses Piercing Talon automatically while out of melee range (countdown pull unaffected).",
+  "ai.drg.auto_ranged_filler_hint": "Uses Piercing Talon automatically while out of melee range or on countdown pull (disable to stop all automatic Piercing Talon casts).",
   "ai.drg.auto_damage_dash": "Auto gap-closing dives",
   "ai.drg.short.auto_damage_dash": "Dives",
   "ai.drg.auto_damage_dash_hint": "Uses Dragonfire Dive and Stardiver automatically (manual cast only when off).",

@@ -108,6 +108,8 @@ internal static class ViperGcdRules
             return ResolverResult.NoDecision;
 
         if (!ctx.WithinMelee
+            && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.AutoRangedFiller, true)
+            && ctx.Frame.Player.IsMoving != true
             && (ctx.Target.IsBoss == true || ctx.Target.IsDummy == true)
             && ReadyOnTarget(ctx.Frame, WrithingSnap, in ctx.Target, ctx.WithinRanged, ctx.Native))
         {

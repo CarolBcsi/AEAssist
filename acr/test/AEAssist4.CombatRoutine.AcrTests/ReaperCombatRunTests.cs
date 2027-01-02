@@ -2553,6 +2553,26 @@ public sealed class ReaperCombatRunTests
         var pullDecision = pull(pullFrame, ctx);
         Assert.Equal(ResolverOutcome.Execute, pullDecision.Outcome);
         Assert.Equal("harpe", pullDecision.Intent.ActionKey.Value);
+
+        var fillerOffCtx = new ResolverContext(1, default,
+            new Dictionary<string, SettingValue> { [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false) });
+        var enhancedOffDecision = pull(pullFrame, fillerOffCtx);
+        Assert.Equal(ResolverOutcome.Execute, enhancedOffDecision.Outcome);
+        Assert.Equal("harpe", enhancedOffDecision.Intent.ActionKey.Value);
+
+        var hardcastPullFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 15f,
+            moving: false,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 1_000,
+            statuses: [new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1)]);
+        Assert.Equal(ResolverOutcome.NoDecision, pull(hardcastPullFrame, fillerOffCtx).Outcome);
+        var hardcastOnDecision = pull(hardcastPullFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, hardcastOnDecision.Outcome);
+        Assert.Equal("harpe", hardcastOnDecision.Intent.ActionKey.Value);
     }
 
     [Fact]

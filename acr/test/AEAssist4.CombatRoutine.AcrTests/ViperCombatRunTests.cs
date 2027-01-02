@@ -679,6 +679,33 @@ public sealed class ViperCombatRunTests
     }
 
     [Fact]
+    public void CountdownWrithingSnapHonorsAutoRangedFillerAndSuppressesMoving()
+    {
+        var frozen = FreezeViperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
+        var fillerOnCtx = new ResolverContext(1, default);
+        var fillerOffCtx = new ResolverContext(1, default,
+            new Dictionary<string, SettingValue> { [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false) });
+
+        var farPull = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 12f,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 300);
+        farPull = farPull with { ExecutionWindow = farPull.ExecutionWindow with { PrePullOpenMs = 300 } };
+
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(farPull, fillerOffCtx).Outcome);
+        var onStationary = gcd(farPull, fillerOnCtx);
+        Assert.Equal(ResolverOutcome.Execute, onStationary.Outcome);
+        Assert.Equal("writhing-snap", onStationary.Intent.ActionKey.Value);
+
+        var movingPull = farPull with { Player = farPull.Player with { IsMoving = true } };
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(movingPull, fillerOnCtx).Outcome);
+    }
+
+    [Fact]
     public void TargetBeyondTwentyYalmsDoesNotSubmitWrithingSnapOrUncoiledFury()
     {
         var frozen = FreezeViperRotation();

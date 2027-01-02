@@ -187,7 +187,9 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             var hasEnhancedHarpe = HasStatus(frame, EnhancedHarpeStatus);
             var pullLeadMs = hasEnhancedHarpe ? EnhancedHarpePullLeadMs : HarpePullLeadMs;
             if (countdown <= pullLeadMs
-                && (hasEnhancedHarpe || !HardcastGuard.CannotHardcast(frame, 1_300L))
+                && (hasEnhancedHarpe
+                    || (SettingQuery.ReadBoolOrDefault(context, ReaperSettings.AutoRangedFiller, true)
+                        && !HardcastGuard.CannotHardcast(frame, 1_300L)))
                 && TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedRange)
                 && TargetQuery.IsBossOrHighEndTarget(frame, in target)
                 && ReadyOnTarget(frame, Harpe, target, FrameQuery.HitboxDistanceYalms(frame.Player, target) is <= RangedRange, native))

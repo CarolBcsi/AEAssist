@@ -516,7 +516,9 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         if (ReadyOnTarget(frame, TrueThrust, in target, distance, MeleeRange, native))
             return IntentBuild.Gcd(TrueThrust.Key, ActionTarget.ForObjectId(target.ObjectId), prePull: true);
 
-        return ReadyOnTarget(frame, PiercingTalon, in target, distance, RangedReach, native)
+        return SettingQuery.ReadBoolOrDefault(context, DragoonSettings.AutoRangedFiller, true)
+            && frame.Player.IsMoving != true
+            && ReadyOnTarget(frame, PiercingTalon, in target, distance, RangedReach, native)
             ? IntentBuild.Gcd(PiercingTalon.Key, ActionTarget.ForObjectId(target.ObjectId), prePull: true)
             : ResolverResult.StopLane;
     }

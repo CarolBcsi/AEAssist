@@ -13,7 +13,7 @@
   "ai.sam.hold_gyoten_moving_hint": "移动时暂停自动必杀剑·晓天，防跑位误突进。",
   "ai.sam.auto_ranged_filler": "自动普通燕飞",
   "ai.sam.short.auto_ranged_filler": "普通燕飞",
-  "ai.sam.auto_ranged_filler_hint": "脱离近战圈时自动用普通燕飞维持输出（不影响强化燕飞与倒计时开怪）。",
+  "ai.sam.auto_ranged_filler_hint": "脱离近战圈及倒计时开怪时自动用普通燕飞维持输出（不影响强化燕飞，关闭后不再自动使用普通燕飞）。",
   "ai.sam.auto_damage_dash": "自动必杀剑·晓天",
   "ai.sam.short.auto_damage_dash": "晓天",
   "ai.sam.auto_damage_dash_hint": "允许自动释放必杀剑·晓天突进（关闭后需手动释放）。",

@@ -1081,6 +1081,44 @@ public sealed class SamuraiCombatRunTests
     }
 
     [Fact]
+    public void CountdownPullHonorsAutoRangedFillerToggleAndPreservesMeleePull()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var fillerOnCtx = new ResolverContext(1, default);
+        var fillerOffCtx = new ResolverContext(1, default,
+            new Dictionary<string, SettingValue> { [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false) });
+
+        var farPull = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 12f,
+            moving: false,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 300);
+        farPull = farPull with { ExecutionWindow = farPull.ExecutionWindow with { PrePullOpenMs = 300 } };
+
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(farPull, fillerOffCtx).Outcome);
+        var enabledDecision = gcd(farPull, fillerOnCtx);
+        Assert.Equal(ResolverOutcome.Execute, enabledDecision.Outcome);
+        Assert.Equal("enpi", enabledDecision.Intent.ActionKey.Value);
+
+        var nearPull = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 2.5f,
+            moving: false,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 300);
+        nearPull = nearPull with { ExecutionWindow = nearPull.ExecutionWindow with { PrePullOpenMs = 300 } };
+        var meleeDecision = gcd(nearPull, fillerOffCtx);
+        Assert.Equal(ResolverOutcome.Execute, meleeDecision.Outcome);
+        Assert.Equal("hakaze", meleeDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void MovingHoldsGyotenWhileStationaryDisabledToggleAndBurstTailReleaseAndRespectsReachability()
     {
         var frozen = FreezeSamuraiRotation();

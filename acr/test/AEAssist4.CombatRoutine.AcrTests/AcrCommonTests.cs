@@ -2904,6 +2904,49 @@ public sealed class AcrCommonTests
     }
 
     [Fact]
+    public void MeleeEngagementTrackerTracksPrecombatTeammatePullWhileApproaching()
+    {
+        var tracker = new MeleeEngagementTracker();
+        static CombatFrame MakePrecombatFrame(long nowMs, float playerZ, bool moving)
+        {
+            var player = new PlayerSnapshot(1, JobId.Dragoon, 100, new System.Numerics.Vector3(0, 0, playerZ), 0, 100u, 100, 10000, 10000, moving)
+            {
+                HitboxRadiusYalms = 0.5f,
+                InCombat = false
+            };
+            var boss = new EntitySnapshot(2, 100, CombatEntityCategory.Hostile, System.Numerics.Vector3.Zero, 1.0f, 0, false, false, 0, 0, true, true, false, true, 1000, 1000, 0, 0, 1);
+            return new CombatFrame(
+                new CombatFrameHeader(nowMs, 1, 1),
+                player,
+                new CurrentTargetSnapshot(2),
+                default,
+                new[] { boss },
+                default,
+                null,
+                default,
+                new EncounterSnapshot(false, null, null, 1, 1, DutyState.InProgress, 0, false, false, false, 100),
+                default,
+                default,
+                default,
+                default,
+                default,
+                default);
+        }
+
+        var f0 = MakePrecombatFrame(1_000, 10.0f, moving: true); // dist = 8.5y
+        tracker.Observe(f0, f0.Entities.Span[0], 3.0f);
+        var d0 = tracker.Snapshot.EvaluateRangedFiller(f0, f0.Entities.Span[0], new MeleeRangedFillerPolicy(8.5f, long.MaxValue, true));
+        Assert.False(d0.Allowed);
+        Assert.Equal(MeleeRangedFillerHoldReason.InitialApproachGrace, d0.Reason);
+
+        var f1 = MakePrecombatFrame(1_500, 5.5f, moving: true); // dist = 4.0y, closing rapidly
+        tracker.Observe(f1, f1.Entities.Span[0], 3.0f);
+        var d1 = tracker.Snapshot.EvaluateRangedFiller(f1, f1.Entities.Span[0], new MeleeRangedFillerPolicy(4.0f, long.MaxValue, true));
+        Assert.False(d1.Allowed);
+        Assert.Equal(MeleeRangedFillerHoldReason.ApproachingMelee, d1.Reason);
+    }
+
+    [Fact]
     public void PendingEffectQueryMatchesManualActionEntriesByActualId()
     {
         var meikyoKey = SamuraiActions.MeikyoShisui.Key;

@@ -122,7 +122,8 @@ internal static class SamuraiGcdRules
             return ResolverResult.NoDecision;
         }
 
-        if (ctx.HasMeikyo || ctx.IsMeikyoPending || ctx.Frame.Player.IsMoving == true || countdown > EnpiPullLeadMs)
+        if (ctx.HasMeikyo || ctx.IsMeikyoPending || ctx.Frame.Player.IsMoving == true || countdown > EnpiPullLeadMs
+            || !SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.AutoRangedFiller, true))
             return ResolverResult.NoDecision;
 
         if (ReadyOnTarget(ctx.Frame, preTarget, ctx.Distance is <= EnpiRange, Enpi))
