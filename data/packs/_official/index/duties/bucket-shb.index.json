@@ -1325,14 +1325,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex8diamondweapon/scripts",
-      "sha256": "f876197389ad1d1ce944d1cf3bcf666568e2c4bfc7c4f445c4bab7e193b8db4d",
+      "sha256": "f7990b29f1a0c3ab6f922a1499b803561a1d40b83240f396275e648797d2f5b1",
       "sourceId": "_official",
       "territoryId": 951,
       "scriptDirectory": "duties/ex8diamondweapon/scripts",
       "files": [
         {
           "path": "duties/ex8diamondweapon/scripts/Ex8diamondweaponEncounterScript.cs",
-          "sha256": "30674b0e656bb8d9acbdfb2ecf09657b90519aca204211c14dbae4f5f7654c10"
+          "sha256": "3945eb47ae62935ead49ecc0dab96fabe631481a6100deb2319aa81682ddff6c"
         }
       ]
     },
@@ -1342,11 +1342,11 @@
       "variant": "ecs-ex8diamondweapon",
       "root": "bundle",
       "path": "duties/ex8diamondweapon/timeline/forecast.json",
-      "sha256": "7d82a7efe03d1868458a2242e4a45e60ddc3a1417f815d8f6603065598113150",
+      "sha256": "ec325f6ae8ba03e74bbd5a2ae62591717966a4850138275f1075112d78d20f30",
       "sourceId": "_official",
       "territoryId": 951,
       "encounterId": "ecs-ex8diamondweapon",
-      "encounterHash": "b1ee7a461ca9890e"
+      "encounterHash": "7343e314dfca5a57"
     },
     {
       "dutyKey": "t01titania",
@@ -1528,14 +1528,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t07diamondweapon/scripts",
-      "sha256": "2bc0edace0f8d1407cdf3454c0b3374cd65cf258ad6b70554300f0c4ea7ccac9",
+      "sha256": "af5ca04a4df0746312ff865e4877d86ce089454f281385bfe46d34ab16b2a7d8",
       "sourceId": "_official",
       "territoryId": 950,
       "scriptDirectory": "duties/t07diamondweapon/scripts",
       "files": [
         {
           "path": "duties/t07diamondweapon/scripts/T07diamondweaponEncounterScript.cs",
-          "sha256": "8751a0adfdc172d6ea6c566f3b407ee804b6fc17083d433f6fe66679556d4469"
+          "sha256": "8d09c14da8ff77677cc6a7f49bf920ed1b530e1292ae76d293ba026d3590969b"
         }
       ]
     },

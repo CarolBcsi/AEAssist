@@ -220,6 +220,87 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
                     return;
                 }
             }
+
+            // 未触发跨岛过渡时，若当前微层终点（或滞留起点）落在非目标返程传送门上，主动步出避免冷却到期反复传送。
+            if (res.Tier != SolveTier.Unavoidable && !goalViolatesNonPlanar)
+            {
+                var endPt = res.PlanNeedsMove ? res.TargetPoint : player.Position;
+                var standsOnReturnPortal = false;
+                for (var i = 0; i < affCount; i++)
+                {
+                    ref readonly var aff = ref input.Affordances[i];
+                    if (TacticalTransitionPlanner.IsAvoidableReturnPortal(input, in aff, currentIslandId, out var avoidRadius)
+                        && Vector2.Distance(endPt, aff.TriggerXZ) <= avoidRadius)
+                    {
+                        standsOnReturnPortal = true;
+                        break;
+                    }
+                }
+
+                if (standsOnReturnPortal)
+                {
+                    var added = TacticalTransitionPlanner.AppendReturnPortalAvoidHazards(
+                        _macroWorkspace,
+                        input,
+                        hazards,
+                        currentIslandId,
+                        startSec,
+                        out var totalAvoidCount);
+                    if (added > 0)
+                    {
+                        var stepOffRes = _solver.SolveInternal(
+                            _workspace,
+                            in domain,
+                            _macroWorkspace.PortalAvoidHazards.AsSpan(0, totalAvoidCount),
+                            in effectiveGoal,
+                            in effectiveHardConstraints,
+                            in input.CombatValue,
+                            useLayeredObjective,
+                            futureHazards,
+                            in input.MobilityOptions,
+                            in player,
+                            startSec,
+                            in input.SolverConfig,
+                            _clock,
+                            branches,
+                            input.ActiveBranchMask,
+                            input.ResolvedBranchId,
+                            input.GoalDeadlineSec,
+                            in input.LatencyBudget,
+                            updateHysteresis: true,
+                            hasResolvedBranch: input.HasResolvedBranch);
+                        if (stepOffRes.Tier != SolveTier.Unavoidable)
+                        {
+                            res = stepOffRes;
+                        }
+                        else
+                        {
+                            // 若避让传送门无安全解，恢复原微层解及对应 _workspace 航点。
+                            res = _solver.SolveInternal(
+                                _workspace,
+                                in domain,
+                                hazards,
+                                in effectiveGoal,
+                                in effectiveHardConstraints,
+                                in input.CombatValue,
+                                useLayeredObjective,
+                                futureHazards,
+                                in input.MobilityOptions,
+                                in player,
+                                startSec,
+                                in input.SolverConfig,
+                                _clock,
+                                branches,
+                                input.ActiveBranchMask,
+                                input.ResolvedBranchId,
+                                input.GoalDeadlineSec,
+                                in input.LatencyBudget,
+                                updateHysteresis: true,
+                                hasResolvedBranch: input.HasResolvedBranch);
+                        }
+                    }
+                }
+            }
         }
 
         output.Tier = res.Tier;
